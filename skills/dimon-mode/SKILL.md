@@ -171,6 +171,7 @@ disable-model-invocation: true
 | 批量清理废弃工作树、模拟器与缓存释放磁盘 | 按 `playbooks/worktree-cleanup.md` |
 | 解决进行中的 merge 或 rebase 冲突 | `resolving-merge-conflicts` |
 | 写或改 Skill | 按 `playbooks/authoring-a-skill.md` |
+| 写正式汇报、方案提案、内部对齐文档或重构过密方案 | `pyramid-golden-circle-brief` |
 | 创建或迭代个人工作方式 Skill | `automate-me`（用户调用） |
 | 定义或改领域术语、写或改 ADR | `mattpocock-skills:domain-modeling`；执行前先读项目 `GLOSSARY.md` 的使用规则与词汇索引，再按任务读相关词条 |
 | 调研 | `investigate`、`how`、`why`；选型要业界做法用 `best-practice-scout`；要图示讲清用 `show-me`（用户调用） |

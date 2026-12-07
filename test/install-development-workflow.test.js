@@ -7,7 +7,7 @@ const test = require("node:test");
 
 const script = path.resolve(__dirname, "../scripts/install-development-workflow.sh");
 
-test("链接依赖按最终来源检查，安装保留正确中间链接并拒绝错误来源", (t) => {
+test("重装链接本仓 smyw，链接依赖仍按最终来源检查", (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-links-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const sources = path.join(home, "sources");
@@ -23,7 +23,6 @@ test("链接依赖按最终来源检查，安装保留正确中间链接并拒�
     ]],
     "fireworks-tech-graph": ["yizhiyanhua-ai/fireworks-tech-graph", ["skills/fireworks-tech-graph"]],
     "codex-complexity-optimizer": ["Kappaemme-git/codex-complexity-optimizer", ["complexity-optimizer"]],
-    "show-me-you-want-skill": ["nishuzumi/show-me-you-want-skill", ["skills/smyw"]],
   };
   for (const [project, [remote, skills]] of Object.entries(projects)) {
     const checkout = path.join(sources, project);
@@ -41,18 +40,31 @@ test("链接依赖按最终来源检查，安装保留正确中间链接并拒�
     AGENTS_SKILLS_DIR: agents, CLAUDE_SKILLS_DIR: claude };
   for (const key of ["MATTPOCOCK_SKILLS_DIR", "BRAINSTORMING_SKILLS_DIR", "DELIVERY_PIPELINE_DIR",
     "FIREWORKS_TECH_GRAPH_DIR", "COMPLEXITY_OPTIMIZER_DIR", "SMYW_REPO_DIR", "FORCE_COLOR", "COLORTERM"]) delete env[key];
-  const run = (flag) => spawnSync("bash", [script, flag], { env, encoding: "utf8" });
+  const run = (...flags) => spawnSync("bash", [script, ...flags], { env, encoding: "utf8" });
   const root = path.resolve(__dirname, "..");
   fs.mkdirSync(agents, { recursive: true });
   fs.mkdirSync(claude, { recursive: true });
-  let result = run("--offline");
+  const upstream = path.join(sources, "show-me-you-want-skill/skills/smyw");
+  env.SMYW_REPO_DIR = path.join(sources, "show-me-you-want-skill");
+  fs.mkdirSync(upstream, { recursive: true });
+  assert.equal(spawnSync("git", ["init", env.SMYW_REPO_DIR]).status, 0);
+  assert.equal(spawnSync("git", ["-C", env.SMYW_REPO_DIR, "remote", "add", "origin",
+    "https://github.com/nishuzumi/show-me-you-want-skill.git"]).status, 0);
+  const upstreamSkill = path.join(upstream, "SKILL.md");
+  fs.writeFileSync(upstreamSkill, "old upstream\n");
+  fs.symlinkSync(upstream, path.join(agents, "smyw"));
+
+  let result = run();
   assert.equal(result.status, 0, result.stdout + result.stderr);
   for (const destination of [agents, claude]) {
     assert.equal(fs.realpathSync(path.join(destination, "delegate-ticket")), path.join(root, "skills/delegate-ticket"));
     const smyw = path.join(destination, "smyw");
     assert.ok(fs.lstatSync(smyw, { throwIfNoEntry: false })?.isSymbolicLink());
-    assert.equal(fs.realpathSync(smyw), fs.realpathSync(path.join(sources, "show-me-you-want-skill/skills/smyw")));
+    assert.equal(fs.realpathSync(smyw), path.join(root, "skills/smyw"));
   }
+  assert.equal(fs.readFileSync(upstreamSkill, "utf8"), "old upstream\n");
+  fs.renameSync(env.SMYW_REPO_DIR, path.join(home, "retired-smyw-source"));
+  delete env.SMYW_REPO_DIR;
   const intermediate = path.join(home, "library-wayfinder");
   fs.symlinkSync("sources/mattpocock-skills/skills/engineering/wayfinder", intermediate);
   const target = path.join(agents, "wayfinder");

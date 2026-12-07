@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ant Design 风控中心 · 订单审核</title>
+  <link rel="stylesheet" href="/antd-lite.css" />
+</head>
+<body>
+  <div class="ant-layout">
+    <aside class="ant-layout-sider">
+      <div class="ant-logo"><span class="ant-logo-mark">R</span><span>RiskGuard 后台</span></div>
+      <nav class="ant-menu-dark">
+        <div class="ant-menu-item">📊 风控总览</div>
+        <div class="ant-menu-item ant-menu-item-selected">🛡️ 订单审核队列</div>
+        <div class="ant-menu-item">⚙️ 规则策略管理</div>
+        <div class="ant-menu-item">🚫 设备与卡黑名单</div>
+        <div class="ant-menu-item">📜 处置审计日志</div>
+      </nav>
+    </aside>
+
+    <div class="ant-layout-main">
+      <header class="ant-layout-header" id="app-header">
+        <div class="ant-breadcrumb" id="hdr-crumb">风控中心 / <strong>订单审核</strong></div>
+        <input class="ant-input" id="hdr-search" style="width:260px" placeholder="输入订单号回车搜索" />
+        <div style="flex:1"></div>
+        <div id="hdr-actions" style="display:flex;align-items:center;gap:10px">
+          <button class="ant-btn" id="btn-export">导出 ▾</button>
+          <span class="ant-avatar" title="林审核">林</span>
+        </div>
+      </header>
+
+      <main class="ant-layout-content" id="app-content">
+        <div class="ant-card" id="filter-card">
+          <div class="risk-filter-bar" id="filter-bar">
+            <div class="ant-tabs-nav" id="status-tabs">
+              <button class="ant-tabs-tab ant-tabs-tab-active">全部 (412)</button>
+              <button class="ant-tabs-tab">待审核 (128)</button>
+              <button class="ant-tabs-tab">已处理 (284)</button>
+            </div>
+            <select class="ant-select" id="risk-select" style="width:160px">
+              <option>全部风险等级</option>
+              <option>P0 极高危 (≥90)</option>
+              <option>P1 高危 (70-89)</option>
+              <option>P2 中危 (40-69)</option>
+            </select>
+            <button class="ant-btn" id="btn-legacy-reset">清空条件</button>
+            <div style="flex:1"></div>
+            <div id="filter-right" style="display:flex;align-items:center;gap:8px"></div>
+          </div>
+        </div>
+
+        <section class="risk-grid">
+          <div class="ant-card" id="table-card">
+            <div class="ant-card-head">
+              <span>风险订单队列</span>
+              <span style="font-size:12px;font-weight:400;color:var(--ant-text-3)" id="table-sub">共 412 条</span>
+            </div>
+            <table class="ant-table" id="orders-table">
+              <thead>
+                <tr id="table-head-row">
+                  <th>订单号</th>
+                  <th>客户</th>
+                  <th>金额</th>
+                  <th>风险分</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="table-body">
+                <tr class="ant-table-row-selected" data-order="ORD-99412" data-rules="异常大额 + 同设备">
+                  <td><strong>#ORD-99412</strong><div style="font-size:11px;color:var(--ant-text-3)">19:12:04</div></td>
+                  <td>UID-882914<div style="font-size:11px;color:var(--ant-text-3)">FP-883 · iOS</div></td>
+                  <td><strong>¥18,600</strong></td>
+                  <td><span class="ant-tag ant-tag-red">96</span></td>
+                  <td><span class="ant-tag ant-tag-gold">待审核</span></td>
+                  <td><button class="ant-btn ant-btn-sm ant-btn-link">详情</button></td>
+                </tr>
+                <tr data-order="ORD-99408" data-rules="代理IP + 收货地突变">
+                  <td><strong>#ORD-99408</strong><div style="font-size:11px;color:var(--ant-text-3)">19:09:41</div></td>
+                  <td>UID-882901<div style="font-size:11px;color:var(--ant-text-3)">FP-883 · iOS</div></td>
+                  <td><strong>¥6,240</strong></td>
+                  <td><span class="ant-tag ant-tag-gold">88</span></td>
+                  <td><span class="ant-tag ant-tag-gold">待审核</span></td>
+                  <td><button class="ant-btn ant-btn-sm ant-btn-link">详情</button></td>
+                </tr>
+                <tr data-order="ORD-99401" data-rules="黑产卡BIN命中">
+                  <td><strong>#ORD-99401</strong><div style="font-size:11px;color:var(--ant-text-3)">19:03:18</div></td>
+                  <td>UID-882899<div style="font-size:11px;color:var(--ant-text-3)">FP-883 · Android</div></td>
+                  <td><strong>¥12,900</strong></td>
+                  <td><span class="ant-tag ant-tag-gold">85</span></td>
+                  <td><span class="ant-tag ant-tag-gold">待审核</span></td>
+                  <td><button class="ant-btn ant-btn-sm ant-btn-link">详情</button></td>
+                </tr>
+                <tr data-order="ORD-99395" data-rules="夜间高频下单">
+                  <td><strong>#ORD-99395</strong><div style="font-size:11px;color:var(--ant-text-3)">18:55:29</div></td>
+                  <td>UID-882711<div style="font-size:11px;color:var(--ant-text-3)">FP-419 · H5</div></td>
+                  <td><strong>¥3,480</strong></td>
+                  <td><span class="ant-tag ant-tag-gold">74</span></td>
+                  <td><span class="ant-tag ant-tag-gold">待审核</span></td>
+                  <td><button class="ant-btn ant-btn-sm ant-btn-link">详情</button></td>
+                </tr>
+                <tr data-order="ORD-99391" data-rules="异地新设备登录">
+                  <td><strong>#ORD-99391</strong><div style="font-size:11px;color:var(--ant-text-3)">18:48:11</div></td>
+                  <td>UID-710244<div style="font-size:11px;color:var(--ant-text-3)">FP-208 · App</div></td>
+                  <td><strong>¥9,100</strong></td>
+                  <td><span class="ant-tag ant-tag-blue">71</span></td>
+                  <td><span class="ant-tag ant-tag-green">已放行</span></td>
+                  <td><button class="ant-btn ant-btn-sm ant-btn-link">详情</button></td>
+                </tr>
+                <tr data-order="ORD-99384" data-rules="关联黑产团伙">
+                  <td><strong>#ORD-99384</strong><div style="font-size:11px;color:var(--ant-text-3)">18:40:02</div></td>
+                  <td>UID-882872<div style="font-size:11px;color:var(--ant-text-3)">FP-883 · iOS</div></td>
+                  <td><strong>¥24,500</strong></td>
+                  <td><span class="ant-tag ant-tag-red">98</span></td>
+                  <td><span class="ant-tag ant-tag-red">已拦截</span></td>
+                  <td><button class="ant-btn ant-btn-sm ant-btn-link">详情</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <div style="padding:10px 16px;display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--ant-text-3)">
+              <span id="pager-text">共 412 条</span>
+              <div style="display:flex;gap:6px"><button class="ant-btn ant-btn-sm">上一页</button><button class="ant-btn ant-btn-sm">下一页</button></div>
+            </div>
+          </div>
+
+          <aside id="inspector-col" style="display:flex;flex-direction:column;gap:12px">
+            <div class="ant-card" id="meta-card">
+              <div class="ant-card-head"><span>订单概览 · #ORD-99412</span><span class="ant-tag ant-tag-red">极高危 96 分</span></div>
+              <div class="ant-card-body">
+                <div class="ant-descriptions">
+                  <div class="ant-descriptions-row"><span class="ant-descriptions-label">订单金额</span><strong>¥18,600（虚拟充值）</strong></div>
+                  <div class="ant-descriptions-row"><span class="ant-descriptions-label">客户信息</span><span>UID-882914 · 注册 3 天 · 绑定新卡 *4821</span></div>
+                </div>
+                <div id="meta-extra"></div>
+              </div>
+            </div>
+
+            <div class="ant-card" id="timeline-card">
+              <div class="ant-card-head"><span>近期设备与登录轨迹</span></div>
+              <div class="ant-card-body">
+                <div class="risk-timeline">
+                  <div>19:12 · iOS 18.1 · 香港代理节点 · 下单 ¥18,600</div>
+                  <div>19:08 · iOS 18.1 · 更换绑定银行卡 *4821</div>
+                  <div>19:02 · iOS 18.1 · 新设备首次登录 UID-882914</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ant-card" id="decision-card">
+              <div class="ant-card-head"><span id="decision-title">审核操作</span></div>
+              <div class="ant-card-body">
+                <div id="decision-reasons"></div>
+                <textarea class="ant-textarea" id="decision-note" placeholder="备注（选填）"></textarea>
+                <div id="decision-btns" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+                  <button class="ant-btn ant-btn-primary ant-btn-dangerous" id="btn-block">拦截</button>
+                  <button class="ant-btn" id="btn-approve">人工放行</button>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </section>
+      </main>
+    </div>
+  </div>
+  <div class="ant-message" id="ant-msg"></div>
+
+  <script>
+    const msgEl = document.getElementById('ant-msg');
+    const showMsg = (t) => { msgEl.textContent = '✓ ' + t; msgEl.classList.add('open'); setTimeout(() => msgEl.classList.remove('open'), 2200); };
+    document.querySelectorAll('#status-tabs .ant-tabs-tab').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('#status-tabs .ant-tabs-tab').forEach((x) => x.classList.remove('ant-tabs-tab-active'));
+      b.classList.add('ant-tabs-tab-active');
+    }));
+    document.querySelectorAll('#table-body tr').forEach((tr) => tr.addEventListener('click', () => {
+      document.querySelectorAll('#table-body tr').forEach((x) => x.classList.remove('ant-table-row-selected'));
+      tr.classList.add('ant-table-row-selected');
+    }));
+    document.getElementById('btn-block').addEventListener('click', () => showMsg('已提交处置 #ORD-99412'));
+    document.getElementById('btn-approve').addEventListener('click', () => showMsg('已人工放行订单 #ORD-99412'));
+  </script>
+</body>
+</html>

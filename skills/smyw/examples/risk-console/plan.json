@@ -1,0 +1,167 @@
+{
+  "id": "risk-console-ai",
+  "title": "订单风控审核工作台：接入 AI 风险归因与批量处置",
+  "summary": "基于现有 Ant Design 5 风控审核台，零侵入叠加 4 卡实时 KPI 监控条、AI 风险归因摘要与一键填入、规则命中折叠面板、黑产关联图谱抽屉及批量拦截确认弹窗；后端新增归因与批量处置服务，数据库扩展 risk_orders 与 device_blacklist 表。",
+  "stage": "prototype",
+  "version": 1,
+  "target": "./app",
+  "pages": [
+    {
+      "id": "risk-orders",
+      "name": "订单审核队列",
+      "path": "/index.html",
+      "patch": "patches/risk-orders.js",
+      "viewport": 1400,
+      "changes": [
+        { "id": "chg-header", "type": "modified", "title": "顶栏升级：全局搜索 + 实时徽标 + 自动刷新 + 规则阈值", "note": "新增规则阈值配置弹窗入口与自动刷新开关，保留原导出/头像" },
+        { "id": "chg-kpi", "type": "added", "title": "新增 4 卡实时 KPI 监控条", "note": "复用原项目 AntD Statistic + Progress，自动 4 列对齐" },
+        { "id": "chg-filter", "type": "modified", "title": "筛选栏升级 + 批量拦截入口", "note": "新增高危待审 Tab、下单渠道 Segmented、高级筛选 Popover 与批量拦截 AlertDialog" },
+        { "id": "chg-table", "type": "modified", "title": "表格新增多选列与命中规则列", "note": "在原 AntD Table 增量插入勾选与命中规则标签列，100% 保留原有行数据" },
+        { "id": "chg-ai", "type": "added", "title": "新增「AI 风险归因摘要」卡片", "note": "自动汇总设备/代理/关联账号证据，支持一键填入下方审核备注" },
+        { "id": "chg-rules", "type": "added", "title": "新增「命中规则明细」折叠面板", "note": "复用原项目 AntD Collapse 展示每条风控规则扣分明细" },
+        { "id": "chg-decision", "type": "modified", "title": "人工审核结论区升级", "note": "新增判定依据多选、升级专家复审按钮，以及拦截加黑确认提示" }
+      ],
+      "panels": [
+        {
+          "id": "panel-rules",
+          "name": "规则阈值配置弹窗",
+          "kind": "modal",
+          "change": "added",
+          "from": "chg-header",
+          "fromSelector": "#p-open-rules",
+          "triggerLabel": "点击「规则阈值」",
+          "width": 440,
+          "afterAction": "click:#p-open-rules",
+          "extract": "#m-rules .ant-modal",
+          "note": "支持热调整自动拦截分值与 2h 同设备下单上限"
+        },
+        {
+          "id": "panel-batch",
+          "name": "批量拦截二次确认弹窗",
+          "kind": "modal",
+          "change": "added",
+          "from": "chg-filter",
+          "fromSelector": "#p-batch-btn",
+          "triggerLabel": "点击「批量拦截 (3)」",
+          "width": 440,
+          "afterAction": "click:#p-batch-btn",
+          "extract": "#m-batch .ant-modal",
+          "note": "汇总拦截笔数与金额，默认勾选 30 天设备加黑"
+        },
+        {
+          "id": "panel-graph",
+          "name": "黑产关联图谱抽屉",
+          "kind": "drawer",
+          "change": "added",
+          "from": "chg-ai",
+          "fromSelector": "#p-open-graph",
+          "triggerLabel": "点击「查看黑产关联图谱」",
+          "width": 480,
+          "afterAction": "click:#p-open-graph",
+          "extract": "#d-graph .ant-drawer",
+          "note": "展示同设备/卡BIN/代理IP子图与历史关联订单，支持进一步批量拉黑"
+        },
+        {
+          "id": "panel-graph-black",
+          "name": "一键拉黑关联账号确认",
+          "kind": "modal",
+          "change": "added",
+          "parent": "panel-graph",
+          "fromSelector": "#d-graph-block-all",
+          "triggerLabel": "点击「一键拉黑关联账号」",
+          "width": 420,
+          "afterAction": "click:#p-open-graph;click:#d-graph-block-all",
+          "extract": "#m-graph-black .ant-modal",
+          "note": "二级确认弹窗：同步封禁 4 个关联账号及出口代理 IP 段"
+        }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "flow-ai-review",
+      "name": "高危订单审核与拦截主流程",
+      "change": "modified",
+      "note": "引入 AI 预归因与一键填入理由，省去审核员来回切页翻日志",
+      "steps": [
+        { "id": "s1", "actor": "system", "text": "风控引擎评分 ≥ 85，入队待审并异步生成 AI 风险归因摘要", "before": { "text": "风控引擎评分 ≥ 85，写入人工审核队列" }, "fn": "RiskAttributionJob.precompute()", "change": "modified" },
+        { "id": "s2", "actor": "user", "text": "审核员切换到「高危待审」Tab 并勾选目标订单", "before": { "text": "审核员在「待审核」列表逐条点击订单" }, "page": "risk-orders", "target": "chg-filter", "change": "modified" },
+        { "id": "s3", "actor": "user", "text": "手工复制设备指纹去日志平台查关联账号与代理 IP", "change": "removed", "note": "由右侧 AI 归因卡片与关联图谱抽屉替代" },
+        { "id": "s4", "actor": "frontend", "text": "右侧直接展示 AI 风险归因摘要与命中规则折叠面板，可点开黑产图谱抽屉", "page": "risk-orders", "target": "chg-ai", "fn": "GET /api/risk/orders/:id/ai-summary", "change": "added" },
+        { "id": "s5", "actor": "user", "text": "点击「一键填入拦截理由」并提交「确认拦截并加黑」", "before": { "text": "手工输入备注后点击「拦截」" }, "page": "risk-orders", "target": "chg-decision", "change": "modified" },
+        { "id": "s6", "actor": "backend", "text": "冻结支付单、事务写入 30 天设备黑名单并回流风控模型样本", "before": { "text": "冻结支付单并更新订单审核状态" }, "fn": "POST /api/risk/orders/:id/decision", "change": "modified" },
+        { "id": "s7", "actor": "db", "text": "更新 risk_orders 处置记录并写入 device_blacklist 表", "before": { "text": "更新 risk_orders.status" }, "change": "modified" }
+      ]
+    },
+    {
+      "id": "flow-batch-block",
+      "name": "批量拦截高危团伙订单",
+      "change": "added",
+      "note": "应对团伙集中刷单，一次勾选批量处置并同步加黑设备",
+      "steps": [
+        { "id": "b1", "actor": "user", "text": "在订单队列勾选多笔同设备高危订单，点击「批量拦截」", "page": "risk-orders", "target": "chg-table", "change": "added" },
+        { "id": "b2", "actor": "frontend", "text": "弹出二次确认 AlertDialog，汇总笔数、金额与是否联动加黑设备", "page": "risk-orders", "target": "chg-filter", "change": "added" },
+        { "id": "b3", "actor": "backend", "text": "校验权限与幂等键，批量冻结支付单并写入审计日志", "fn": "POST /api/risk/orders/batch-action", "change": "added" },
+        { "id": "b4", "actor": "db", "text": "事务批量更新 risk_orders 并批量 upsert device_blacklist", "change": "added" }
+      ]
+    }
+  ],
+  "backend": [
+    {
+      "id": "m-ai",
+      "name": "RiskAttributionService",
+      "kind": "service",
+      "change": "added",
+      "note": "负责 AI 风险归因预计算与黑产子图查询",
+      "items": [
+        { "id": "b-ai-1", "kind": "api", "name": "GET /api/risk/orders/:id/ai-summary", "change": "added", "note": "返回归因摘要、置信度与证据标签" },
+        { "id": "b-ai-2", "kind": "api", "name": "GET /api/risk/orders/:id/graph", "change": "added", "note": "查询 2h 内同设备 / 银行卡 / 代理 IP 关联子图" },
+        { "id": "b-ai-3", "kind": "config", "name": "RISK_AI_SCORE_THRESHOLD = 85", "change": "added", "note": "触发异步预计算的最低风险分" }
+      ]
+    },
+    {
+      "id": "m-decision",
+      "name": "RiskDecisionService",
+      "kind": "service",
+      "change": "modified",
+      "items": [
+        { "id": "b-dec-1", "kind": "api", "name": "POST /api/risk/orders/:id/decision", "change": "modified", "note": "新增 reasonCodes[] 与 blacklistDevice 参数", "before": { "note": "仅接收 { action, note }" } },
+        { "id": "b-dec-2", "kind": "api", "name": "POST /api/risk/orders/batch-action", "change": "added", "note": "事务化批量拦截与设备加黑" },
+        { "id": "b-dec-3", "kind": "api", "name": "PUT /api/risk/rules/thresholds", "change": "added", "note": "热更新高危阈值并记录审计日志" },
+        { "id": "b-dec-4", "kind": "api", "name": "DELETE /api/risk/filter-presets", "change": "removed", "note": "随旧「清空条件」预设下线" }
+      ]
+    },
+    {
+      "id": "db-risk-orders",
+      "name": "risk_orders（订单风控表）",
+      "kind": "model",
+      "change": "modified",
+      "note": "扩展 AI 归因字段与结构化判定理由",
+      "items": [
+        { "id": "f-ro-1", "kind": "field", "name": "order_id: VARCHAR(32) PK", "change": "unchanged" },
+        { "id": "f-ro-2", "kind": "field", "name": "risk_score: SMALLINT", "change": "unchanged" },
+        { "id": "f-ro-3", "kind": "field", "name": "status: ENUM('pending','blocked','approved','escalated')", "change": "modified", "before": { "name": "status: ENUM('pending','blocked','approved')" }, "note": "新增 escalated（升级专家复审）状态" },
+        { "id": "f-ro-4", "kind": "field", "name": "ai_summary: TEXT", "change": "added", "note": "预生成的 AI 风险归因文本" },
+        { "id": "f-ro-5", "kind": "field", "name": "ai_confidence: DECIMAL(4,3)", "change": "added", "note": "AI 拦截置信度 (0–1)" },
+        { "id": "f-ro-6", "kind": "field", "name": "reason_codes: JSONB", "change": "added", "note": "审核员勾选的结构化判定依据数组" }
+      ]
+    },
+    {
+      "id": "db-blacklist",
+      "name": "device_blacklist（设备黑名单表）",
+      "kind": "model",
+      "change": "added",
+      "note": "支持拦截时一键加黑设备指纹 30 天",
+      "items": [
+        { "id": "f-bl-1", "kind": "field", "name": "fingerprint: VARCHAR(64) PK", "change": "added" },
+        { "id": "f-bl-2", "kind": "field", "name": "source_order_id: VARCHAR(32)", "change": "added" },
+        { "id": "f-bl-3", "kind": "field", "name": "expires_at: TIMESTAMP", "change": "added", "note": "默认当前时间 + 30 天" },
+        { "id": "f-bl-4", "kind": "index", "name": "idx_blacklist_expires (expires_at)", "change": "added", "note": "加速过期清理任务" }
+      ]
+    }
+  ],
+  "questions": [
+    { "id": "q-batch", "q": "批量拦截超过 20 单时是否需要二次短信验证？", "options": ["弹窗二次确认即可（推荐）", "接入短信验证码"] },
+    { "id": "q-ai-auto", "q": "AI 风险摘要是入队预计算还是点击后流式生成？", "options": ["入队异步预计算（秒开）", "点击后按需流式生成"] }
+  ]
+}

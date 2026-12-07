@@ -65,11 +65,13 @@ disable-model-invocation: true
 
 `Blocked by` 无依赖写 `None` 或 `无`；依赖票尚未创建时写 `Unknown（原因）`。后者产生警告，本票及下游不可派发，不计入波次与关键路径；创建依赖票后填入票 id，再运行核对。
 
+`Parent` 写父 Issue 的引用和标题，读者不打开父 Issue 也知道本票属于哪个需求。源头不是已有 Issue 时省略该行。
+
 `Preview` 写本票认领的改动项 id，用逗号、顿号或空白分隔。没有认领时可省略该行。
 
 ```markdown
 ## 03: 用户停止正在运行的回合并保留部分结果
-- Parent: <Spec Issue>
+- Parent: <Spec Issue>（<Spec 标题>）
 - Repo: tiktok-ad-automation
 - Kind: behavior
 - Owns: T9

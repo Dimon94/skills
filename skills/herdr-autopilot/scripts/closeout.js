@@ -1,7 +1,41 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+
+function canonicalPath(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const trimmed = value.trim();
+  try {
+    return fs.realpathSync(trimmed);
+  } catch {
+    return path.resolve(trimmed);
+  }
+}
+
+function laneExpectedCwd(lane) {
+  return canonicalPath(lane?.cleanup?.tree?.path || lane?.worktree || lane?.cwd);
+}
+
+// ============================================================================
+// 仅在 pane_id、agent 名与 cwd 三项全部与账本一致时，把漂移的 terminal_id 刷新为当前值。
+// 任一项缺失或不匹配时返回 null（不修改账本），保持 fail-close。
+// ============================================================================
+function refreshTerminalId(lane, livePane, liveAgent) {
+  const current = livePane?.terminal_id;
+  if (!lane?.terminal_id || !current || current === lane.terminal_id) return null;
+  if (!lane.pane || livePane.pane_id !== lane.pane) return null;
+  if (!liveAgent || liveAgent.name !== lane.agent || liveAgent.pane_id !== lane.pane) return null;
+  if (liveAgent.terminal_id && liveAgent.terminal_id !== current) return null;
+  const expectedCwd = laneExpectedCwd(lane);
+  const liveCwd = canonicalPath(livePane.cwd || livePane.foreground_cwd);
+  if (!expectedCwd || !liveCwd || liveCwd !== expectedCwd) return null;
+  const previous = lane.terminal_id;
+  lane.terminal_id = current;
+  lane.updated_at = new Date().toISOString();
+  return { lane_id: lane.id, pane: lane.pane, previous_terminal_id: previous, terminal_id: current };
+}
 
 function git(repo, ...args) {
   return execFileSync('git', ['-C', repo, ...args], {
@@ -59,34 +93,44 @@ function retireTree(tree, checkpoint) {
   git(repo, 'update-ref', '-d', ref, tip);
 }
 
-function closablePane(lane, session, runner) {
+function closablePane(lane, session, runner, checkpoint) {
   const panes = JSON.parse(runner(session, ['pane', 'list'])).result.panes;
   const pane = panes.find(item => item.pane_id === lane.pane);
-  if (!pane && lane.closing_pane) return false;
-  if (!lane.terminal_id || pane?.terminal_id !== lane.terminal_id ||
-      !['idle', 'done'].includes(pane.agent_status)) {
+  if (!pane && lane.closing_pane) return { closable: false, refreshed: null };
+  if (!lane.terminal_id || !pane || !['idle', 'done'].includes(pane.agent_status)) {
     throw new Error('pane 身份或结束状态尚未确认');
   }
   const agents = JSON.parse(runner(session, ['agent', 'list'])).result.agents;
-  if (!agents.some(agent => agent.pane_id === lane.pane && agent.name === lane.agent)) {
+  const matchedAgent = agents.find(agent => agent.pane_id === lane.pane && agent.name === lane.agent);
+  let refreshed = null;
+  if (pane.terminal_id !== lane.terminal_id) {
+    refreshed = refreshTerminalId(lane, pane, matchedAgent);
+    if (refreshed && checkpoint) checkpoint();
+  }
+  if (pane.terminal_id !== lane.terminal_id) {
+    throw new Error('pane 身份或结束状态尚未确认');
+  }
+  if (!matchedAgent) {
     throw new Error('pane 已更换 agent');
   }
-  return true;
+  return { closable: true, refreshed };
 }
 
 // keepTree：树要留作证据或无法证明已合入时，只释放 pane，原因记进账本；pane 永远在 done 前关闭。
 function closeout(lane, session, runner, checkpoint, keepTree = null) {
-  if (lane.closed_at) return;
+  if (lane.closed_at) return { refreshed: null };
   if (!lane.cleanup) throw new Error('缺少登记时的资源归属，保留现场');
-  closablePane(lane, session, runner);
+  const first = closablePane(lane, session, runner, checkpoint);
   if (keepTree) lane.tree_kept_reason = keepTree;
   else if (lane.cleanup.tree) retireTree(lane.cleanup.tree, checkpoint);
-  if (closablePane(lane, session, runner)) {
+  const second = closablePane(lane, session, runner, checkpoint);
+  if (second.closable) {
     lane.closing_pane = true;
     checkpoint();
     runner(session, ['pane', 'close', lane.pane]);
   }
   lane.closed_at = new Date().toISOString();
+  return { refreshed: second.refreshed || first.refreshed };
 }
 
-module.exports = { ownedTree, closeout };
+module.exports = { ownedTree, closeout, canonicalPath, refreshTerminalId };

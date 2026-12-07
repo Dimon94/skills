@@ -18,13 +18,14 @@
 //   换总控线程只能经 adopt --id <lane> --from <原线程> 显式接手。
 // - set-stage --stage awaiting_merge 推进 issue 至 In Review（或保持进行中）并回读校验。
 // - set-stage --stage done 在登记的工作树和本地分支回收、pane 关闭后，同步关闭直接 issue 至 Done 并回读校验（写任务除非显式 --keep-issue-open --reason），再写入 done 并清理 watcher。--keep-tree --reason 只跳过树回收，pane 照关。
+// - Herdr 重启后若 pane_id、agent 名与 cwd 三项全与账本一致，watch / poll / set-stage 读到 live pane 时刷新 lane.terminal_id 并在输出中返回 terminal_id_refreshed；任一项不一致保持 fail-close 拒绝。
 // - poll 的 unreleased：status=done 但无 closed_at 且 pane 仍在，即绕过了 set-stage done。
 // - sync-issue 供协调方同步子票状态（started | review | done）并回读校验，不持账本锁。
 // - Defaults to "default" Herdr session; never reads or mutates unmanaged agents.
 // - Stdout: strict JSON; errors: structured stderr + non-zero exit code.
 // ============================================================================
 
-const { ownedTree, closeout } = require('./closeout.js');
+const { ownedTree, closeout, canonicalPath, refreshTerminalId } = require('./closeout.js');
 const { syncIssueState } = require('./issue-sync.js');
 const { extractIssueKey, findEpicWorkspace, formatVisualLabel, placePane, MAX_TAB_COLS, MAX_PANE_COLS } = require('./layout.js');
 const { ensureSentinel, sentinelAlive, runSentinel, lockedPoll, t3WakeEnv } = require('./watch.js');
@@ -389,6 +390,15 @@ function view(lane, extra) {
   };
 }
 
+function readLivePane(session, paneId, runner) {
+  try {
+    const parsed = JSON.parse(runner(session, ['pane', 'get', paneId]));
+    return parsed?.result?.pane || parsed?.pane || null;
+  } catch {
+    return null;
+  }
+}
+
 // 读一次 Herdr 现场，把 lane 归栏并记下观察到的状态。两种巡检共用。
 function observer(session, opts, runner) {
   const lines = opts.lines !== undefined ? Number(opts.lines) : DEFAULT_READ_LINES;
@@ -399,10 +409,17 @@ function observer(session, opts, runner) {
   return (lane) => {
     const live = byName.get(lane.agent) || (lane.pane ? byPane.get(lane.pane) : null);
     if (live && !lane.pane && live.pane_id) lane.pane = live.pane_id;
+    let refreshed = null;
+    let identityMismatch = false;
+    if (live && lane.terminal_id && lane.pane && live.terminal_id && live.terminal_id !== lane.terminal_id) {
+      const livePane = (live.cwd || live.foreground_cwd) ? live : readLivePane(session, lane.pane, runner);
+      refreshed = livePane ? refreshTerminalId(lane, livePane, live) : null;
+      identityMismatch = !refreshed;
+    }
     const seen = classifyLane(lane, live, readTail);
     if (seen.state) lane.last_observed_state = seen.state;
     if (seen.bucket === 'working') lane.consecutive_replies = 0;
-    return seen;
+    return { ...seen, refreshed, identityMismatch };
   };
 }
 
@@ -423,8 +440,10 @@ function sentinelPoll(ledger, session, threadId, opts, runner = defaultHerdrRunn
   if (active.length === 0) return out;
 
   const observe = observer(session, opts, runner);
+  const refreshed = [];
   for (const lane of active) {
-    const { bucket, sig, detail } = observe(lane);
+    const { bucket, sig, detail, refreshed: termRefresh } = observe(lane);
+    if (termRefresh) refreshed.push(termRefresh);
     if (bucket !== 'working' && sig === null) throw noSeqError(lane);
     if (lane.woken_sig === sig) continue;
     lane.woken_sig = sig;
@@ -432,6 +451,7 @@ function sentinelPoll(ledger, session, threadId, opts, runner = defaultHerdrRunn
     lane.reported_sig = sig;
     out[bucket].push(view(lane, detail()));
   }
+  if (refreshed.length > 0) out.terminal_id_refreshed = refreshed;
   if (out.needs_attention.length + out.missing.length > 0) out.status = 'attention';
   return out;
 }
@@ -446,6 +466,7 @@ function pollLanes(ledger, session, thread, opts, runner = defaultHerdrRunner) {
     return panes.has(id);
   };
   const buckets = { working: [], needs_attention: [], escalated: [], awaiting_merge: [], missing: [], unchanged: [], unwatched: [], unreleased: [] };
+  const refreshed = [];
   let otherThreads = 0;
 
   for (const lane of Object.values(ledger.lanes)) {
@@ -459,7 +480,8 @@ function pollLanes(ledger, session, thread, opts, runner = defaultHerdrRunner) {
       buckets.unreleased.push(view(lane, { fix: `set-stage --id ${lane.id} --stage done（树要保留加 --keep-tree --reason）` }));
     }
     if (lane.status === 'done') continue;
-    const { bucket, sig, detail } = observe(lane);
+    const { bucket, sig, detail, refreshed: termRefresh } = observe(lane);
+    if (termRefresh) refreshed.push(termRefresh);
     // 订阅了却没有哨兵在看：这条 lane 的变化没人会来叫，每次都报，直到重新 watch。
     if (lane.wake_thread && !alive(lane.wake_thread)) buckets.unwatched.push(view(lane, { thread: lane.wake_thread }));
 
@@ -472,7 +494,14 @@ function pollLanes(ledger, session, thread, opts, runner = defaultHerdrRunner) {
 
   const hasActionable = ['needs_attention', 'escalated', 'awaiting_merge', 'missing', 'unwatched', 'unreleased']
     .some((key) => buckets[key].length > 0);
-  return { session, thread, status: hasActionable ? 'attention' : 'quiet', ...buckets, other_threads: otherThreads };
+  return {
+    session,
+    thread,
+    status: hasActionable ? 'attention' : 'quiet',
+    ...buckets,
+    other_threads: otherThreads,
+    ...(refreshed.length > 0 ? { terminal_id_refreshed: refreshed } : {}),
+  };
 }
 
 function parseArgs(argv) {
@@ -660,6 +689,8 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
         lane.epic = assertEpicWorkspace(ledger, { workspace: lane.workspace, epic: flags.epic || lane.issue, self: lane });
       }
       lane.terminal_id = pane.terminal_id;
+      const paneCwd = canonicalPath(pane.cwd || pane.foreground_cwd);
+      if (paneCwd) lane.cwd = paneCwd;
       lane.pane_label = paneLabel;
       const syncRes = recordIssueSync(lane, issueSyncFn(lane.issue, 'started'));
       if (tabLabel) {
@@ -694,14 +725,25 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
     // 注入了 waker 的调用方自带通道；默认通道缺环境时不许订阅。
     if (!deps.waker) t3WakeEnv(env);
     // 订阅这一刻的状态总控已经知道，记成基线：哨兵只报之后的变化。
-    const { bucket, sig } = observer(session, {}, runner)(lane);
+    const { bucket, sig, refreshed, identityMismatch } = observer(session, {}, runner)(lane);
     if (bucket === 'missing') throw new Error(`lane "${lane.id}" 的 agent 不在 Herdr 里；先 launch 再 watch`);
+    if (identityMismatch) throw new Error(`pane 身份与账本不符，拒绝刷新 terminal_id（lane "${lane.id}"）`);
     if (bucket !== 'working' && sig === null) throw noSeqError(lane);
     lane.wake_thread = threadId;
     lane.woken_sig = sig;
     saveLedger(ledgerPath, ledger);
     const sentinel = ensureSentinel({ ledgerPath, session, threadId, scriptPath: __filename, spawner: deps.spawner });
-    return { exitCode: 0, output: { watching: true, lane_id: lane.id, thread_id: threadId, baseline: sig, sentinel } };
+    return {
+      exitCode: 0,
+      output: {
+        watching: true,
+        lane_id: lane.id,
+        thread_id: threadId,
+        baseline: sig,
+        sentinel,
+        ...(refreshed ? { terminal_id_refreshed: refreshed } : {}),
+      },
+    };
   }
 
   if (command === 'sentinel') {
@@ -729,8 +771,9 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
       const current = requireLane(ledger, flags.id);
       const checkpoint = () => saveLedger(ledgerPath, ledger);
       let issueSync = null;
+      let closeResult = null;
       try {
-        closeout(current, session, runner, checkpoint, flags['keep-tree'] ? reason : null);
+        closeResult = closeout(current, session, runner, checkpoint, flags['keep-tree'] ? reason : null);
         issueSync = syncLaneIssueOnDone(current, flags, issueSyncFn);
       } catch (error) {
         escalateLane(ledger, flags.id, error.message);
@@ -740,7 +783,14 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
       current.escalated_reason = null;
       const lane = setStage(ledger, flags.id, flags.stage);
       saveLedger(ledgerPath, ledger);
-      return { exitCode: 0, output: issueSync ? { ...lane, issue_sync: issueSync } : lane };
+      return {
+        exitCode: 0,
+        output: {
+          ...lane,
+          ...(issueSync ? { issue_sync: issueSync } : {}),
+          ...(closeResult?.refreshed ? { terminal_id_refreshed: closeResult.refreshed } : {}),
+        },
+      };
     }
     if (flags.stage === 'awaiting_merge') {
       const current = requireLane(ledger, flags.id);

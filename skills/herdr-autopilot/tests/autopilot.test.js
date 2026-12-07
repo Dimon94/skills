@@ -1374,3 +1374,172 @@ test('done and awaiting_merge lanes unsubscribe and the sentinel exits after the
   setStage('b', 'pipeline');
   assert.equal(poll().watching, 0, 'resuming a lane requires a new watch');
 });
+
+// 期望值来源：2026-12-07 Coyava Epic #106 lane 106-ui3 现场缺陷。
+// Herdr 重启后 pane_id、agent 名和 cwd 未变，但 terminal_id 变更；
+// 三项全匹配时 watch / poll / set-stage 必须刷新 ledger.terminal_id 并在输出中说明。
+test('herdr restart refreshes terminal_id on poll, watch, and set-stage done when pane, agent, and cwd match', () => {
+  const { execFileSync } = require('node:child_process');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-restart-ok-'));
+  const repo = path.join(root, 'repo');
+  const tree = path.join(root, 'wt-ui3');
+  const ledger = makeTempLedger();
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=test',
+    '-c', 'user.email=test@example.com', ...args], { encoding: 'utf8' });
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-b', 'main');
+  git(repo, 'commit', '--allow-empty', '-m', 'base');
+  git(repo, 'worktree', 'add', '-b', 'feat-106-ui3', tree);
+
+  const realTree = fs.realpathSync(tree);
+  const pane = {
+    pane_id: 'w1:p1',
+    tab_id: 'w1:t1',
+    workspace_id: 'w1',
+    terminal_id: 'term_662035385428610e',
+    agent_status: 'done',
+    cwd: realTree,
+  };
+  const agent = {
+    name: 'coyava-ui3',
+    pane_id: 'w1:p1',
+    terminal_id: 'term_662035385428610e',
+    agent_status: 'idle',
+    state_change_seq: 3,
+    cwd: realTree,
+  };
+  const closed = [];
+  function runner(_session, args) {
+    switch (args.slice(0, 2).join(' ')) {
+      case 'pane get': return JSON.stringify({ result: { pane } });
+      case 'pane list': return JSON.stringify({ result: { panes: closed.length ? [] : [pane] } });
+      case 'agent list': return JSON.stringify({ result: { agents: closed.length ? [] : [agent] } });
+      case 'agent read': return JSON.stringify({ result: { text: 'done' } });
+      case 'tab rename': case 'pane rename': return '';
+      case 'pane close': closed.push(args[2]); return '';
+      default: throw new Error(`unexpected command: ${args.join(' ')}`);
+    }
+  }
+  const spawner = () => ({ pid: process.pid });
+  const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], runner, { spawner });
+
+  launched(ledger, 'w1:p1', 'coyava-ui3', ['--stage', 'bugfix', '--task', 'frontend']);
+  cli('register', '--id', '106-ui3', '--issue', 'COY-106', '--agent', 'coyava-ui3', '--stage', 'bugfix',
+    '--repo', repo, '--worktree', tree, '--base', 'main', '--pane', 'w1:p1', '--label', '界面修复');
+
+  // 1) Herdr 重启后 poll 刷新 terminal_id
+  pane.terminal_id = 'term_after_poll';
+  agent.terminal_id = 'term_after_poll';
+  const polled = cli('poll').output;
+  assert.deepEqual(polled.terminal_id_refreshed, [{
+    lane_id: '106-ui3',
+    pane: 'w1:p1',
+    previous_terminal_id: 'term_662035385428610e',
+    terminal_id: 'term_after_poll',
+  }]);
+  assert.equal(JSON.parse(fs.readFileSync(ledger, 'utf8')).lanes['106-ui3'].terminal_id, 'term_after_poll');
+
+  // 2) Herdr 再次重启后 watch 刷新 terminal_id
+  pane.terminal_id = 'term_after_watch';
+  agent.terminal_id = 'term_after_watch';
+  const watched = cli('watch', '--id', '106-ui3').output;
+  assert.deepEqual(watched.terminal_id_refreshed, {
+    lane_id: '106-ui3',
+    pane: 'w1:p1',
+    previous_terminal_id: 'term_after_poll',
+    terminal_id: 'term_after_watch',
+  });
+  assert.equal(JSON.parse(fs.readFileSync(ledger, 'utf8')).lanes['106-ui3'].terminal_id, 'term_after_watch');
+
+  // 3) Herdr 第三次重启后直接 set-stage done：刷新 terminal_id 并正常关闭 pane
+  pane.terminal_id = 'term_66203bc0eb4acb';
+  agent.terminal_id = 'term_66203bc0eb4acb';
+  const doneOut = cli('set-stage', '--id', '106-ui3', '--stage', 'done').output;
+  assert.deepEqual(doneOut.terminal_id_refreshed, {
+    lane_id: '106-ui3',
+    pane: 'w1:p1',
+    previous_terminal_id: 'term_after_watch',
+    terminal_id: 'term_66203bc0eb4acb',
+  });
+  assert.equal(doneOut.terminal_id, 'term_66203bc0eb4acb');
+  assert.deepEqual(closed, ['w1:p1']);
+  assert.equal(JSON.parse(fs.readFileSync(ledger, 'utf8')).lanes['106-ui3'].terminal_id, 'term_66203bc0eb4acb');
+});
+
+test('terminal_id drift stays fail-close when agent name or cwd does not match ledger', () => {
+  const { execFileSync } = require('node:child_process');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-restart-deny-'));
+  const repo = path.join(root, 'repo');
+  const tree = path.join(root, 'wt-ui3');
+  const otherDir = path.join(root, 'other-cwd');
+  const ledger = makeTempLedger();
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=test',
+    '-c', 'user.email=test@example.com', ...args], { encoding: 'utf8' });
+  fs.mkdirSync(repo);
+  fs.mkdirSync(otherDir);
+  git(repo, 'init', '-b', 'main');
+  git(repo, 'commit', '--allow-empty', '-m', 'base');
+  git(repo, 'worktree', 'add', '-b', 'feat-106-deny', tree);
+
+  const realTree = fs.realpathSync(tree);
+  const realOther = fs.realpathSync(otherDir);
+  const pane = {
+    pane_id: 'w1:p1',
+    tab_id: 'w1:t1',
+    workspace_id: 'w1',
+    terminal_id: 'term_orig',
+    agent_status: 'done',
+    cwd: realTree,
+  };
+  let liveAgent = {
+    name: 'coyava-ui3',
+    pane_id: 'w1:p1',
+    terminal_id: 'term_orig',
+    agent_status: 'idle',
+    state_change_seq: 2,
+    cwd: realTree,
+  };
+  const closed = [];
+  function runner(_session, args) {
+    switch (args.slice(0, 2).join(' ')) {
+      case 'pane get': return JSON.stringify({ result: { pane } });
+      case 'pane list': return JSON.stringify({ result: { panes: [pane] } });
+      case 'agent list': return JSON.stringify({ result: { agents: [liveAgent] } });
+      case 'agent read': return JSON.stringify({ result: { text: 'output' } });
+      case 'tab rename': case 'pane rename': return '';
+      case 'pane close': closed.push(args[2]); return '';
+      default: throw new Error(`unexpected command: ${args.join(' ')}`);
+    }
+  }
+  const spawner = () => ({ pid: process.pid });
+  const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], runner, { spawner });
+
+  launched(ledger, 'w1:p1', 'coyava-ui3', ['--stage', 'bugfix', '--task', 'frontend']);
+  cli('register', '--id', '106-ui3', '--issue', 'COY-106', '--agent', 'coyava-ui3', '--stage', 'bugfix',
+    '--repo', repo, '--worktree', tree, '--base', 'main', '--pane', 'w1:p1', '--label', '界面修复');
+
+  // 情况 1：terminal_id 变了且 cwd 不一致 → poll 不刷新，watch 与 set-stage done 拒绝
+  pane.terminal_id = 'term_reused_cwd';
+  pane.cwd = realOther;
+  liveAgent = { ...liveAgent, terminal_id: 'term_reused_cwd', cwd: realOther };
+  const pollCwd = cli('poll').output;
+  assert.equal(pollCwd.terminal_id_refreshed, undefined);
+  assert.equal(JSON.parse(fs.readFileSync(ledger, 'utf8')).lanes['106-ui3'].terminal_id, 'term_orig');
+  assert.throws(() => cli('watch', '--id', '106-ui3'), /身份/);
+  assert.throws(() => cli('set-stage', '--id', '106-ui3', '--stage', 'done'), /身份/);
+  assert.deepEqual(closed, []);
+  assert.equal(JSON.parse(fs.readFileSync(ledger, 'utf8')).lanes['106-ui3'].terminal_id, 'term_orig');
+
+  // 恢复 lane 为 active，测情况 2：cwd 一致但 pane 上换成了别的 agent → 依旧拒绝
+  cli('resolve', '--id', '106-ui3');
+  pane.terminal_id = 'term_reused_agent';
+  pane.cwd = realTree;
+  liveAgent = { ...liveAgent, name: 'other-agent', terminal_id: 'term_reused_agent', cwd: realTree };
+  const pollAgent = cli('poll', '--full').output;
+  assert.equal(pollAgent.terminal_id_refreshed, undefined);
+  assert.equal(JSON.parse(fs.readFileSync(ledger, 'utf8')).lanes['106-ui3'].terminal_id, 'term_orig');
+  assert.throws(() => cli('watch', '--id', '106-ui3'), /身份/);
+  assert.throws(() => cli('set-stage', '--id', '106-ui3', '--stage', 'done'), /身份/);
+  assert.deepEqual(closed, []);
+  assert.equal(JSON.parse(fs.readFileSync(ledger, 'utf8')).lanes['106-ui3'].terminal_id, 'term_orig');
+});

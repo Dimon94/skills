@@ -48,6 +48,8 @@ spec 用代码写了 Interface 时，每条 `Ensures:` 也是一条验收，实�
 
 按可观察结果推进，每片调用 `bdd`，复用能区分正确和错误结果的检查。技术负责人需要委派时调用 `delegate-ticket`，交出基线和本片设计，收齐证据再集成。常跑类型检查和单个测试文件。
 
+票面有 `Preview:` 且本片是页面切片时，按运行时目录读取 `build-design/SKILL.md`，以 `Preview:` 指向的 smyw 锁定版为唯一设计来源实现：设计值映射到项目已有 token 与组件，只做锁定版画出的状态，未接后端的部分留成 props。
+
 这一片不是一眼能看完的几处编辑时（批量修改、迁移、分析、验证），按运行时目录完整读取 `principle-build-the-lever/SKILL.md`，先写能重跑的脚本、codemod 或生成器，用它完成或证明这片工作。
 
 完成条件：每条验收都按 `bdd` 选定检查或说明缺项，留下运行记录或不写测试的理由；已删项列出，没有可删项时写“无”并列出检查过的范围。
@@ -69,7 +71,7 @@ spec 用代码写了 Interface 时，每条 `Ensures:` 也是一条验收，实�
 
 再逐条核对：每条验收对应哪项检查、结果是什么。对不上的先补实现或检查；确实做不到的列为缺口，不改写验收去迁就实现。
 
-票面有 `Preview:` 字段时，按改动项 id 逐项记录 `match`、`deviation`、`missing` 或 `extra` 与证据，口径见 [code-review 的 Spec 轴](../code-review/SKILL.md#4-spawn-the-sub-agents-in-parallel)。整体验收取各票 `Preview:` 的并集，覆盖锁定版全部改动项。页面改动附运行中应用的截图，流程与后端改动附代码坐标。页面无法运行时，把该项及截图缺口记为 Unknown。对不上的项先修，修不了按 Spec 缺口交回。
+票面有 `Preview:` 字段时，按改动项 id 逐项记录 `match`、`deviation`、`missing` 或 `extra` 与证据，口径见 [code-review 的 Spec 轴](../code-review/SKILL.md#4-spawn-the-sub-agents-in-parallel)。整体验收取各票 `Preview:` 的并集，覆盖锁定版全部改动项。页面改动按 `build-design` 的比对步骤，逐宽度逐元素对照锁定版，输出元素、预期、实现、状态对比表，四类结论由表得出，附运行中应用的截图，流程与后端改动附代码坐标。页面无法运行时，把该项及截图缺口记为 Unknown。对不上的项先修，修不了按 Spec 缺口交回。
 
 完成条件：每条验收都有检查与结果，或列为缺口。有 `Preview:` 时，每个改动项都有结论和证据。Unknown 项按缺口交回。
 

@@ -66,16 +66,6 @@
           "treeSha256": "87128d158f34aa7eac2b69961680c0dcad95d7449b0fb94661e77ddc2316d60c"
         },
         {
-          "name": "afk",
-          "sourcePath": "skills/afk",
-          "treeSha256": "77b46a5f742902b1d20612298e5e8dc10413c22e736e3d805aa5136ae2103ef6"
-        },
-        {
-          "name": "upskill",
-          "sourcePath": "skills/upskill",
-          "treeSha256": "f8f64aa07ee525e3993421505163c84b3825b5413806ab1fcba4454462bd3b88"
-        },
-        {
           "name": "state-machine",
           "sourcePath": "skills/state-machine",
           "treeSha256": "d754db5bd700b2f541f59ff017b45b658a7147164bc57595690fbca5b6ba8444"

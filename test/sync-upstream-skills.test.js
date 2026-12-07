@@ -44,7 +44,8 @@ test("同步上游快照，并在本地漂移时拒绝覆盖", () => {
     manifest,
     JSON.stringify(
       {
-        schemaVersion: 1,
+        schemaVersion: 2,
+        localOverlay: [],
         sources: [
           {
             id: "sample-suite",
@@ -85,4 +86,54 @@ test("同步上游快照，并在本地漂移时拒绝覆盖", () => {
   assert.notEqual(blocked.status, 0);
   assert.match(blocked.stderr, /本地内容已偏离锁定快照/);
   assert.equal(fs.readFileSync(path.join(targetSkill, "SKILL.md"), "utf8"), "local edit\n");
+});
+
+test("localOverlay 不计入漂移，更新时保留仓内版本", () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "skill-sync-test-"));
+  const upstream = path.join(sandbox, "upstream");
+  const project = path.join(sandbox, "project");
+  const sourceSkill = path.join(upstream, "suite", "sample-review");
+  const targetSkill = path.join(project, "skills", "sample-review");
+  const manifest = path.join(project, "sources.json");
+  const overlay = path.join("agents", "openai.yaml");
+
+  fs.mkdirSync(path.join(sourceSkill, "agents"), { recursive: true });
+  fs.writeFileSync(path.join(sourceSkill, "SKILL.md"), "version one\n");
+  fs.writeFileSync(path.join(sourceSkill, overlay), "upstream policy\n");
+  run("git", ["init", "-b", "main"], upstream);
+  run("git", ["config", "user.email", "test@example.com"], upstream);
+  run("git", ["config", "user.name", "Test"], upstream);
+  run("git", ["add", "."], upstream);
+  run("git", ["commit", "-m", "initial"], upstream);
+
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(manifest, JSON.stringify({
+    schemaVersion: 2,
+    localOverlay: ["agents/openai.yaml"],
+    sources: [{
+      id: "sample-suite",
+      repository: upstream,
+      ref: "main",
+      commit: null,
+      skills: [{ name: "sample-review", sourcePath: "suite/sample-review", treeSha256: null }],
+    }],
+  }) + "\n");
+
+  const args = ["--manifest", manifest, "--root", project];
+  assert.equal(runSync(["--update", ...args], project).status, 0);
+  assert.equal(fs.readFileSync(path.join(targetSkill, overlay), "utf8"), "upstream policy\n");
+
+  fs.writeFileSync(path.join(targetSkill, overlay), "local policy\n");
+  const clean = runSync(["--check", ...args], project);
+  assert.equal(clean.status, 0, clean.stdout);
+  assert.match(clean.stdout, /^current\tsample-review/);
+
+  fs.writeFileSync(path.join(sourceSkill, "SKILL.md"), "version two\n");
+  run("git", ["commit", "-am", "update"], upstream);
+  assert.match(runSync(["--check", ...args], project).stdout, /^outdated\tsample-review/);
+
+  const updated = runSync(["--update", ...args], project);
+  assert.equal(updated.status, 0, updated.stderr || updated.stdout);
+  assert.equal(fs.readFileSync(path.join(targetSkill, "SKILL.md"), "utf8"), "version two\n");
+  assert.equal(fs.readFileSync(path.join(targetSkill, overlay), "utf8"), "local policy\n");
 });

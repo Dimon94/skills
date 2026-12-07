@@ -10,6 +10,7 @@ const { spawnSync } = require("node:child_process");
 // COORD: skills/sync-upstream-skills/scripts/sync-upstream-skills.js
 // INPUT: references/sources.json 与上游 Git 仓库。
 // OUTPUT: skills/<name> 上游快照及更新后的锁定 commit/hash。
+// OVERLAY: localOverlay 列出的相对路径归本仓所有：不计入 hash，更新时保留仓内版本。
 // POS: 只同步清单成员；不安装运行时链接，不修改独立仓库依赖。
 // TEST: test/sync-upstream-skills.test.js
 // -----------------------------------------------------------------------------
@@ -45,9 +46,10 @@ function validateRelative(value, label) {
 }
 
 function validateManifest(manifest) {
-  if (manifest.schemaVersion !== 1 || !Array.isArray(manifest.sources)) {
-    throw new Error("来源清单 schemaVersion 必须为 1，sources 必须是数组");
+  if (manifest.schemaVersion !== 2 || !Array.isArray(manifest.sources) || !Array.isArray(manifest.localOverlay)) {
+    throw new Error("来源清单 schemaVersion 必须为 2，sources 与 localOverlay 必须是数组");
   }
+  manifest.localOverlay.forEach((overlay) => validateRelative(overlay, "localOverlay"));
   const names = new Set();
   for (const source of manifest.sources) {
     if (!/^[a-z0-9-]+$/.test(source.id || "")) throw new Error("source.id 非法");
@@ -84,10 +86,10 @@ function walkFiles(root, relative = "") {
   });
 }
 
-function treeHash(root) {
+function treeHash(root, overlay) {
   if (!fs.existsSync(root)) return null;
   const digest = crypto.createHash("sha256");
-  for (const relative of walkFiles(root)) {
+  for (const relative of walkFiles(root).filter((file) => !overlay.includes(file))) {
     const file = path.join(root, relative);
     const stat = fs.lstatSync(file);
     digest.update(relative);
@@ -105,7 +107,7 @@ function assertSafeTree(root, skillName) {
   }
 }
 
-function checkoutSource(source, temporaryRoot) {
+function checkoutSource(source, temporaryRoot, overlay) {
   const checkout = path.join(temporaryRoot, source.id);
   runGit(["clone", "--depth", "1", "--filter=blob:none", "--sparse", "--branch", source.ref, source.repository, checkout]);
   runGit(["sparse-checkout", "set", ...source.skills.map((skill) => skill.sourcePath)], checkout);
@@ -114,12 +116,12 @@ function checkoutSource(source, temporaryRoot) {
     const sourceDirectory = path.join(checkout, skill.sourcePath);
     if (!fs.existsSync(path.join(sourceDirectory, "SKILL.md"))) throw new Error(`${source.id} 缺少 ${skill.sourcePath}/SKILL.md`);
     assertSafeTree(sourceDirectory, skill.name);
-    return { skill, sourceDirectory, latestHash: treeHash(sourceDirectory) };
+    return { skill, sourceDirectory, latestHash: treeHash(sourceDirectory, overlay) };
   });
   return { source, commit, skills };
 }
 
-function inspect(checkouts, root) {
+function inspect(checkouts, root, overlay) {
   return checkouts.flatMap(({ source, commit, skills }) => skills.map(({ skill, sourceDirectory, latestHash }) => ({
     source,
     commit,
@@ -127,7 +129,7 @@ function inspect(checkouts, root) {
     sourceDirectory,
     latestHash,
     target: path.join(root, "skills", skill.name),
-    currentHash: treeHash(path.join(root, "skills", skill.name)),
+    currentHash: treeHash(path.join(root, "skills", skill.name), overlay),
   })));
 }
 
@@ -158,16 +160,27 @@ function assertWritable(rows) {
   }
 }
 
-function replaceTree(source, target) {
+function readOverlay(target, overlay) {
+  return overlay
+    .filter((relative) => fs.existsSync(path.join(target, relative)))
+    .map((relative) => [relative, fs.readFileSync(path.join(target, relative))]);
+}
+
+function replaceTree(source, target, overlay) {
+  const kept = readOverlay(target, overlay);
   fs.rmSync(target, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.cpSync(source, target, { recursive: true, verbatimSymlinks: true });
+  for (const [relative, content] of kept) {
+    fs.mkdirSync(path.dirname(path.join(target, relative)), { recursive: true });
+    fs.writeFileSync(path.join(target, relative), content);
+  }
 }
 
 function update(rows, manifest, manifestPath) {
   assertWritable(rows);
   for (const row of rows) {
-    if (row.currentHash !== row.latestHash) replaceTree(row.sourceDirectory, row.target);
+    if (row.currentHash !== row.latestHash) replaceTree(row.sourceDirectory, row.target, manifest.localOverlay);
     row.skill.treeSha256 = row.latestHash;
     console.log(`${row.currentHash === row.latestHash ? "unchanged" : "updated"}\t${row.skill.name}\t${row.commit}`);
   }
@@ -184,7 +197,8 @@ function main() {
   validateManifest(manifest);
   const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), "skill-upstream-"));
   try {
-    const rows = inspect(manifest.sources.map((source) => checkoutSource(source, temporaryRoot)), options.root);
+    const overlay = manifest.localOverlay;
+    const rows = inspect(manifest.sources.map((source) => checkoutSource(source, temporaryRoot, overlay)), options.root, overlay);
     if (options.mode === "update") update(rows, manifest, options.manifest);
     else if (!check(rows)) process.exitCode = 1;
   } finally {

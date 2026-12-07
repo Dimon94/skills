@@ -7,6 +7,8 @@ description: 检查或更新本仓精选的第三方套件 Skill 快照。用于
 
 本 Skill 只维护 `references/sources.json` 声明的上游快照。来源清单拥有仓库、ref、
 选取路径、锁定 commit 和内容 hash；`skills/<name>` 是 agent 运行时读取的快照。
+清单顶层 `localOverlay` 列出的相对路径（如 `agents/openai.yaml`）归本仓所有：不计入
+hash，更新时保留仓内版本；仓内没有时沿用上游文件。
 
 ## 检查
 
@@ -41,4 +43,4 @@ node skills/sync-upstream-skills/scripts/sync-upstream-skills.js --update
 - 独立单-Skill 项目使用上游 clone + symlink，不进入来源清单。
 - 改写自上游的自有 Skill 不进入来源清单；出处归 repo://skills/sync-upstream-skills/references/adapted-sources.md，人工对照。
 - 本 Skill 不修改 `~/.agents`、`~/.claude`，也不提交、推送或发布。
-- 对上游快照的长期本地改造必须转成本仓自有 Skill；快照目录不保留隐式 patch。
+- 对上游快照的长期本地改造必须转成本仓自有 Skill；快照目录只允许 `localOverlay` 声明的叠加文件。

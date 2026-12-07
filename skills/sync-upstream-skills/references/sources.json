@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "localOverlay": [
+    "agents/openai.yaml"
+  ],
   "sources": [
     {
       "id": "cursor-plugins",
@@ -25,37 +28,37 @@
         {
           "name": "better-interface",
           "sourcePath": "skills/better-interface",
-          "treeSha256": "15340ab034066bccfe2fd3a1b3f918e20e6909bba0791f1d2875a2dc47f5f99b"
+          "treeSha256": "dbe254a47d4b55cb25cf6ef9752fc188c4cf3ddc0ce867bb931fd458138e5290"
         },
         {
           "name": "better-accessibility",
           "sourcePath": "skills/better-accessibility",
-          "treeSha256": "d951feb2eee2222eb1fd885d04341f9ee4b331ae8102ce80bfcd0eec405f61b5"
+          "treeSha256": "4971cb7e64c54446491e44c3b39b455cdf56c769f5eb1b3e07f884a401f9eafe"
         },
         {
           "name": "better-layout",
           "sourcePath": "skills/better-layout",
-          "treeSha256": "8b08b3b75522f7b781d94c1ec6884731aa430f044619885eb4eee4613e78c0ad"
+          "treeSha256": "914fd126dd3b856a79c11b9f1e7c3245fcb19ab0566b2e30253aa8bfadc4c694"
         },
         {
           "name": "better-writing",
           "sourcePath": "skills/better-writing",
-          "treeSha256": "b749f51d853306b11e10e8fb7b1d6269cb76ba298a5473c95b8329b5d67bc5f6"
+          "treeSha256": "19e139663caad0dde3c21f4de0783bd049981494034788d403277cd86d128795"
         },
         {
           "name": "better-typography",
           "sourcePath": "skills/better-typography",
-          "treeSha256": "37dcfec6df593dc1d8f87bfd44dac6a34893d324e797e4a2bf874ef03fdfcb80"
+          "treeSha256": "91bacfdf19fa0bca4466a97c127bbe237f0465d8e11e243eeea231d5172bc6b3"
         },
         {
           "name": "better-colors",
           "sourcePath": "skills/better-colors",
-          "treeSha256": "e5c80868406f7dbd5a93a5122b8b64357b64fc23bea7c53bc093803ddc5d3515"
+          "treeSha256": "a27830c581f77c0d1d5a03749238ef475481e87cdf1f0d4589bfcb6774695859"
         },
         {
           "name": "better-ui",
           "sourcePath": "skills/better-ui",
-          "treeSha256": "400fef927262d83f19c5a09e366802b7523ea2232fb18be0d0bf90b63583b907"
+          "treeSha256": "8d6fdc77ff70e2d64dff1fcc51d8f0f855b7630c659302e51cf5e2a940017357"
         }
       ]
     },
@@ -102,7 +105,7 @@
         {
           "name": "productionize-app-with-services",
           "sourcePath": "productionize-app-with-services",
-          "treeSha256": "74584e9f983f8a4eec0beff5a93aad770e40a28e68ca478f853c9c15aa5ee2f6"
+          "treeSha256": "1394f4f75744f6661931f9ee5e59d74f9d7f0a759f48d0d94568b3eb8c6a797f"
         }
       ]
     },
@@ -116,7 +119,7 @@
         {
           "name": "show-me",
           "sourcePath": "plugins/show-me/skills/show-me",
-          "treeSha256": "3b78f9dc6d8e2b23fb1c8e82c36608096f42b75f66c73cd54bd9cc610309cee7"
+          "treeSha256": "516f0d381d1681f514311f47008151b9638875a033a49c7a5819bbc8f8b45be6"
         }
       ]
     },

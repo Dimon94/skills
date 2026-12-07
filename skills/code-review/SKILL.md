@@ -18,9 +18,9 @@ The issue tracker should have been provided to you. If not, tell the user to run
 
 Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main`, `HEAD~5`, etc.). If they didn't specify one, ask for it.
 
-Capture the diff command once: `git diff <fixed-point>...HEAD` (three-dot, so the comparison is against the merge-base). Also note the list of commits via `git log <fixed-point>..HEAD --oneline`.
+Capture the diff command once: `git diff --merge-base <fixed-point>` (against the merge-base, including staged and unstaged work) plus the untracked files from `git ls-files --others --exclude-standard`. Also note the list of commits via `git log <fixed-point>..HEAD --oneline`.
 
-调用方提供 Review Evidence Bundle 时，核验其 fixed point、HEAD、diff 关系与路径清单后复用，不另选基线。WIP 审查覆盖请求范围内的 staged、unstaged 与 untracked 改动。
+调用方提供 Review Evidence Bundle 时，核验其 fixed point、HEAD、diff 关系与路径清单后复用，不另选基线。WIP 审查按同一条 diff 命令覆盖请求范围内的 staged、unstaged 与 untracked 改动。
 
 Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
 

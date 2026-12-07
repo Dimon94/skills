@@ -20,6 +20,8 @@ const { isDeepStrictEqual } = require("node:util");
  * FAIL: 输入或写入失败退出 1；修正报错路径的配置或权限后重试。
  * TEST: repo://skills/test-discipline/tests/install.test.cjs
  * PROTOCOL: 公开参数变更同步 repo://skills/test-discipline/references/hooks.md「安装」。
+ * EXPORT: run(spec, args) 供其他 Skill 复用同一注册机制；spec = { name, entry, targets, note }，
+ *   entry 是认领用的入口路径后缀，name 用于备份与临时文件名。调用方：repo://skills/dimon-mode/scripts/install-hooks.cjs
  */
 
 const hooksDirectory = fs.realpathSync(path.resolve(__dirname, "../hooks"));
@@ -42,6 +44,11 @@ const targets = [{
   file: path.resolve(process.env.PI_EXTENSIONS_DIR || path.join(os.homedir(), ".pi/agent/extensions"), "test-discipline.js"),
   source: path.join(hooksDirectory, "pi.js"),
 });
+const testDiscipline = {
+  name: "test-discipline", entry: "/test-discipline/hooks/entry.cjs", targets,
+  note: "Codex：请在 /hooks 中信任 test-discipline 条目；新增 PostToolUse 组需重新信任\n",
+};
+let owner = testDiscipline;
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -98,7 +105,7 @@ function isOwned(hook) {
   const match = hook.command.match(/^node '((?:[^']|'\\'')*)'(?:\s|$)/);
   if (!match) return false;
   const entry = match[1].replaceAll("'\\''", "'");
-  return path.isAbsolute(entry) && entry.endsWith("/test-discipline/hooks/entry.cjs");
+  return path.isAbsolute(entry) && entry.endsWith(owner.entry);
 }
 
 function registrations(hooks) {
@@ -141,7 +148,7 @@ function backup(target) {
   for (let time = Date.now(); ; time += 1000) {
     const stamp = new Date(time).toISOString().replace(/\D/g, "").slice(0, 14);
     try {
-      const file = `${target.file}.test-discipline.bak-${stamp}`;
+      const file = `${target.file}.${owner.name}.bak-${stamp}`;
       if (target.source) fs.symlinkSync(target.originalLink, file);
       else fs.copyFileSync(target.file, file, fs.constants.COPYFILE_EXCL);
       return;
@@ -156,7 +163,7 @@ function writeTarget(target, config) {
   fs.mkdirSync(path.dirname(target.file), { recursive: true });
   const mode = target.original === undefined ? 0o600 : fs.statSync(target.file).mode & 0o777;
   if (target.original !== undefined) backup(target);
-  const temporary = fs.mkdtempSync(path.join(path.dirname(target.file), ".test-discipline-"));
+  const temporary = fs.mkdtempSync(path.join(path.dirname(target.file), `.${owner.name}-`));
   try {
     const file = path.join(temporary, "settings.json");
     fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode });
@@ -175,9 +182,9 @@ function writeLink(target, uninstall) {
     return;
   }
   fs.mkdirSync(path.dirname(target.file), { recursive: true });
-  const temporary = fs.mkdtempSync(path.join(path.dirname(target.file), ".test-discipline-"));
+  const temporary = fs.mkdtempSync(path.join(path.dirname(target.file), `.${owner.name}-`));
   try {
-    const file = path.join(temporary, "test-discipline.js");
+    const file = path.join(temporary, path.basename(target.file));
     fs.symlinkSync(target.source, file);
     fs.renameSync(file, target.file);
   } finally {
@@ -185,13 +192,12 @@ function writeLink(target, uninstall) {
   }
 }
 
-function main() {
-  const args = process.argv.slice(2);
+function main(args) {
   if (args.length > 1 || (args.length === 1 && !["--check", "--uninstall"].includes(args[0]))) {
     throw new Error("用法：node install-hooks.cjs [--check|--uninstall]；移除其他参数后重试");
   }
   const uninstall = args[0] === "--uninstall";
-  const loaded = targets.map((target) => readTarget(target, args.length === 0));
+  const loaded = owner.targets.map((target) => readTarget(target, args.length === 0));
   for (const target of loaded) {
     if (args[0] !== "--check") {
       if (target.source) writeLink(target, uninstall);
@@ -201,12 +207,18 @@ function main() {
     process.stdout.write(`${target.name}: ${status}\n`);
     if (args[0] === "--check" && status !== "installed") process.exitCode = 1;
   }
-  if (args.length === 0) process.stdout.write("Codex：请在 /hooks 中信任 test-discipline 条目；新增 PostToolUse 组需重新信任\n");
+  if (args.length === 0 && owner.note) process.stdout.write(owner.note);
 }
 
-try {
-  main();
-} catch (error) {
-  process.stderr.write(`test-discipline: ${error.message}（目标：${targets.map((target) => target.file).join("、")}）；检查配置与目录权限后重试\n`);
-  process.exitCode = 1;
+function run(spec, args) {
+  owner = spec;
+  try {
+    main(args);
+  } catch (error) {
+    process.stderr.write(`${owner.name}: ${error.message}（目标：${owner.targets.map((target) => target.file).join("、")}）；检查配置与目录权限后重试\n`);
+    process.exitCode = 1;
+  }
 }
+
+module.exports = { run };
+if (require.main === module) run(testDiscipline, process.argv.slice(2));

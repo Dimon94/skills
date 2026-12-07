@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 “原则”一节是每条触发的依据。回复里点名改变了某个决定的原则，以及它改变了哪个选择；只点名本会话读过叶子的原则。
 
-- 任务的第一条消息：用自己的话说出用户的目标和要解决的问题；任务要交付改动时，再说出能满足目标的最小改动。不等确认。证据排除了用户要的改动时，摆出证据并停下。最终回复同样以目标开头，先判目标：按用户原话写“达成”“未达成”或“Unknown”，依据用户报告问题的那个界面；方案偏离了开场说的最小改动时，写明偏离和缺口。单行且已完全说明的改动除外。
+- 任务的第一条消息是开场块：用自己的话说出用户的目标和要解决的问题；任务要交付改动时，再说出能满足目标的最小改动、完成条件，实现类任务附[吞吐检查点](#吞吐检查点)。不等确认。证据排除了用户要的改动时，摆出证据并停下。最终回复同样以目标开头，先判目标：按用户原话写“达成”“未达成”或“Unknown”，依据用户报告问题的那个界面；方案偏离了开场说的最小改动时，写明偏离和缺口。单行且已完全说明的改动除外。
 - 要问用户“选哪种方案、该怎么做”之前：先分类。答案能靠运行观察到（行为、输出、性能、布局），就用 `prototype` 在 scratch 目录跑出实证，让结果决定。只把实验定不了的产品或偏好决定留给用户，问时给推荐和理由。
 - 写任何代码：先点名数据形状，按 `principle-model-the-domain` 选组织结构。
 - 非琐碎改动、架构决定、“确定吗”：用 `how`。改动跨过函数边界：写代码前用 `architect` 定形状。只读调研要带引用的答案：用 `investigate`。问动机和历史：用 `why`。
@@ -100,7 +100,7 @@ disable-model-invocation: true
 
 ### 吞吐检查点
 
-实现类任务动工前，在 todo 里写 4 项吞吐检查点。某一维确实不适用（单文件、无扇出）时保留该项，写 `n/a: <理由>`，不删掉：
+实现类任务动工前，在首条回复的开场块里写 4 项吞吐检查点；宿主有 todo 工具时同步一份。某一维确实不适用（单文件、无扇出）时保留该项，写 `n/a: <理由>`，不删掉：
 
 1. **阻塞前置**：哪些门禁（合同、迁移、共享类型、复现）必须先完成，再扇出。
 2. **独立工作流**：哪些文件、服务或层互不相交，可以并行；共享写入串行。
@@ -111,7 +111,7 @@ disable-model-invocation: true
 
 ### 选模型
 
-每次拉子代理或委派 agent（原生子代理、跨 provider 委派、lane、审查 worker）前，现读 `/delivery-pipeline-setup` 维护的 `~/.config/delivery-pipeline/model-roles.json`，按它分配：
+每次拉子代理或委派 agent（原生子代理、跨 provider 委派、lane、审查 worker）前，现读（Claude 装了 `scripts/install-hooks.cjs` 后，派发调用会自动带上映射） `/delivery-pipeline-setup` 维护的 `~/.config/delivery-pipeline/model-roles.json`，按它分配：
 
 1. 归类：按 `delivery-pipeline` 的 `references/frontier-lanes.md` Task Binding 表把任务对到 `work.<类型>`；只读调研对 `work.research`；审查对 `review.<implementation|whole-change>.<standards|spec>`。
 2. 启动：照该项的 `{agent, model, effort}` 起。`agent` 与当前会话同一 harness 时用原生子代理工具并传 `model`；不同时走宿主的跨 provider 委派。

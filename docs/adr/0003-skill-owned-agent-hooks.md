@@ -81,3 +81,9 @@ Codex 入口在提醒中附加绝对路径数组，通过 `transcript_path` 读�
 本决定冻结 Skill 自带多端 hook 的交付形态、注册所有权与回退顺序，不授权本次写入用户全局配置。实际支持目标以 `targets` 为准；三端真实运行验证归 #107，Pi 独立子进程与嵌套调用的区分归 repo://skills/test-discipline/references/hooks.md「Pi 入口」。
 
 在本仓以 Skill 为模块、无需插件分发的前提下，否决方案为终审。引入独立 hook owner、插件分发或改变信任与回退边界时，新建 ADR supersede 本记录；运行证据推翻信任推断时，保留本记录并以新 ADR 记录裁决。
+
+## 补记 2026-12-06：第二个 hook owner
+
+`dimon-mode` 自带 Claude PreToolUse hook（repo://skills/dimon-mode/hooks/model-roles.cjs），在 Agent、Task 与 `delegate_task` 派发前注入 model-roles 路由。动因：30 天 57 个有派发的会话里只有 13 个先读了配置，文字规则不生效。
+
+注册不另写安装器：test-discipline 安装器导出 `run(spec, args)`，dimon-mode 只传自己的入口后缀与目标表。认领、备份、原子写入与回退沿用本 ADR。Codex 派发工具能否挂 hook 未验证，暂不注册。

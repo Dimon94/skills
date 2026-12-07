@@ -144,7 +144,7 @@ done
 for name in \
   wayfinder research grill-with-docs improve-codebase-architecture \
   diagnosing-bugs \
-  domain-modeling prototype
+  domain-modeling
 do
   link_named_skill "$name" "$MATTPOCOCK_SKILLS_DIR/skills/engineering/$name"
 done

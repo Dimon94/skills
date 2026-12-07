@@ -14,7 +14,6 @@ argument-hint: "想学什么？或粘贴课程反馈"
 - `MISSION.md`：用户学这个主题的**理由**，所有教学以它为锚。格式见 [references/mission-format.md](references/mission-format.md)。
 - `./reference/*.html`：参考资料，即课程压缩后的知识单元：速查表、算法、语法、术语表、体式。要美观、打印友好、便于速查。
 - `RESOURCES.md`：用来获取知识与智慧的资源清单。格式见 [references/resources-format.md](references/resources-format.md)。
-- `GLOSSARY.md`：工作区统一术语。格式见 [references/glossary-format.md](references/glossary-format.md)。
 - `./learning-records/*.md`：学习记录，相当于教学版 ADR，记下不显然的认知与后续要修订的结论，用来判断最近发展区。命名 `0001-<dash-case-name>.md`，编号递增。格式见 [references/learning-record-format.md](references/learning-record-format.md)。
 - `./lessons/*.html`：课。一节**课**是一个自包含 HTML，只教一件与学习目标相关的窄事情，是本工作区的主要产出。
 - `./assets/*`：课与课共用的**组件**，见[组件](#组件)。

@@ -8,7 +8,7 @@
       "id": "cursor-plugins",
       "repository": "https://github.com/cursor/plugins.git",
       "ref": "main",
-      "commit": "ecc249f1e306fc64ddf83c7bed16cacf7c2239db",
+      "commit": "dc596cc050ee187d0a3d67360e764e4c8238f543",
       "license": "MIT (cursor-team-kit)",
       "skills": [
         {
@@ -22,43 +22,68 @@
       "id": "jakubkrehel-skills",
       "repository": "https://github.com/jakubkrehel/skills.git",
       "ref": "main",
-      "commit": "267330e1adfc66a718fb65fa6918c1f06d0a689e",
+      "commit": "0a657eaee0c43cbc6ec32ccb92abe9a946c972a6",
       "license": "MIT",
       "skills": [
         {
           "name": "better-interface",
           "sourcePath": "skills/better-interface",
-          "treeSha256": "dbe254a47d4b55cb25cf6ef9752fc188c4cf3ddc0ce867bb931fd458138e5290"
+          "treeSha256": "2ec67825c6cca73a306060b6fb0d4c55d41e82cafcd2c46245d3aba77e935400"
         },
         {
           "name": "better-accessibility",
           "sourcePath": "skills/better-accessibility",
-          "treeSha256": "4971cb7e64c54446491e44c3b39b455cdf56c769f5eb1b3e07f884a401f9eafe"
+          "treeSha256": "9331498fde60a90e27e582716ed2a8e63155d24ea95b9c2cb3465ecd759fc67a"
         },
         {
           "name": "better-layout",
           "sourcePath": "skills/better-layout",
-          "treeSha256": "914fd126dd3b856a79c11b9f1e7c3245fcb19ab0566b2e30253aa8bfadc4c694"
+          "treeSha256": "a69866638381e37cc9152d98cc5a1d6478c7e1445e41766ea6ca12413c097bb3"
         },
         {
           "name": "better-writing",
           "sourcePath": "skills/better-writing",
-          "treeSha256": "19e139663caad0dde3c21f4de0783bd049981494034788d403277cd86d128795"
+          "treeSha256": "3dccc3d992f85935cafe439a796b1a98de1f6855899a2cafbce16a2d5d267576"
         },
         {
           "name": "better-typography",
           "sourcePath": "skills/better-typography",
-          "treeSha256": "91bacfdf19fa0bca4466a97c127bbe237f0465d8e11e243eeea231d5172bc6b3"
+          "treeSha256": "d641f78692eff3d5bed3def5bf95e804d2011a322da5ab70a083b24063348c4a"
         },
         {
           "name": "better-colors",
           "sourcePath": "skills/better-colors",
-          "treeSha256": "a27830c581f77c0d1d5a03749238ef475481e87cdf1f0d4589bfcb6774695859"
+          "treeSha256": "a73be5bbca8ebd417457a4e9f52b18db9f391d7ba4c27e484e2803c5a1cb9967"
         },
         {
           "name": "better-ui",
           "sourcePath": "skills/better-ui",
-          "treeSha256": "8d6fdc77ff70e2d64dff1fcc51d8f0f855b7630c659302e51cf5e2a940017357"
+          "treeSha256": "826926f89b1010b45bcad3b79562673a977ef033067dcfa34d3315cf0ab55419"
+        },
+        {
+          "name": "better-motion",
+          "sourcePath": "skills/better-motion",
+          "treeSha256": "87128d158f34aa7eac2b69961680c0dcad95d7449b0fb94661e77ddc2316d60c"
+        },
+        {
+          "name": "afk",
+          "sourcePath": "skills/afk",
+          "treeSha256": "77b46a5f742902b1d20612298e5e8dc10413c22e736e3d805aa5136ae2103ef6"
+        },
+        {
+          "name": "upskill",
+          "sourcePath": "skills/upskill",
+          "treeSha256": "f8f64aa07ee525e3993421505163c84b3825b5413806ab1fcba4454462bd3b88"
+        },
+        {
+          "name": "state-machine",
+          "sourcePath": "skills/state-machine",
+          "treeSha256": "d754db5bd700b2f541f59ff017b45b658a7147164bc57595690fbca5b6ba8444"
+        },
+        {
+          "name": "build-design",
+          "sourcePath": "skills/build-design",
+          "treeSha256": "95c86b87a2537a994c83477fa0cb7450020b8a43a1267660f82829a6ed403ab2"
         }
       ]
     },
@@ -66,7 +91,7 @@
       "id": "vercel-agent-skills",
       "repository": "https://github.com/vercel-labs/agent-skills.git",
       "ref": "main",
-      "commit": "063bee94c3f4df8453406c830b0a7df0f2860278",
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
       "license": "MIT (skill frontmatter)",
       "skills": [
         {
@@ -85,7 +110,7 @@
       "id": "supabase-agent-skills",
       "repository": "https://github.com/supabase/agent-skills.git",
       "ref": "main",
-      "commit": "551274ed2fe97c8fea1325f7ceb05803a542f8df",
+      "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
       "license": "MIT",
       "skills": [
         {
@@ -99,7 +124,7 @@
       "id": "swyxio-skills",
       "repository": "https://github.com/swyxio/skills.git",
       "ref": "main",
-      "commit": "a7abae744cfb144f19e3c9804518eaf1c542ed0c",
+      "commit": "5d7deeb27982c85b316ab6a4481cffa94494dd25",
       "license": "MIT",
       "skills": [
         {
@@ -113,7 +138,7 @@
       "id": "humanlayer-skills",
       "repository": "https://github.com/humanlayer/skills.git",
       "ref": "main",
-      "commit": "ca7c8088db69e315a8b2deea43820270457f8f3c",
+      "commit": "4d69d20f6e9b57b4fcf0d501ccfb1be961f0f329",
       "license": "MIT",
       "skills": [
         {
@@ -127,13 +152,13 @@
       "id": "cursor-pstack",
       "repository": "https://github.com/cursor/plugins.git",
       "ref": "main",
-      "commit": "6b0300214a09fd6029cfb7077043125758cd1fd2",
+      "commit": "dc596cc050ee187d0a3d67360e764e4c8238f543",
       "license": "MIT (pstack, Lauren Tan)",
       "skills": [
         {
           "name": "principle-model-the-domain",
           "sourcePath": "pstack/skills/principle-model-the-domain",
-          "treeSha256": "c55ec4d5f4a15bfcef681feec8e924d4afcc91caf6cd2d83acc56e9cb43e71c1"
+          "treeSha256": "f40d8a21b7418a35a3c9d8ecb72989d72334f1f9f64b1fd40e5c4c3e9794549c"
         },
         {
           "name": "principle-redesign-from-first-principles",
@@ -143,12 +168,12 @@
         {
           "name": "principle-fix-root-causes",
           "sourcePath": "pstack/skills/principle-fix-root-causes",
-          "treeSha256": "86388a2a6a21e4834da03d9d0bb483465f40124f3b164b6070380d5e85f55957"
+          "treeSha256": "c808b77e9e4f266c5ad89057b1f5c6701d220d60f3e3ae9d404cab7463eeadb1"
         },
         {
           "name": "principle-separate-before-serializing-shared-state",
           "sourcePath": "pstack/skills/principle-separate-before-serializing-shared-state",
-          "treeSha256": "d44b58f1b770b1855326864a5502ce8e627de278ac2f65edabea5aa1d14b5ba9"
+          "treeSha256": "b9d87a5b5ca746744e0a44c9f0941ca0382080b1eb219904218cf26e6974d24f"
         },
         {
           "name": "principle-migrate-callers-then-delete-legacy-apis",
@@ -168,17 +193,17 @@
         {
           "name": "principle-minimize-reader-load",
           "sourcePath": "pstack/skills/principle-minimize-reader-load",
-          "treeSha256": "b0b560e53f6a4b44a125437925dbe1202a000a20703cff3b8280e438b5cf95ac"
+          "treeSha256": "c9100100a3817a4c087dc1e597fb2be69487aa715ee65fe95e042b830ea5a864"
         },
         {
           "name": "principle-test-behavior-not-implementation",
           "sourcePath": "pstack/skills/principle-test-behavior-not-implementation",
-          "treeSha256": "c8b25ca3336056109d6eaf5a973e676945b389ab3d03a12ae8c8ba360869ee21"
+          "treeSha256": "3781f4d3f383c62a3eb02c655120acd6824d312cc45a748261f8fb67b2c887c9"
         },
         {
           "name": "principle-prove-it-works",
           "sourcePath": "pstack/skills/principle-prove-it-works",
-          "treeSha256": "e411e390703f8dfa987dc8a19ecde9b4dc14a623b5543d76f65b6c4a94bde1e1"
+          "treeSha256": "34453832d192e14596729bae7e0deb936bb4e5cc01e79bbb475d1e366d92b4a8"
         },
         {
           "name": "principle-encode-lessons-in-structure",
@@ -188,7 +213,7 @@
         {
           "name": "principle-build-the-lever",
           "sourcePath": "pstack/skills/principle-build-the-lever",
-          "treeSha256": "fb9a78644ecef92490324b805db63a6813509d19991dbd1bfa2f794a95cfd262"
+          "treeSha256": "83df31d707172f327a87888bd429c04f998ae26da34071fa6171c7c22ab42237"
         },
         {
           "name": "principle-never-block-on-the-human",
@@ -198,22 +223,22 @@
         {
           "name": "principle-boundary-discipline",
           "sourcePath": "pstack/skills/principle-boundary-discipline",
-          "treeSha256": "55d63ee9d377c4a518339a648526878d27133f305ca00d519be95a729c8dbd44"
+          "treeSha256": "0c2421f392c89e520d268b41ee06d8e2d939f031a2ca471fac9d355d9f8b4507"
         },
         {
           "name": "principle-type-system-discipline",
           "sourcePath": "pstack/skills/principle-type-system-discipline",
-          "treeSha256": "098982c080f2fcdaf857ef2946a37eefe0ba01c4b7959d42b3910d611643d58f"
+          "treeSha256": "2f2315a78a7fb735b871c56d1413f8a9c410c5938b01a45e19d824231a39330a"
         },
         {
           "name": "principle-make-operations-idempotent",
           "sourcePath": "pstack/skills/principle-make-operations-idempotent",
-          "treeSha256": "47c79e3166f30c4d3bf26125c8ea529b127fc468ecf94809ab5aba1ebe79aed0"
+          "treeSha256": "71c6e8948c823d41860e845a844bd7a94ea697717f36023e15f76c55b9b4144f"
         },
         {
           "name": "principle-sequence-verifiable-units",
           "sourcePath": "pstack/skills/principle-sequence-verifiable-units",
-          "treeSha256": "d1719c7e3d8b4b9a2fd0a8561ca36a5d7c708f8d248b8b02dca664b59bfc74c4"
+          "treeSha256": "8acf9a511afe63277a5bec0c218b5c54b10c36ea6fb45f1fd6be7e4cf24e620d"
         },
         {
           "name": "principle-outcome-oriented-execution",
@@ -223,22 +248,22 @@
         {
           "name": "principle-explain-the-number",
           "sourcePath": "pstack/skills/principle-explain-the-number",
-          "treeSha256": "0000a3e34badb21f104774780386e1b0b80671cff3697ae9ab599f771c2c43cb"
+          "treeSha256": "7537e3d60b37d202e1977db3df2eb996e55fda401b85398074cb43a8609a1585"
         },
         {
           "name": "benchmark-checklist",
           "sourcePath": "pstack/skills/benchmark-checklist",
-          "treeSha256": "77f6adce1b8785c7e26d762992365b466d3e7d09d61edbd670f2bceccf649146"
+          "treeSha256": "3aebce401509c6c2d3192e4b74088cebe95ff80e7d67ab4ecb3b4b644cb0264d"
         },
         {
           "name": "principle-attack-the-premise",
           "sourcePath": "pstack/skills/principle-attack-the-premise",
-          "treeSha256": "c61a6fabdec7954f4c5565056e659f8947d4a1f6ea29161f973e5d95c2359b0a"
+          "treeSha256": "e68f0e9d444a50ac624fdbf172a71aaeafa51d9f5090baff73718b92007fd9e2"
         },
         {
           "name": "principle-foundational-thinking",
           "sourcePath": "pstack/skills/principle-foundational-thinking",
-          "treeSha256": "1d23c9a69f71d4b49a77cff4f3460faf589a0822a44f163ddabbe70fc3815a79"
+          "treeSha256": "4c073ccef73fef6e978cfaf681dfceb4712c39804d81041313ad35a5af8494a1"
         },
         {
           "name": "principle-exhaust-the-design-space",
@@ -261,13 +286,13 @@
       "id": "cursor-pstack-statechart",
       "repository": "https://github.com/cursor/plugins.git",
       "ref": "main",
-      "commit": "fbb86c09bbb4a25e490aaed136899ced1e9140e4",
+      "commit": "dc596cc050ee187d0a3d67360e764e4c8238f543",
       "license": "MIT (pstack, Lauren Tan)",
       "skills": [
         {
           "name": "statechart",
           "sourcePath": "pstack/skills/statechart",
-          "treeSha256": "449a47a353b821e62fa3c1196c9b427a3536cf2621b647a54bedc3d050b6399f"
+          "treeSha256": "393785d239bc7ff6b65f62172ce460c14158f6bc7fdfefef0e0eeefafb2299ce"
         }
       ]
     }

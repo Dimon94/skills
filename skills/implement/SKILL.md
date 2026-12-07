@@ -22,9 +22,9 @@ disable-model-invocation: true
 
 ## 1. 读入验收
 
-开始时记下当前提交的 SHA，作为第 5 步审查的 fixed point。
+开始时记下当前提交的 SHA，作为第 6 步审查的 fixed point。
 
-用户给了票号时，从 issue tracker 读取并先说出票标题；票号有歧义就问。
+用户给了票号时，从 issue tracker 读取该票及其 Spec（有则一并读），先说出票标题；票号有歧义就问。
 
 从 spec 逐条拆验收：每个“必须”和“不得”都有一条。每条验收要带独立预期：输入或动作、期望结果、来源（判断依据见 `bdd`）。spec 或计划里缺的，从原文补；指不出来源的，停下来问用户。编排派发（packet 带 Lane ID）时不问用户：把缺来源的验收写进工件，以 `LANE_DONE <lane> BLOCKED needs-decision:acceptance-source; <工件路径>` 结束。
 
@@ -73,16 +73,22 @@ spec 用代码写了 Interface 时，每条 `Ensures:` 也是一条验收，实�
 
 完成条件：每条验收都有检查与结果，或列为缺口。有 `Preview:` 时，每个改动项都有结论和证据。Unknown 项按缺口交回。
 
-## 5. 审查
+## 5. 提交
+
+审查前，按授权用 `git-commit` 把工作提交到当前分支，让审查对着一个固定的提交。缺提交授权时，审查覆盖工作区的未提交改动，交付说明写明审查对象不是提交。
+
+完成条件：工作已提交并记下 SHA，或已写明缺提交授权。
+
+## 6. 审查
 
 审查单位是 MMF（取舍见 repo://docs/adr/0022-one-review-per-mmf.md）。按本次范围选一条：
 
-- **整个 MMF 已完成**：对账完成后调用 Skill `code-review`。fixed point 取 MMF 第一张票开工前的 SHA；本次就是整个 MMF 时取第 1 步记下的 SHA。spec 源是 MMF 的 Spec 与各票验收清单，入口清单和对账结果作为证据，一并交给它。
-- **只是 MMF 中的一张票或一部分**：跳过本步，直接提交；MMF 最后一张票完成时再审。
+- **整个 MMF 已完成**：提交后调用 Skill `code-review`。fixed point 取 MMF 第一张票开工前的 SHA；本次就是整个 MMF 时取第 1 步记下的 SHA。spec 源是 MMF 的 Spec 与各票验收清单，入口清单和对账结果作为证据，一并交给它。
+- **只是 MMF 中的一张票或一部分**：跳过本步；MMF 最后一张票完成时再审。
 - **没有 spec 的独立小改动**：跳过本步，靠第 3 步的检查交付。
 - **编排派发**（packet 带 Lane ID）：审查由编排器在 MMF 收口时调度，跳过本步。
 
-只有一轮。按严重度处理 finding：
+只有一轮。审查后的修复作为新提交叠在上面，不改写已审提交。按严重度处理 finding：
 
 - **P0/P1**：写出根因，修复并排查同类位置。把 finding 的反例加进测试或保留为命令，确认它变绿，再跑一次完整测试与 CI 命令。不开复审。
 - **Spec 缺口**：交用户收紧 spec 措辞，按收紧后的验收对账。编排派发时不交用户：把缺口与证据坐标写进工件，以 `LANE_DONE <lane> BLOCKED needs-decision:spec-gap; <工件路径>` 结束。
@@ -92,8 +98,8 @@ spec 用代码写了 Interface 时，每条 `Ensures:` 也是一条验收，实�
 
 完成条件：跳过本步时写明属于哪一条；审查过时，每条 P0/P1 的反例已变绿并留有命令与结果，每条 P2 都有 issue 链接、登记位置或待登记项，最后一次修复之后跑过完整测试与 CI 命令；或已经按上一条停止并交给用户。
 
-## 6. 提交
+## 7. 交回
 
-按授权用 `git-commit` 把工作提交到当前分支。交付说明写出验证命令与结果、复用既有检查的理由和剩余缺口。在最终干净提交上核对实际结果。集成提交发生变化时，重新绑定受影响的检查与 `code-review` 结论。
+交付说明写出验证命令与结果、复用既有检查的理由和剩余缺口。在最终干净提交上核对实际结果。集成提交发生变化时，重新绑定受影响的检查与 `code-review` 结论。
 
 在第 1 步的原场景和已批准检查上补入最终集成 SHA、所有已派合同及回执，组成 `MmfPlan`。独立执行整个需求时 `briefs` 和 `evidence` 都用空数组。按[交接合同](../to-tickets/references/delivery-contract.md)填写集成提交的 `observations`、门禁与 `code-review` 实际两轴回执，在目标仓库根向 `node <本 Skill>/scripts/implement.js` 输入 `{input: plan, record}`。交回 `MmfVerdict`。`return` 时指出具体场景、预期、实际结果和责任人，修复后在同一 Seam 重验。票或 MMF 已获验收且已合入目标分支、且具备 tracker 写权限时，同步更新该直接 Issue 状态并回读确认（存在外部上线验收门时保持待验收并说明）。

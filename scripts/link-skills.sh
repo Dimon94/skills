@@ -5,6 +5,7 @@ set -euo pipefail
 #   - ~/.claude/skills: Claude Code
 #   - ~/.agents/skills: Codex / pi 等 Agent Skills 兼容运行时
 # 每个条目都是指向本仓库的 symlink。普通目录可能含用户改造，拒绝覆盖。
+# 指向本仓 skills/ 但目标已不存在的 symlink（Skill 被删或改名）会被清掉；其他悬空链接不碰。
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # 运行时链接只能指向主工作树；任务工作树会随收尾删除，链接会悬空
@@ -39,6 +40,16 @@ for DEST in "${DESTS[@]}"; do
   fi
 
   mkdir -p "$DEST"
+
+  for link in "$DEST"/*; do
+    [ -L "$link" ] && [ ! -e "$link" ] || continue
+    case "$(readlink "$link")" in
+    "$REPO/skills/"*)
+      rm "$link"
+      echo "pruned $(basename "$link") ($DEST)"
+      ;;
+    esac
+  done
 
   for i in "${!names[@]}"; do
     name="${names[$i]}"

@@ -198,5 +198,6 @@ module.exports = {
   extractIssueKey,
   findEpicWorkspace,
   formatVisualLabel,
+  formatWorkspaceLabel,
   placePane,
 };

@@ -93,7 +93,20 @@ function retireTree(tree, checkpoint) {
   git(repo, 'update-ref', '-d', ref, tip);
 }
 
-function closablePane(lane, session, runner, checkpoint) {
+function closableCorePane(lane, core) {
+  const pane = core.getPane(lane.pane);
+  if (!pane && lane.closing_pane) return { closable: false, refreshed: null };
+  if (!lane.terminal_id || !pane || !['idle', 'done'].includes(pane.agent_status)) {
+    throw new Error('pane 身份或结束状态尚未确认');
+  }
+  if (pane.terminal_id !== lane.terminal_id || pane.name !== lane.agent) {
+    throw new Error('pane 已更换 agent');
+  }
+  return { closable: true, refreshed: null };
+}
+
+function closablePane(lane, session, runner, checkpoint, core) {
+  if (lane.backend === 'core') return closableCorePane(lane, core);
   const panes = JSON.parse(runner(session, ['pane', 'list'])).result.panes;
   const pane = panes.find(item => item.pane_id === lane.pane);
   if (!pane && lane.closing_pane) return { closable: false, refreshed: null };
@@ -117,17 +130,18 @@ function closablePane(lane, session, runner, checkpoint) {
 }
 
 // keepTree：树要留作证据或无法证明已合入时，只释放 pane，原因记进账本；pane 永远在 done 前关闭。
-function closeout(lane, session, runner, checkpoint, keepTree = null) {
+function closeout(lane, session, runner, checkpoint, keepTree = null, core = null) {
   if (lane.closed_at) return { refreshed: null };
   if (!lane.cleanup) throw new Error('缺少登记时的资源归属，保留现场');
-  const first = closablePane(lane, session, runner, checkpoint);
+  const first = closablePane(lane, session, runner, checkpoint, core);
   if (keepTree) lane.tree_kept_reason = keepTree;
   else if (lane.cleanup.tree) retireTree(lane.cleanup.tree, checkpoint);
-  const second = closablePane(lane, session, runner, checkpoint);
+  const second = closablePane(lane, session, runner, checkpoint, core);
   if (second.closable) {
     lane.closing_pane = true;
     checkpoint();
-    runner(session, ['pane', 'close', lane.pane]);
+    if (lane.backend === 'core') core.closePane(lane.pane);
+    else runner(session, ['pane', 'close', lane.pane]);
   }
   lane.closed_at = new Date().toISOString();
   return { refreshed: second.refreshed || first.refreshed };

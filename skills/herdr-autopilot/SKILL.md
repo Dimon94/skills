@@ -11,7 +11,8 @@ disable-model-invocation: true
 ## Herdr 运行期边界
 
 - **总控只写账本与调度**：不改产品代码、不解冲突、不代输确认门（含 spec-preview confirm），发现工具链 bug 开 bugfix lane 去修；其余多 PR 门禁与复签规则按 [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) 第 1、5、6 步执行。
-- **默认主窗口合一**：默认使用 `default` Herdr session；除非用户显式指定 `--session`，不为任务拆独立 session。
+- **双后端运行期（TUI 与 Core）**：同时支持旧 TUI（`herdr`）与 Mac App / `herdr-core`（`hc`）。新 lane 在 `place` 时按固定顺序解析后端：`--backend tui|core` → 环境变量 `HERDR_AUTOPILOT_BACKEND` → 同 Epic 已活跃 lane 的后端（跨后端冲突拒绝）→ `~/.config/herdr-autopilot/config.json` 的按仓库覆盖与全局默认（经 `node scripts/autopilot.js config --backend <tui|core> [--repo <repo_path>]` 设置）→ 仅有一个后端在跑时自动命中；双跑或零跑直接 fail-close。`register` 冻结 `lane.backend`，后续巡检、投递、监听与回收一律按账本里的后端路由。
+- **默认主窗口合一**：TUI 默认使用 `default` Herdr session；除非用户显式指定 `--session`，不为任务拆独立 session。Core 后端按 `herdr.space` / `herdr.tab` 标签归位，Mac App 关闭时仍可纯靠 `hc` 调度，重开后自动接管。
 - **账本白名单隔离**：只读取、回复、操作账本里已登记的 `agent` / `pane_id`；用户手工开的未登记 pane/agent 一律忽略。
 - **lane 归登记它的总控线程**：多个 T3 线程共用一份账本。`register` 把 lane 记到当前线程（取 T3 注入的 `T3CODE_THREAD_ID`）；`poll` 只报本线程的 lane，别的线程的只给 `other_threads` 计数；`watch`、`record-reply`、`set-stage`、`escalate`、`resolve` 碰别的线程的 lane 直接失败。用户的批复只转给本线程的 lane。换总控线程时，在新线程跑 `adopt --id <lane_id> --from <原线程 ID>` 接手，再重新 `watch`。
 - **模型按配置**：lane 的 harness、model、effort 只经 `launch` 从 delivery-pipeline 模型配置解析；`register` 拒绝未经 `launch` 启动的 pane。
@@ -71,7 +72,7 @@ node scripts/autopilot.js poll
 1. 在目标仓库为任务创建隔离 worktree，并通过 `place` 在所属 Epic 的 workspace 落位。Epic 还没有 workspace 时 `place` 用 `--workspace-label` 新建；每 tab 最多 4 pane、2×2 均分，workspace / tab / pane 自动命名：
    ```bash
    node scripts/autopilot.js place \
-     --epic <Epic key> --cwd <任务工作树根目录> --issue <issue key 或 URL> \
+     [--backend <tui|core>] --epic <Epic key> --cwd <任务工作树根目录> --issue <issue key 或 URL> \
      --tab-prefix "<中文简写[ 英文]>" --pane-label "<中文简写[ 英文]>" \
      [--workspace-label "<中文简写[ 英文]>"] [--exclude-tab <coord_tab_id>]
    ```
@@ -88,8 +89,9 @@ node scripts/autopilot.js poll
      --label "<中文简写[ 英文]>" [--keep-tab-label] \
      --worktree <任务工作树根目录> --base <实际合入的本地分支名>
    node scripts/autopilot.js watch --id <lane_id>
-   herdr agent prompt <agent_name> "<首条命令>"
+   node scripts/autopilot.js send --id <lane_id> --text "<首条命令>"
    ```
+   （Core 后端下，`launch` 会返回真实终端地址如 `t7`，`register --pane` 传该地址。）
 
 只读任务使用 `--pane-only` 代替 `--worktree` 和 `--base`。写任务在新建的任务工作树根目录启动 pane。
 
@@ -104,9 +106,9 @@ node scripts/autopilot.js poll
      ```bash
      node scripts/autopilot.js record-reply --id <lane_id> --note "<回复摘要>"
      ```
-  2. 退出码 `0` 且 `allowed: true` 时，才发送回复：
+  2. 退出码 `0` 且 `allowed: true` 时，才经统一入口发送回复（按账本归属与后端自动路由至 `herdr` 或 `hc`）：
      ```bash
-     herdr agent prompt <agent_name> "<回复正文>"
+     node scripts/autopilot.js send --id <lane_id> --text "<回复正文>"
      ```
      若阶段已切换（例如 `to-epic` 完成转 `/to-spec`），同步调用 `node scripts/autopilot.js set-stage --id <lane_id> --stage <next_stage>`。
   3. 退出码 `2` 表示触发连续自动回复熔断（已自动标为 `escalated`），停止自动回复并列入本轮上报。
@@ -142,7 +144,7 @@ node scripts/autopilot.js set-stage --id <lane_id> --stage done
 - 本轮自动推进的 lane（`lane_id`、`issue`、动作、当前 stage）。
 - `escalated` 队列：每条给「卡点 + 推荐选项 + 理由」，方便用户一句话批复。
 - `awaiting_merge` 队列：PR/MR 坐标与验收状态。
-- 用户在任意终端直接运行 `herdr` 即可查看并随时接管所有会话。
+- 用户在终端运行 `herdr`（TUI lane）或打开 Herdr Mac App / `hc attach <terminal_id>`（Core lane）即可查看并随时接管会话。
 
 Milestone 收口后接着派下一个 Milestone，不等用户催。若总控上下文已很大，先交接到新总控线程：交接摘要写账本位置、活跃 lane、原线程 ID 和待办；新线程对每条活跃 lane 跑 `adopt --id <lane_id> --from <原线程 ID>` 和 `watch --id <lane_id>`，再跑 `poll --full`。不在同一线程无限续跑。
 

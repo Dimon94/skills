@@ -176,6 +176,42 @@ function startLaunch({ pane, agent, cwd, resolved }, { session, runner, planner 
   return record;
 }
 
+function launchCoreAgent(ledger, options, { core, planner = defaultPlanner }) {
+  const { stage, task, agent, pane, cwd } = options;
+  if (!agent) throw new Error('core launch 需要 --agent');
+  const resolved = resolveTask(stage, task);
+  const placement = pane ? ledger.placements?.[pane] || null : null;
+  const resolvedCwd = cwd || placement?.cwd || null;
+  if (!resolvedCwd) {
+    throw new Error('core launch 需要有效的 cwd（先运行 place --backend core，或显式传 --cwd）');
+  }
+  const plan = planner({ task: resolved, workerName: agent, paneId: pane || agent, cwd: resolvedCwd });
+  const started = core.launch({ placement, agent, cwd: resolvedCwd, plan });
+  const record = {
+    backend: 'core',
+    task: resolved,
+    agent_name: agent,
+    kind: plan.agent,
+    model: plan.model,
+    effort: plan.effort,
+    launched_at: new Date().toISOString(),
+    terminal_id: started.terminal_id,
+    workspace_id: started.workspace_id,
+    tab_id: started.tab_id,
+    cwd: started.cwd,
+  };
+  if (placement && ledger.placements) delete ledger.placements[pane];
+  ledger.launches = { ...(ledger.launches || {}), [started.pane_id]: record };
+  return {
+    backend: 'core',
+    pane: started.pane_id,
+    terminal_id: started.terminal_id,
+    workspace_id: started.workspace_id,
+    tab_id: started.tab_id,
+    ...launchDetails(record),
+  };
+}
+
 // register 消费 launch 记录：没有记录或 agent 名不符即拒绝登记。
 function claimLaunch(ledger, pane, agent) {
   const record = ledger.launches?.[pane];
@@ -188,4 +224,4 @@ function claimLaunch(ledger, pane, agent) {
   return launchDetails(record);
 }
 
-module.exports = { STAGE_TASK, resolveTask, launchAgent, claimLaunch, defaultPlanner };
+module.exports = { STAGE_TASK, resolveTask, launchAgent, launchCoreAgent, claimLaunch, defaultPlanner };

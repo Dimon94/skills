@@ -21,321 +21,61 @@
 // - Herdr 重启后若 pane_id、agent 名与 cwd 三项全与账本一致，watch / poll / set-stage 读到 live pane 时刷新 lane.terminal_id 并在输出中返回 terminal_id_refreshed；任一项不一致保持 fail-close 拒绝。
 // - poll 的 unreleased：status=done 但无 closed_at 且 pane 仍在，即绕过了 set-stage done。
 // - sync-issue 供协调方同步子票状态（started | review | done）并回读校验，不持账本锁。
+// - 双后端（tui | core）：新 lane 按 backend.js 优先级解析并由 register 冻结 lane.backend（老账本缺省 tui）；
+//   send 统一校验归属与终端身份后按后端路由至 herdr 或 hc；poll / watch / closeout 按后端惰性拉取。
 // - Defaults to "default" Herdr session; never reads or mutates unmanaged agents.
 // - Stdout: strict JSON; errors: structured stderr + non-zero exit code.
 // ============================================================================
 
-const { ownedTree, closeout, canonicalPath, refreshTerminalId } = require('./closeout.js');
+const { ownedTree, closeout, refreshTerminalId } = require('./closeout.js');
 const { syncIssueState } = require('./issue-sync.js');
-const { extractIssueKey, findEpicWorkspace, formatVisualLabel, placePane, MAX_TAB_COLS, MAX_PANE_COLS } = require('./layout.js');
+const { formatVisualLabel, MAX_TAB_COLS, MAX_PANE_COLS } = require('./layout.js');
 const { ensureSentinel, sentinelAlive, runSentinel, lockedPoll, t3WakeEnv } = require('./watch.js');
-const { launchAgent, claimLaunch } = require('./launch.js');
+const { launchAgent, launchCoreAgent, claimLaunch } = require('./launch.js');
+const {
+  validateBackend,
+  laneBackend,
+  defaultConfigPath,
+  loadConfig,
+  setBackendConfig,
+  detectRunningBackends,
+  resolveBackend,
+} = require('./backend.js');
+const {
+  ISSUE_RE,
+  validateSession,
+  defaultLedgerPath,
+  loadLedger,
+  saveLedger,
+  registerLane,
+  assertEpicWorkspace,
+  epicLaneWorkspace,
+  epicLaneBackend,
+  requireLane,
+  callerThread,
+  laneOwner,
+  requireOwnedLane,
+  adoptLane,
+  recordReply,
+  clearTerminalWatch,
+  setStage,
+  escalateLane,
+  resolveLane,
+} = require('./ledger.js');
+const { DEFAULT_SESSION, defaultHerdrRunner, createTuiAdapter } = require('./adapters/tui.js');
+const { createCoreAdapter } = require('./adapters/core.js');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 
-const DEFAULT_SESSION = 'default';
-const DEFAULT_MAX_REPLIES = 3;
 const DEFAULT_READ_LINES = 60;
-const VALID_STAGES = new Set([
-  'epic',
-  'spec',
-  'tickets',
-  'pipeline',
-  'bugfix',
-  'awaiting_merge',
-  'done',
-]);
 const ATTENTION_STATES = new Set(['idle', 'done', 'blocked']);
-const AGENT_NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/;
-const SESSION_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
-const ISSUE_RE = /^(?:[A-Z][A-Z0-9]*-\d+|https?:\/\/\S+)$/;
 
-function validateSession(session) {
-  const value = String(session || '').trim();
-  if (!value) {
-    throw new Error('session is required and cannot be empty; pass --session <name>');
-  }
-  if (!SESSION_NAME_RE.test(value)) {
-    throw new Error(`invalid session name "${value}": use [a-zA-Z0-9._-]`);
-  }
-  return value;
-}
-
-function defaultLedgerPath(session) {
-  return path.join(os.homedir(), '.config', 'herdr-autopilot', `${session}.json`);
-}
-
-function emptyLedger(session) {
+function makeAdapters(session, runner = defaultHerdrRunner, deps = {}) {
   return {
-    version: 1,
-    session,
-    updated_at: new Date().toISOString(),
-    lanes: {},
+    tui: deps.tui || createTuiAdapter({ session, runner }),
+    core: deps.core || createCoreAdapter({ coreRunner: deps.coreRunner, appRunner: deps.appRunner }),
   };
-}
-
-function loadLedger(ledgerPath, session) {
-  if (!fs.existsSync(ledgerPath)) {
-    return emptyLedger(session);
-  }
-  const raw = fs.readFileSync(ledgerPath, 'utf8');
-  const parsed = JSON.parse(raw);
-  if (!parsed || typeof parsed !== 'object' || typeof parsed.lanes !== 'object') {
-    throw new Error(`corrupt ledger at ${ledgerPath}: missing lanes object`);
-  }
-  if (parsed.session && parsed.session !== session) {
-    throw new Error(
-      `ledger session mismatch at ${ledgerPath}: ledger has "${parsed.session}", got "${session}"`
-    );
-  }
-  return parsed;
-}
-
-function saveLedger(ledgerPath, ledger) {
-  const dir = path.dirname(ledgerPath);
-  fs.mkdirSync(dir, { recursive: true });
-  ledger.updated_at = new Date().toISOString();
-  const tmpPath = `${ledgerPath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, `${JSON.stringify(ledger, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmpPath, ledgerPath);
-}
-
-function defaultHerdrRunner(session, args) {
-  const cliArgs = session === DEFAULT_SESSION ? args : ['--session', session, ...args];
-  const stdout = execFileSync('herdr', cliArgs, {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  return stdout;
-}
-
-function extractAgentList(rawOutput) {
-  const parsed = JSON.parse(rawOutput);
-  if (Array.isArray(parsed)) return parsed;
-  if (parsed && parsed.result && Array.isArray(parsed.result.agents)) {
-    return parsed.result.agents;
-  }
-  if (parsed && Array.isArray(parsed.agents)) return parsed.agents;
-  throw new Error('unexpected herdr agent list JSON shape');
-}
-
-function extractReadText(rawOutput) {
-  const trimmed = String(rawOutput || '').trim();
-  if (!trimmed) return '';
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (typeof parsed === 'string') return parsed;
-    if (parsed && parsed.result && typeof parsed.result.text === 'string') {
-      return parsed.result.text;
-    }
-    if (parsed && typeof parsed.text === 'string') return parsed.text;
-  } catch {
-    // Plain text output from herdr agent read
-  }
-  return trimmed;
-}
-
-function registerLane(ledger, opts) {
-  const id = String(opts.id || '').trim();
-  if (!id) throw new Error('register requires --id');
-  if (ledger.lanes[id]) throw new Error(`lane "${id}" already exists in ledger`);
-  const stage = String(opts.stage || '').trim();
-  if (!VALID_STAGES.has(stage)) {
-    throw new Error(`invalid stage "${stage}"; allowed: ${[...VALID_STAGES].join(', ')}`);
-  }
-  const agent = String(opts.agent || '').trim();
-  if (!AGENT_NAME_RE.test(agent)) {
-    throw new Error(`invalid agent name "${agent}"; must match ${AGENT_NAME_RE}`);
-  }
-  const issue = String(opts.issue || '').trim();
-  if (!ISSUE_RE.test(issue)) {
-    throw new Error(`register requires --issue <issue key 或 URL>，记录本 lane 服务的 Epic/Spec/ticket；got "${issue}"`);
-  }
-  const maxReplies = opts.maxReplies !== undefined ? Number(opts.maxReplies) : DEFAULT_MAX_REPLIES;
-  if (!Number.isInteger(maxReplies) || maxReplies < 1) {
-    throw new Error(`invalid --max-replies "${opts.maxReplies}"; must be integer >= 1`);
-  }
-  const now = new Date().toISOString();
-  const lane = {
-    id,
-    issue,
-    repo: opts.repo || null,
-    worktree: opts.worktree || null,
-    workspace: opts.workspace || null,
-    pane: opts.pane || null,
-    agent,
-    stage,
-    owner_thread: opts.ownerThread,
-    status: 'active',
-    consecutive_replies: 0,
-    max_consecutive_replies: maxReplies,
-    escalated_reason: null,
-    last_observed_state: null,
-    last_reply_note: null,
-    created_at: now,
-    updated_at: now,
-  };
-  ledger.lanes[id] = lane;
-  return lane;
-}
-
-// 一个 Epic 独占一个 workspace：同 space 只容一个 Epic，同 Epic 只落一个 space。
-// 缺 --epic 时以 lane 自身 issue 为 Epic；只看未回收的 lane。
-function assertEpicWorkspace(ledger, { workspace, epic, self }) {
-  const key = extractIssueKey(epic);
-  if (!key) throw new Error(`invalid --epic "${epic}"; 需要 issue key 或 URL`);
-  for (const other of Object.values(ledger.lanes)) {
-    if (other === self || other.closed_at || other.status === 'done' || !other.workspace) continue;
-    const otherKey = other.epic || extractIssueKey(other.issue);
-    if (other.workspace === workspace && otherKey !== key) {
-      throw new Error(`workspace "${workspace}" 已由 Epic ${otherKey}（lane ${other.id}）占用；Epic ${key} 须新建独立 workspace`);
-    }
-    if (other.workspace !== workspace && otherKey === key) {
-      throw new Error(`Epic ${key} 已落在 workspace "${other.workspace}"（lane ${other.id}）；同一 Epic 的 lane 放回该 workspace`);
-    }
-  }
-  return key;
-}
-
-function epicLaneWorkspace(ledger, epic) {
-  const key = extractIssueKey(epic);
-  return Object.values(ledger.lanes).find((l) => !l.closed_at && l.status !== 'done' && l.workspace &&
-    (l.epic || extractIssueKey(l.issue)) === key)?.workspace || null;
-}
-
-function requireLane(ledger, id) {
-  const lane = ledger.lanes[id];
-  if (!lane) throw new Error(`lane "${id}" not found in ledger`);
-  return lane;
-}
-
-// 调用方是哪个总控线程。T3 Code 给线程 shell 注入 T3CODE_THREAD_ID；--thread 只给 T3 之外的调用方补身份。
-function callerThread(flags, env) {
-  const given = String(flags.thread || '').trim();
-  const injected = String(env.T3CODE_THREAD_ID || '').trim();
-  if (given && injected && given !== injected) {
-    throw new Error(`--thread ${given} 与本线程 T3CODE_THREAD_ID ${injected} 不符；总控只能以自己的线程身份操作 lane`);
-  }
-  const thread = given || injected;
-  if (!thread) {
-    throw new Error('缺少总控线程身份：在 T3 Code 线程里运行（自带 T3CODE_THREAD_ID），或传 --thread <线程 ID>');
-  }
-  return thread;
-}
-
-// 旧账本没有 owner_thread：沿用它当时订阅的唤醒线程；都没有就是无主，只能 adopt。
-function laneOwner(lane) {
-  return lane.owner_thread || lane.wake_thread || null;
-}
-
-// 共用账本的总控只能碰自己登记的 lane；接手别人的 lane 走 adopt。
-function requireOwnedLane(ledger, id, thread) {
-  const lane = requireLane(ledger, id);
-  const owner = laneOwner(lane);
-  if (owner !== thread) {
-    throw new Error(`lane "${lane.id}" 归线程 ${owner || '（无主）'}，不归本线程 ${thread}；` +
-      `确属交接时在本线程跑 adopt --id ${lane.id} --from ${owner || 'none'}`);
-  }
-  lane.owner_thread = owner;
-  return lane;
-}
-
-// 显式交接：--from 必须等于现有归属，防止顺手把别人的 lane 抢过来。旧线程的哨兵随订阅一起失效。
-function adoptLane(ledger, id, from, thread) {
-  const lane = requireLane(ledger, id);
-  const owner = laneOwner(lane);
-  const expected = String(from || '').trim();
-  if (!expected) throw new Error('adopt requires --from <原归属线程 ID，无主写 none>');
-  if (expected !== (owner || 'none')) {
-    throw new Error(`lane "${lane.id}" 现归 ${owner || 'none'}，与 --from ${expected} 不符；先确认是哪个线程在管它`);
-  }
-  lane.owner_thread = thread;
-  delete lane.wake_thread;
-  delete lane.woken_sig;
-  lane.updated_at = new Date().toISOString();
-  return { lane_id: lane.id, owner_thread: thread, previous_owner: owner, rewatch: `watch --id ${lane.id}` };
-}
-
-function recordReply(ledger, id, note) {
-  const lane = requireLane(ledger, id);
-  if (lane.status === 'escalated') {
-    return {
-      allowed: false,
-      reason: 'already_escalated',
-      lane_id: id,
-      escalated_reason: lane.escalated_reason,
-    };
-  }
-  const nextCount = lane.consecutive_replies + 1;
-  if (nextCount > lane.max_consecutive_replies) {
-    lane.status = 'escalated';
-    lane.escalated_reason = `circuit_breaker: exceeded ${lane.max_consecutive_replies} consecutive auto-replies at stage "${lane.stage}"`;
-    lane.updated_at = new Date().toISOString();
-    return {
-      allowed: false,
-      reason: 'circuit_breaker',
-      lane_id: id,
-      consecutive_replies: lane.consecutive_replies,
-      max_consecutive_replies: lane.max_consecutive_replies,
-      escalated_reason: lane.escalated_reason,
-    };
-  }
-  lane.consecutive_replies = nextCount;
-  lane.last_reply_note = note || null;
-  lane.updated_at = new Date().toISOString();
-  return {
-    allowed: true,
-    lane_id: id,
-    consecutive_replies: lane.consecutive_replies,
-    remaining: lane.max_consecutive_replies - lane.consecutive_replies,
-  };
-}
-
-function clearTerminalWatch(lane) {
-  if (lane.status !== 'done' && lane.status !== 'awaiting_merge') return false;
-  delete lane.wake_thread;
-  delete lane.woken_sig;
-  return true;
-}
-
-function setStage(ledger, id, stage) {
-  if (!VALID_STAGES.has(stage)) {
-    throw new Error(`invalid stage "${stage}"; allowed: ${[...VALID_STAGES].join(', ')}`);
-  }
-  const lane = requireLane(ledger, id);
-  lane.stage = stage;
-  lane.consecutive_replies = 0;
-  if (stage === 'done') {
-    lane.status = 'done';
-  } else if (stage === 'awaiting_merge') {
-    lane.status = 'awaiting_merge';
-  } else if (lane.status !== 'escalated') {
-    lane.status = 'active';
-  }
-  clearTerminalWatch(lane);
-  lane.updated_at = new Date().toISOString();
-  return lane;
-}
-
-function escalateLane(ledger, id, reason) {
-  const lane = requireLane(ledger, id);
-  const text = String(reason || '').trim();
-  if (!text) throw new Error('escalate requires --reason');
-  lane.status = 'escalated';
-  lane.escalated_reason = text;
-  lane.updated_at = new Date().toISOString();
-  return lane;
-}
-
-function resolveLane(ledger, id) {
-  const lane = requireLane(ledger, id);
-  lane.status = lane.stage === 'done' ? 'done' : 'active';
-  lane.escalated_reason = null;
-  lane.consecutive_replies = 0;
-  lane.updated_at = new Date().toISOString();
-  return lane;
 }
 
 function indexLiveAgents(agents) {
@@ -366,7 +106,7 @@ function classifyLane(lane, live, readTail) {
   const seq = live.state_change_seq;
   return {
     bucket: 'needs_attention',
-    sig: seq === undefined ? null : `${state}@${seq}`,
+    sig: seq == null ? null : `${state}@${seq}`,
     state,
     detail: () => ({
       pane: lane.pane,
@@ -382,6 +122,7 @@ function classifyLane(lane, live, readTail) {
 function view(lane, extra) {
   return {
     id: lane.id,
+    backend: laneBackend(lane),
     issue: lane.issue || null,
     issue_state: lane.issue_state || null,
     agent: lane.agent,
@@ -390,30 +131,24 @@ function view(lane, extra) {
   };
 }
 
-function readLivePane(session, paneId, runner) {
-  try {
-    const parsed = JSON.parse(runner(session, ['pane', 'get', paneId]));
-    return parsed?.result?.pane || parsed?.pane || null;
-  } catch {
-    return null;
-  }
-}
-
-// 读一次 Herdr 现场，把 lane 归栏并记下观察到的状态。两种巡检共用。
-function observer(session, opts, runner) {
+// 读一次 Herdr/Core 现场，把 lane 归栏并记下观察到的状态。按后端惰性拉取，两种巡检共用。
+function observer(adapters, opts) {
   const lines = opts.lines !== undefined ? Number(opts.lines) : DEFAULT_READ_LINES;
-  const { byName, byPane } = indexLiveAgents(extractAgentList(runner(session, ['agent', 'list'])));
-  const readTail = (lane) => extractReadText(runner(session, [
-    'agent', 'read', lane.agent, '--source', 'recent-unwrapped', '--lines', String(lines),
-  ]));
+  const indices = {};
+  const getIndex = (backend) => (indices[backend] ||= indexLiveAgents(adapters[backend].listAgents()));
+  const readTail = (lane) => adapters[laneBackend(lane)].readTail(lane, lines);
   return (lane) => {
+    const backend = laneBackend(lane);
+    const { byName, byPane } = getIndex(backend);
     const live = byName.get(lane.agent) || (lane.pane ? byPane.get(lane.pane) : null);
     if (live && !lane.pane && live.pane_id) lane.pane = live.pane_id;
     let refreshed = null;
     let identityMismatch = false;
     if (live && lane.terminal_id && lane.pane && live.terminal_id && live.terminal_id !== lane.terminal_id) {
-      const livePane = (live.cwd || live.foreground_cwd) ? live : readLivePane(session, lane.pane, runner);
-      refreshed = livePane ? refreshTerminalId(lane, livePane, live) : null;
+      if (backend === 'tui') {
+        const livePane = (live.cwd || live.foreground_cwd) ? live : adapters.tui.getPane(lane.pane);
+        refreshed = livePane ? refreshTerminalId(lane, livePane, live) : null;
+      }
       identityMismatch = !refreshed;
     }
     const seen = classifyLane(lane, live, readTail);
@@ -430,7 +165,7 @@ function noSeqError(lane) {
 // 哨兵的一拍。记忆用 woken_sig，不和手动 poll 的 reported_sig 共用：
 // 多个总控共用账本时，别人的 poll 不能吃掉这条 lane 的变化。
 // escalated 仍算在 watching 里等恢复；清理旧账本里残留的终态订阅。
-function sentinelPoll(ledger, session, threadId, opts, runner = defaultHerdrRunner) {
+function sentinelPoll(ledger, session, threadId, opts, runner = defaultHerdrRunner, adapters = makeAdapters(session, runner)) {
   const mine = [];
   for (const lane of Object.values(ledger.lanes)) {
     if (lane.wake_thread === threadId && laneOwner(lane) === threadId && !clearTerminalWatch(lane)) mine.push(lane);
@@ -439,7 +174,7 @@ function sentinelPoll(ledger, session, threadId, opts, runner = defaultHerdrRunn
   const active = mine.filter((lane) => lane.status === 'active');
   if (active.length === 0) return out;
 
-  const observe = observer(session, opts, runner);
+  const observe = observer(adapters, opts);
   const refreshed = [];
   for (const lane of active) {
     const { bucket, sig, detail, refreshed: termRefresh } = observe(lane);
@@ -456,14 +191,15 @@ function sentinelPoll(ledger, session, threadId, opts, runner = defaultHerdrRunn
   return out;
 }
 
-function pollLanes(ledger, session, thread, opts, runner = defaultHerdrRunner) {
-  const observe = observer(session, opts, runner);
+function pollLanes(ledger, session, thread, opts, runner = defaultHerdrRunner, adapters = makeAdapters(session, runner)) {
+  const observe = observer(adapters, opts);
   const alive = opts.alive || (() => true);
-  let panes = null;
-  const livePane = (id) => {
-    if (!id) return false;
-    panes ||= new Set(JSON.parse(runner(session, ['pane', 'list'])).result.panes.map((p) => p.pane_id));
-    return panes.has(id);
+  const paneIds = {};
+  const livePane = (lane) => {
+    if (!lane.pane) return false;
+    const backend = laneBackend(lane);
+    paneIds[backend] ||= adapters[backend].listPaneIds();
+    return paneIds[backend].has(lane.pane);
   };
   const buckets = { working: [], needs_attention: [], escalated: [], awaiting_merge: [], missing: [], unchanged: [], unwatched: [], unreleased: [] };
   const refreshed = [];
@@ -476,7 +212,7 @@ function pollLanes(ledger, session, thread, opts, runner = defaultHerdrRunner) {
       continue;
     }
     // done 只能经 set-stage done 写入，它在 done 前关 pane 并盖 closed_at；没盖却 pane 还在，就是绕过了它。
-    if (lane.status === 'done' && !lane.closed_at && livePane(lane.pane)) {
+    if (lane.status === 'done' && !lane.closed_at && livePane(lane)) {
       buckets.unreleased.push(view(lane, { fix: `set-stage --id ${lane.id} --stage done（树要保留加 --keep-tree --reason）` }));
     }
     if (lane.status === 'done') continue;
@@ -551,6 +287,17 @@ function syncLaneIssueOnDone(lane, flags, issueSyncFn) {
   return recordIssueSync(lane, issueSyncFn(lane.issue, 'done'));
 }
 
+function sendToLane(lane, text, adapters) {
+  const message = String(text || '');
+  if (!message.trim()) throw new Error('send requires non-empty --text or --stdin');
+  if (lane.status === 'done' || lane.closed_at) {
+    throw new Error(`lane "${lane.id}" is already closed/done; refusing to send`);
+  }
+  const backend = laneBackend(lane);
+  adapters[backend].send(lane, message);
+  return { sent: true, lane_id: lane.id, backend, agent: lane.agent, pane: lane.pane };
+}
+
 function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
   const { command, flags } = parseArgs(argv);
   const issueSyncFn = deps.issueSync || syncIssueState;
@@ -559,7 +306,7 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
     return {
       exitCode: 0,
       output: {
-        commands: ['init', 'place', 'launch', 'register', 'poll', 'watch', 'sentinel', 'record-reply', 'set-stage', 'sync-issue', 'escalate', 'resolve', 'adopt', 'list'],
+        commands: ['init', 'config', 'place', 'launch', 'register', 'send', 'poll', 'watch', 'sentinel', 'record-reply', 'set-stage', 'sync-issue', 'escalate', 'resolve', 'adopt', 'list'],
         default_session: DEFAULT_SESSION,
       },
     };
@@ -575,7 +322,20 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
   }
 
   const session = validateSession(flags.session || DEFAULT_SESSION);
+  const adapters = makeAdapters(session, runner, deps);
   const ledgerPath = flags.ledger || defaultLedgerPath(session);
+  const configPath = deps.configPath || defaultConfigPath(ledgerPath);
+  const probeBackends = deps.probeBackends || (
+    runner !== defaultHerdrRunner && !deps.coreRunner && !deps.core ? () => ['tui'] : detectRunningBackends
+  );
+
+  if (command === 'config') {
+    if (flags.backend) {
+      return { exitCode: 0, output: setBackendConfig(configPath, { backend: flags.backend, repo: flags.repo }) };
+    }
+    return { exitCode: 0, output: { config_path: configPath, ...loadConfig(configPath) } };
+  }
+
   const ledger = loadLedger(ledgerPath, session);
 
   if (command === 'init') {
@@ -596,10 +356,18 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
       throw new Error('place 不接受 --workspace：按 --epic 自动复用或新建该 Epic 的 workspace');
     }
     const epic = flags.epic || issue;
-    const workspace = epicLaneWorkspace(ledger, epic) || findEpicWorkspace(session, epic, runner);
+    const { backend } = resolveBackend({
+      flag: flags.backend,
+      env,
+      epicBackend: epicLaneBackend(ledger, epic),
+      repo: flags.repo || flags.cwd,
+      configPath,
+      probe: probeBackends,
+    });
+    const adapter = adapters[backend];
+    const workspace = epicLaneWorkspace(ledger, epic) || adapter.findEpicWorkspace(epic);
     if (workspace) assertEpicWorkspace(ledger, { workspace, epic });
-    const output = placePane({
-      session,
+    const output = adapter.place({
       epic,
       workspace,
       cwd: flags.cwd,
@@ -608,12 +376,28 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
       paneLabel: flags['pane-label'] || flags.label,
       workspaceLabel: flags['workspace-label'],
       excludeTab: flags['exclude-tab'],
-      runner,
     });
+    if (backend === 'core') {
+      ledger.placements = { ...(ledger.placements || {}), [output.pane_id]: output };
+      saveLedger(ledgerPath, ledger);
+    }
     return { exitCode: 0, output };
   }
 
   if (command === 'launch') {
+    const placement = flags.pane ? ledger.placements?.[flags.pane] : null;
+    const backend = placement?.backend || (flags.backend ? validateBackend(flags.backend) : 'tui');
+    if (backend === 'core') {
+      const output = launchCoreAgent(ledger, {
+        stage: flags.stage,
+        task: flags.task,
+        agent: flags.agent,
+        pane: flags.pane,
+        cwd: flags.cwd,
+      }, { core: adapters.core, planner: deps.planner });
+      saveLedger(ledgerPath, ledger);
+      return { exitCode: 0, output };
+    }
     let output;
     try {
       output = launchAgent(ledger, { stage: flags.stage, task: flags.task, agent: flags.agent, pane: flags.pane }, {
@@ -631,8 +415,11 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
     if (flags['workspace-label']) {
       throw new Error('register 不接受 --workspace-label：workspace 由 place 按 Epic 命名');
     }
+    const launchRecord = flags.pane ? ledger.launches?.[flags.pane] : null;
+    const resolvedBackend = launchRecord?.backend || (flags.backend ? validateBackend(flags.backend) : 'tui');
     const lane = registerLane(ledger, {
       id: flags.id,
+      backend: resolvedBackend,
       repo: flags.repo,
       worktree: flags.worktree,
       workspace: flags.workspace,
@@ -676,27 +463,24 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
     }
     if (lane.pane) {
       lane.launch = claimLaunch(ledger, lane.pane, lane.agent);
-      const pane = JSON.parse(runner(session, ['pane', 'get', lane.pane])).result?.pane;
-      if (pane?.pane_id !== lane.pane || !pane.tab_id || (lane.workspace && pane.workspace_id !== lane.workspace)) {
-        throw new Error('cannot identify tab for the registered pane and workspace');
-      }
-      if (lane.cleanup && !pane.terminal_id) throw new Error('缺少 pane 身份');
-      if (lane.cleanup?.tree && fs.realpathSync(pane.cwd) !== lane.cleanup.tree.path) {
-        throw new Error('pane 启动目录与任务工作树不符');
-      }
+      const adapter = adapters[laneBackend(lane)];
+      const pane = adapter.verifyForRegister(lane);
       lane.workspace = lane.workspace || pane.workspace_id || null;
+      if (pane.tab_id) lane.tab = pane.tab_id;
       if (lane.workspace) {
         lane.epic = assertEpicWorkspace(ledger, { workspace: lane.workspace, epic: flags.epic || lane.issue, self: lane });
       }
       lane.terminal_id = pane.terminal_id;
-      const paneCwd = canonicalPath(pane.cwd || pane.foreground_cwd);
-      if (paneCwd) lane.cwd = paneCwd;
+      if (pane.cwd) lane.cwd = pane.cwd;
       lane.pane_label = paneLabel;
       const syncRes = recordIssueSync(lane, issueSyncFn(lane.issue, 'started'));
-      if (tabLabel) {
-        runner(session, ['tab', 'rename', pane.tab_id, tabLabel]);
-      }
-      runner(session, ['pane', 'rename', lane.pane, paneLabel]);
+      adapter.renameLabels({
+        workspaceId: lane.workspace,
+        tabId: pane.tab_id,
+        tabLabel,
+        paneId: lane.pane,
+        paneLabel,
+      });
       saveLedger(ledgerPath, ledger);
       return { exitCode: 0, output: { ...lane, issue_sync: syncRes } };
     }
@@ -705,12 +489,19 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
     return { exitCode: 0, output: { ...lane, issue_sync: syncRes } };
   }
 
+  if (command === 'send') {
+    const lane = requireOwnedLane(ledger, flags.id, callerThread(flags, env));
+    const text = flags.stdin ? (deps.stdinText ?? fs.readFileSync(0, 'utf8')) : flags.text;
+    const output = sendToLane(lane, text, adapters);
+    return { exitCode: 0, output };
+  }
+
   if (command === 'poll') {
     const opts = { lines: flags.lines, full: flags.full === true };
     opts.alive = deps.sentinelAlive || ((threadId) => sentinelAlive(ledgerPath, session, threadId));
     const snapshot = flags.thread
-      ? sentinelPoll(ledger, session, String(flags.thread), opts, runner)
-      : pollLanes(ledger, session, callerThread(flags, env), opts, runner);
+      ? sentinelPoll(ledger, session, String(flags.thread), opts, runner, adapters)
+      : pollLanes(ledger, session, callerThread(flags, env), opts, runner, adapters);
     saveLedger(ledgerPath, ledger);
     return { exitCode: 0, output: snapshot };
   }
@@ -725,7 +516,7 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
     // 注入了 waker 的调用方自带通道；默认通道缺环境时不许订阅。
     if (!deps.waker) t3WakeEnv(env);
     // 订阅这一刻的状态总控已经知道，记成基线：哨兵只报之后的变化。
-    const { bucket, sig, refreshed, identityMismatch } = observer(session, {}, runner)(lane);
+    const { bucket, sig, refreshed, identityMismatch } = observer(adapters, {})(lane);
     if (bucket === 'missing') throw new Error(`lane "${lane.id}" 的 agent 不在 Herdr 里；先 launch 再 watch`);
     if (identityMismatch) throw new Error(`pane 身份与账本不符，拒绝刷新 terminal_id（lane "${lane.id}"）`);
     if (bucket !== 'working' && sig === null) throw noSeqError(lane);
@@ -773,7 +564,7 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
       let issueSync = null;
       let closeResult = null;
       try {
-        closeResult = closeout(current, session, runner, checkpoint, flags['keep-tree'] ? reason : null);
+        closeResult = closeout(current, session, runner, checkpoint, flags['keep-tree'] ? reason : null, adapters.core);
         issueSync = syncLaneIssueOnDone(current, flags, issueSyncFn);
       } catch (error) {
         escalateLane(ledger, flags.id, error.message);
@@ -831,7 +622,7 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
 // sentinel 常驻不持锁，每拍另起一个持锁的 poll --thread。
 function lockedCli(argv) {
   const { command, flags } = parseArgs(argv);
-  if (!command || ['--help', '-h', 'list', 'sentinel', 'sync-issue'].includes(command)) return runCli(argv);
+  if (!command || ['--help', '-h', 'config', 'list', 'sentinel', 'sync-issue'].includes(command)) return runCli(argv);
   const ledger = flags.ledger || defaultLedgerPath(validateSession(flags.session || DEFAULT_SESSION));
   fs.mkdirSync(path.dirname(ledger), { recursive: true });
   const mac = process.platform === 'darwin';

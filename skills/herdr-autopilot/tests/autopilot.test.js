@@ -1543,3 +1543,232 @@ test('terminal_id drift stays fail-close when agent name or cwd does not match l
   assert.deepEqual(closed, []);
   assert.equal(JSON.parse(fs.readFileSync(ledger, 'utf8')).lanes['106-ui3'].terminal_id, 'term_orig');
 });
+
+test('backend resolution follows flag > env > epic > project_config > default_config > single probe, and fails close on ambiguity', () => {
+  const { resolveBackend } = require('../scripts/backend.js');
+  const ledger = makeTempLedger();
+  const repoA = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-repo-a-'));
+  const repoB = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-repo-b-'));
+
+  // 1. 双后端同时在跑且无配置 → fail-close
+  assert.throws(
+    () => resolveBackend({ repo: repoA, configPath: path.join(path.dirname(ledger), 'config.json'), probe: () => ['tui', 'core'], env: {} }),
+    /同时运行了多个后端/
+  );
+  // 2. 无后端运行且无配置 → fail-close
+  assert.throws(
+    () => resolveBackend({ repo: repoA, configPath: path.join(path.dirname(ledger), 'config.json'), probe: () => [], env: {} }),
+    /未检测到运行中/
+  );
+  // 3. 只有一个后端在跑 → 自动命中
+  assert.deepEqual(
+    resolveBackend({ repo: repoA, configPath: path.join(path.dirname(ledger), 'config.json'), probe: () => ['core'], env: {} }),
+    { backend: 'core', source: 'auto_probe' }
+  );
+
+  // 4. 通过 CLI 写入全局默认与按仓库覆盖
+  runCli(['config', '--ledger', ledger, '--backend', 'tui']);
+  runCli(['config', '--ledger', ledger, '--backend', 'core', '--repo', repoA]);
+  const configPath = path.join(path.dirname(ledger), 'config.json');
+
+  assert.deepEqual(
+    resolveBackend({ repo: repoA, configPath, probe: () => ['tui', 'core'], env: {} }),
+    { backend: 'core', source: 'project_config' }
+  );
+  assert.deepEqual(
+    resolveBackend({ repo: repoB, configPath, probe: () => ['tui', 'core'], env: {} }),
+    { backend: 'tui', source: 'default_config' }
+  );
+
+  // 5. 同 Epic 继承与跨后端冲突拒绝
+  assert.deepEqual(
+    resolveBackend({ epicBackend: 'core', repo: repoB, configPath, probe: () => ['tui'], env: {} }),
+    { backend: 'core', source: 'epic' }
+  );
+  assert.throws(
+    () => resolveBackend({ flag: 'tui', epicBackend: 'core', repo: repoA, configPath, probe: () => ['tui'], env: {} }),
+    /拆散同一 Epic/
+  );
+  assert.deepEqual(
+    resolveBackend({ env: { HERDR_AUTOPILOT_BACKEND: 'core' }, repo: repoB, configPath, probe: () => ['tui'] }),
+    { backend: 'core', source: 'env' }
+  );
+});
+
+test('core backend runs full lifecycle (place -> launch -> register -> send -> poll -> watch -> done) without open App window', () => {
+  const ledger = makeTempLedger();
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-core-cwd-'));
+  const realCwd = fs.realpathSync(workDir);
+  const coreCalls = [];
+  const terminals = new Map();
+
+  function coreRunner(args) {
+    coreCalls.push(args);
+    const cmd = args[0];
+    if (cmd === 'run') {
+      const name = args[args.indexOf('--name') + 1];
+      const cwd = args[args.indexOf('--cwd') + 1];
+      const labels = {};
+      for (let i = 0; i < args.length; i += 1) {
+        if (args[i] === '--label') {
+          const [k, ...rest] = args[i + 1].split('=');
+          labels[k] = rest.join('=');
+        }
+      }
+      const sep = args.indexOf('--');
+      const argv = args.slice(sep + 1);
+      const t = {
+        address: 't7',
+        name,
+        cwd,
+        argv,
+        labels,
+        state: 'live',
+        reported: true,
+        status: { state: 'idle' },
+        status_ms: 1700000001000,
+        turn: 1,
+      };
+      terminals.set('t7', t);
+      return JSON.stringify(t);
+    }
+    if (cmd === 'ls') {
+      return JSON.stringify({ terminals: [...terminals.values()] });
+    }
+    if (cmd === 'get') {
+      const addr = args[args.length - 1];
+      const t = terminals.get(addr);
+      if (!t) throw new Error('terminal not found');
+      return JSON.stringify(t);
+    }
+    if (cmd === 'read') {
+      return JSON.stringify({ text: 'Core agent waiting for review.', complete: true, how: 'screen' });
+    }
+    if (cmd === 'send') {
+      return JSON.stringify({ ok: true });
+    }
+    if (cmd === 'kill') {
+      const addr = args[args.length - 1];
+      const t = terminals.get(addr);
+      if (t) t.state = 'finished';
+      return JSON.stringify({ ok: true });
+    }
+    if (cmd === 'rm') {
+      const addr = args[args.length - 1];
+      terminals.delete(addr);
+      return JSON.stringify({ ok: true });
+    }
+    throw new Error(`unexpected hc command: ${args.join(' ')}`);
+  }
+
+  const spawner = () => ({ pid: process.pid });
+  const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], undefined, {
+    coreRunner,
+    appRunner: () => null, // 模拟 Mac App 窗口关闭
+    planner: fakePlanner,
+    spawner,
+  });
+
+  // 1. place --backend core
+  const placed = cli('place', '--backend', 'core', '--epic', 'DD-900', '--issue', 'DD-901', '--cwd', realCwd,
+    '--workspace-label', '核心适配', '--tab-prefix', '核心实施', '--pane-label', '只读验证').output;
+  assert.equal(placed.backend, 'core');
+  assert.equal(placed.workspace_id, 'epic-dd-900');
+  assert.match(placed.pane_id, /^core-slot:epic-dd-900:tab-dd-901-/);
+
+  // 2. launch（自动从 placement 识别 core，提取 claude CLI 参数并附带 herdr.space / herdr.tab 标签）
+  const launchedOut = cli('launch', '--stage', 'spec', '--agent', 'core-worker-1', '--pane', placed.pane_id).output;
+  assert.equal(launchedOut.backend, 'core');
+  assert.equal(launchedOut.pane, 't7');
+  assert.equal(launchedOut.terminal_id, 't7');
+  const runCall = coreCalls.find((c) => c[0] === 'run');
+  assert.ok(runCall.includes(`herdr.space=${placed.workspace_id}`));
+  assert.ok(runCall.includes(`herdr.tab=${placed.tab_id}`));
+  const spawned = runCall.slice(runCall.indexOf('--') + 1);
+  assert.equal(path.basename(spawned[0]), 'claude');
+  assert.deepEqual(spawned.slice(1), ['--model', 'claude-opus-5-5']);
+
+  // 3. register（消费 launch 并冻结 backend=core）
+  const reg = cli('register', '--id', 'dd-901', '--issue', 'DD-901', '--epic', 'DD-900',
+    '--repo', realCwd, '--stage', 'spec', '--agent', 'core-worker-1', '--pane', 't7',
+    '--workspace', placed.workspace_id, '--label', '只读验证', '--pane-only').output;
+  assert.equal(reg.backend, 'core');
+  assert.equal(reg.terminal_id, 't7');
+
+  // 4. send（走统一入口校验归属与终端身份后调用 hc send）
+  const sent = cli('send', '--id', 'dd-901', '--text', '/to-spec DD-901').output;
+  assert.deepEqual(sent, { sent: true, lane_id: 'dd-901', backend: 'core', agent: 'core-worker-1', pane: 't7' });
+  assert.throws(
+    () => runCli(['send', '--ledger', ledger, '--id', 'dd-901', '--text', 'hijack'], undefined, {
+      ...asThread('thread-b'),
+      coreRunner,
+      appRunner: () => null,
+    }),
+    /不归本线程/
+  );
+
+  // 5. poll + 去重 + watch
+  const firstPoll = cli('poll').output;
+  assert.equal(firstPoll.status, 'attention');
+  assert.equal(firstPoll.needs_attention.length, 1);
+  assert.equal(firstPoll.needs_attention[0].backend, 'core');
+  assert.equal(firstPoll.needs_attention[0].tail, 'Core agent waiting for review.');
+  const secondPoll = cli('poll').output;
+  assert.equal(secondPoll.status, 'quiet');
+  assert.equal(secondPoll.unchanged.length, 1);
+
+  const watched = cli('watch', '--id', 'dd-901').output;
+  assert.equal(watched.watching, true);
+  assert.equal(watched.baseline, 'idle@1:1700000001000');
+
+  // 6. 未上报 OSC 7501 状态的终端在 watch 时 fail-close
+  terminals.get('t7').reported = false;
+  terminals.get('t7').status = null;
+  terminals.get('t7').status_ms = null;
+  assert.throws(() => cli('watch', '--id', 'dd-901'), /state_change_seq/);
+
+  // 恢复 idle 后收口 done：校验身份 → hc kill → hc rm
+  terminals.get('t7').reported = true;
+  terminals.get('t7').status = { state: 'idle' };
+  terminals.get('t7').status_ms = 1700000002000;
+  const done = cli('set-stage', '--id', 'dd-901', '--stage', 'done').output;
+  assert.equal(done.status, 'done');
+  assert.ok(done.closed_at);
+  assert.equal(terminals.size, 0);
+});
+
+test('mixed ledger polls both TUI and Core lanes cleanly without cross-talk', () => {
+  const ledger = makeTempLedger();
+  const tuiCalls = [];
+  const coreCalls = [];
+  const tuiRunner = (_s, args) => {
+    tuiCalls.push(args);
+    if (args[0] === 'agent' && args[1] === 'list') {
+      return JSON.stringify({ result: { agents: [{ name: 'tui-a', pane_id: 'w1:p1', agent_status: 'working', state_change_seq: 1 }] } });
+    }
+    throw new Error(`unexpected tui call: ${args.join(' ')}`);
+  };
+  const coreRunner = (args) => {
+    coreCalls.push(args);
+    if (args[0] === 'ls') {
+      return JSON.stringify({
+        terminals: [{ address: 't9', name: 'core-b', state: 'live', reported: true, status: { state: 'blocked' }, status_ms: 1700000009000, turn: 2, cwd: '/tmp' }],
+      });
+    }
+    if (args[0] === 'read') return JSON.stringify({ text: 'Need approval' });
+    throw new Error(`unexpected core call: ${args.join(' ')}`);
+  };
+
+  runCli(['register', '--ledger', ledger, '--id', 'lane-tui', '--issue', 'DD-10', '--stage', 'spec', '--agent', 'tui-a', '--repo', '/tmp/a']);
+  runCli(['register', '--ledger', ledger, '--id', 'lane-core', '--backend', 'core', '--issue', 'DD-11', '--stage', 'spec', '--agent', 'core-b', '--repo', '/tmp/b']);
+
+  const polled = runCli(['poll', '--ledger', ledger], tuiRunner, { coreRunner, appRunner: () => null }).output;
+  assert.equal(polled.status, 'attention');
+  assert.equal(polled.working.length, 1);
+  assert.equal(polled.working[0].backend, 'tui');
+  assert.equal(polled.needs_attention.length, 1);
+  assert.equal(polled.needs_attention[0].backend, 'core');
+  assert.equal(polled.needs_attention[0].tail, 'Need approval');
+  assert.ok(tuiCalls.some((c) => c[0] === 'agent' && c[1] === 'list'));
+  assert.ok(coreCalls.some((c) => c[0] === 'ls'));
+});

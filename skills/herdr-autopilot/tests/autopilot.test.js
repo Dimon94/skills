@@ -1832,3 +1832,38 @@ test('mixed ledger polls both TUI and Core lanes cleanly without cross-talk', ()
   assert.ok(tuiCalls.some((c) => c[0] === 'agent' && c[1] === 'list'));
   assert.ok(coreCalls.some((c) => c[0] === 'ls'));
 });
+
+test('frontier reads a Wayfinder map: open unclaimed unblocked tickets dispatch, running lanes and blockers stay out', () => {
+  const { readMapFrontier } = require('../scripts/issue-sync.js');
+  const child = (id, statusType, extra = {}) => ({ id, url: `https://linear.app/x/issue/${id}`, title: id, statusType, labels: ['wayfinder:research'], ...extra });
+  const children = [
+    child('JB-2', 'backlog'),
+    child('JB-3', 'backlog', { labels: ['wayfinder:grilling'] }),
+    child('JB-4', 'unstarted'),
+    child('JB-5', 'started', { assignee: 'Dimon' }),
+    child('JB-6', 'completed'),
+  ];
+  const blockedBy = { 'JB-3': ['JB-2'], 'JB-4': ['JB-9'] };
+  const callLinear = (tool, args) => {
+    if (tool === 'list_issues') return { issues: children, hasNextPage: false };
+    if (args.includeRelations) return { relations: { blockedBy: (blockedBy[args.id] || []).map((id) => ({ id })) } };
+    if (args.id === 'JB-1') return { id: 'JB-1', url: 'https://linear.app/x/issue/JB-1', labels: ['wayfinder:map'] };
+    if (args.id === 'JB-9') return { statusType: 'completed' };
+    if (args.id === 'JB-7') return { id: 'JB-7', labels: ['scope:mmf'] };
+    throw new Error(`unexpected ${tool} ${JSON.stringify(args)}`);
+  };
+  const mapFrontier = (map) => readMapFrontier(map, { callLinear });
+  assert.throws(() => mapFrontier('JB-7'), /不是 Wayfinder 地图/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autopilot-frontier-'));
+  const ledger = path.join(dir, 'default.json');
+  fs.writeFileSync(ledger, JSON.stringify({ version: 1, session: 'default', lanes: {
+    running: { id: 'running', issue: 'https://linear.app/x/issue/JB-4/slug', status: 'active' },
+    old: { id: 'old', issue: 'JB-2', status: 'done' },
+  } }));
+  const { output } = runCli(['frontier', '--ledger', ledger, '--map', 'JB-1'], undefined, { mapFrontier });
+  assert.deepEqual(output.frontier.map((t) => [t.issue, t.type]), [['JB-2', 'research']]);
+  assert.deepEqual(output.dispatched.map((t) => [t.issue, t.lane_id]), [['JB-4', 'running']]);
+  assert.deepEqual(output.blocked.map((t) => [t.issue, t.blocked_by]), [['JB-3', ['JB-2']]]);
+  assert.deepEqual(output.claimed.map((t) => t.issue), ['JB-5']);
+});

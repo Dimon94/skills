@@ -7,7 +7,7 @@
 //   本模块不拼 --kind / --model，也不提供默认 agent。
 // - launch 从 herdr pane get 读取目标 pane 当前 cwd，经 model_config.py start --cwd <cwd> --pretrust
 //   统一注入目录信任（agy --settings、codex -c、claude 原子预写 ~/.claude.json、pi --approve）。
-// - epic / spec / tickets / pipeline 默认任务类型为 planning；bugfix 必须显式 --task。
+// - epic / spec / tickets / pipeline / wayfinder 默认任务类型为 planning；bugfix 必须显式 --task。
 // - register --pane 只接受经 launch 启动的 pane，且 agent 名一致；否则 fail-close。
 // - agent_not_ready 时保留待就绪记录。重跑只复用同名、同 kind、同 pane 的原终端，
 //   最多再等 30 秒。确认交互就绪后，register 才能消费记录。
@@ -22,7 +22,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const STAGE_TASK = { epic: 'planning', spec: 'planning', tickets: 'planning', pipeline: 'planning' };
+const STAGE_TASK = { epic: 'planning', spec: 'planning', tickets: 'planning', pipeline: 'planning', wayfinder: 'planning' };
 
 function modelConfigScript(env = process.env) {
   return env.HERDR_AUTOPILOT_MODEL_CONFIG ||

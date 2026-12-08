@@ -20,6 +20,7 @@ const VALID_STAGES = new Set([
   'spec',
   'tickets',
   'pipeline',
+  'wayfinder',
   'bugfix',
   'awaiting_merge',
   'done',

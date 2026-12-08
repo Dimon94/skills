@@ -61,11 +61,24 @@ node scripts/autopilot.js poll
 | 大需求 / Epic | `epic` | `/to-epic <目标与上下文>` |
 | 明确单个 MMF | `spec` | `/to-spec <MMF 与上下文>` |
 | 已有 Spec 待拆票 | `tickets` | `/to-tickets <Spec 坐标>` |
-| 已有票或既有 map | `pipeline` | `/delivery-pipeline-herdr <map 或 Epic 坐标>` |
+| 已有票或既有交付 map | `pipeline` | `/delivery-pipeline-herdr <map 或 Epic 坐标>` |
+| Wayfinder 地图（`wayfinder:map`） | `wayfinder`，每张前沿票一条 lane | `/wayfinder <地图 URL> <票 URL>` |
 | Bug 修复 | `bugfix` | `/dimon-mode 按 playbooks/bug-fix.md 复现并修复：<现象与坐标>` |
 | `small` | `bugfix` | `/dimon-mode 按「判定规模」一节确认 scope:small，再按 playbooks/small-change.md 实现：<现象与坐标>` |
 
 规模判定见 [`dimon-mode` 的「判定规模」](../dimon-mode/SKILL.md#判定规模)。
+
+Wayfinder 地图按前沿派票，逻辑同 Epic 派票：
+
+```bash
+node scripts/autopilot.js frontier --map <地图 key 或 URL>
+```
+
+- `frontier`：open、未认领、`blockedBy` 全部关闭、账本里没有未 done lane 的票。每张票按下方入队动作起一条 `wayfinder` lane，`--issue` 填票本身。
+- `dispatched`、`claimed`、`blocked` 不派。Issue 没有 `wayfinder:map` 标签时 `frontier` 报错，交付 map 改走 `pipeline` 行。
+- 地图要求结论写进仓库时用 worktree；只评论 Linear 的票用 `--pane-only`。
+- lane 收口后重跑 `frontier`，派出新解锁的票。四个列表都空时地图走完，向用户汇报终点。
+- `grilling`、`prototype` 票要人回答或评审：lane 停下等人时 `escalate`，总控不代人作答。`research`、`task` 按暂停分诊自动推进。
 
 入队动作：
 
@@ -80,7 +93,7 @@ node scripts/autopilot.js poll
    ```bash
    node scripts/autopilot.js launch --stage <stage> --agent <agent_name> --pane <pane_id> [--task <任务类型>]
    ```
-   `epic` / `spec` / `tickets` / `pipeline` 默认用 `planning` 项；`bugfix` 必须显式 `--task`（如 `backend`、`frontend`）。能力探测不到所配模型时 `launch` 失败，按报错修配置或升级给用户，不换 harness 绕过。
+   `epic` / `spec` / `tickets` / `pipeline` / `wayfinder` 默认用 `planning` 项；`bugfix` 必须显式 `--task`（如 `backend`、`frontend`）。能力探测不到所配模型时 `launch` 失败，按报错修配置或升级给用户，不换 harness 绕过。
 3. 登记 lane（`--pane` 只接受经 `launch` 启动的 pane，账本冻结其 harness 与模型；`--pane` 必带可视化 `--label`，脚本自动补齐 `<Issue号>` 并校验宽度；落入共享四格 worker tab 时加 `--keep-tab-label` 保留 tab 名），登记成功后再投递首条命令并挂事件 watcher：
    ```bash
    node scripts/autopilot.js register \

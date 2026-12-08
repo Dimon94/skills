@@ -22,6 +22,7 @@
 // - Herdr 重启后若 pane_id、agent 名与 cwd 三项全与账本一致，watch / poll / set-stage 读到 live pane 时刷新 lane.terminal_id 并在输出中返回 terminal_id_refreshed；任一项不一致保持 fail-close 拒绝。
 // - poll 的 unreleased：status=done 但无 closed_at 且 pane 仍在，即绕过了 set-stage done。
 // - sync-issue 供协调方同步子票状态（started | review | done）并回读校验，不持账本锁。
+// - frontier --map 只读 Wayfinder 地图前沿（见 issue-sync.js readMapFrontier），把账本里未 done 的 lane 已在跑的票移进 dispatched。
 // - 双后端（tui | core）：新 lane 按 backend.js 优先级解析并由 register 冻结 lane.backend（老账本缺省 tui）；
 //   send 统一校验归属与终端身份后按后端路由至 herdr 或 hc；poll / watch / closeout 按后端惰性拉取。
 // - Defaults to "default" Herdr session; never reads or mutates unmanaged agents.
@@ -29,7 +30,7 @@
 // ============================================================================
 
 const { ownedTree, closeout, refreshTerminalId } = require('./closeout.js');
-const { syncIssueState } = require('./issue-sync.js');
+const { syncIssueState, readMapFrontier, parseIssueRef } = require('./issue-sync.js');
 const { formatVisualLabel, MAX_TAB_COLS, MAX_PANE_COLS } = require('./layout.js');
 const { ensureSentinel, sentinelAlive, runSentinel, lockedPoll, t3WakeEnv } = require('./watch.js');
 const { launchAgent, launchCoreAgent, claimLaunch } = require('./launch.js');
@@ -314,7 +315,7 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
     return {
       exitCode: 0,
       output: {
-        commands: ['init', 'config', 'place', 'launch', 'register', 'send', 'poll', 'watch', 'sentinel', 'record-reply', 'set-stage', 'sync-issue', 'escalate', 'resolve', 'adopt', 'list'],
+        commands: ['init', 'config', 'place', 'launch', 'register', 'send', 'poll', 'watch', 'sentinel', 'record-reply', 'set-stage', 'sync-issue', 'frontier', 'escalate', 'resolve', 'adopt', 'list'],
         default_session: DEFAULT_SESSION,
       },
     };
@@ -345,6 +346,15 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
   }
 
   const ledger = loadLedger(ledgerPath, session);
+
+  if (command === 'frontier') {
+    const result = (deps.mapFrontier || readMapFrontier)(String(flags.map || '').trim());
+    const running = new Map(Object.values(ledger.lanes)
+      .filter((lane) => lane.status !== 'done')
+      .map((lane) => [parseIssueRef(lane.issue).id, lane.id]));
+    const dispatched = result.frontier.filter((t) => running.has(t.issue)).map((t) => ({ ...t, lane_id: running.get(t.issue) }));
+    return { exitCode: 0, output: { ...result, frontier: result.frontier.filter((t) => !running.has(t.issue)), dispatched } };
+  }
 
   if (command === 'init') {
     saveLedger(ledgerPath, ledger);
@@ -630,7 +640,7 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
 // sentinel 常驻不持锁，每拍另起一个持锁的 poll --thread。
 function lockedCli(argv) {
   const { command, flags } = parseArgs(argv);
-  if (!command || ['--help', '-h', 'config', 'list', 'sentinel', 'sync-issue'].includes(command)) return runCli(argv);
+  if (!command || ['--help', '-h', 'config', 'list', 'sentinel', 'sync-issue', 'frontier'].includes(command)) return runCli(argv);
   const ledger = flags.ledger || defaultLedgerPath(validateSession(flags.session || DEFAULT_SESSION));
   fs.mkdirSync(path.dirname(ledger), { recursive: true });
   const mac = process.platform === 'darwin';

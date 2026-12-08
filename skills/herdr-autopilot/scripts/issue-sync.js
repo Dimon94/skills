@@ -234,9 +234,55 @@ function syncIssueState(rawIssue, target, opts = {}) {
   throw new Error(`无法自动同步 issue "${rawIssue}" 的状态：仅支持 Linear key/URL 与 GitHub issue URL`);
 }
 
+// ----------------------------------------------------------------------------
+// Wayfinder 地图前沿：open、未认领、blockedBy 全部关闭的子票。只读，不写 tracker。
+// ----------------------------------------------------------------------------
+
+const MAP_LABEL = 'wayfinder:map';
+const isClosed = (statusType) => TERMINAL_TYPES.has(statusType);
+const ticketType = (labels) => (labels || []).find((l) => l.startsWith('wayfinder:'))?.slice('wayfinder:'.length) || null;
+
+function listChildren(callLinear, parentId) {
+  const children = [];
+  let cursor;
+  do {
+    const page = callLinear('list_issues', { parentId, limit: 250, ...(cursor ? { cursor } : {}) });
+    children.push(...(page.issues || []));
+    cursor = page.hasNextPage ? page.cursor : null;
+  } while (cursor);
+  return children;
+}
+
+function readMapFrontier(rawMap, opts = {}) {
+  const ref = parseIssueRef(rawMap);
+  if (ref.tracker !== 'linear') throw new Error(`frontier 只支持 Linear 地图；got "${rawMap}"`);
+  const callLinear = opts.callLinear || defaultLinearCaller;
+  const map = callLinear('get_issue', { id: ref.id, fields: ['id', 'url', 'labels'] });
+  if (!(map.labels || []).includes(MAP_LABEL)) {
+    throw new Error(`issue ${ref.id} 没有 ${MAP_LABEL} 标签，不是 Wayfinder 地图`);
+  }
+  const children = listChildren(callLinear, ref.id);
+  const statusById = new Map(children.map((c) => [c.id, c.statusType]));
+  const blockerClosed = (id) => {
+    if (!statusById.has(id)) statusById.set(id, callLinear('get_issue', { id, fields: ['statusType'] }).statusType);
+    return isClosed(statusById.get(id));
+  };
+  const out = { map: map.id, url: map.url, frontier: [], blocked: [], claimed: [] };
+  for (const child of children.filter((c) => !isClosed(c.statusType))) {
+    const entry = { issue: child.id, url: child.url, title: child.title, type: ticketType(child.labels) };
+    const { relations } = callLinear('get_issue', { id: child.id, includeRelations: true, fields: ['relations'] });
+    const openBlockers = (relations?.blockedBy || []).map((b) => b.id).filter((id) => !blockerClosed(id));
+    if (openBlockers.length) out.blocked.push({ ...entry, blocked_by: openBlockers });
+    else if (child.assignee) out.claimed.push({ ...entry, assignee: child.assignee });
+    else out.frontier.push(entry);
+  }
+  return out;
+}
+
 module.exports = {
   VALID_TARGETS,
   parseIssueRef,
   planLinearTransition,
+  readMapFrontier,
   syncIssueState,
 };

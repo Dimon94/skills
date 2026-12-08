@@ -141,7 +141,7 @@
     leftTab: 'changes', // 'changes' | 'assets'
     rightTab: 'design', // 'design' | 'comment' | 'agent'
     leftCollapsed: saved.leftCollapsed !== undefined ? !!saved.leftCollapsed : window.innerWidth <= 1020,
-    rightCollapsed: false,
+    rightCollapsed: saved.rightCollapsed !== undefined ? !!saved.rightCollapsed : window.innerWidth <= 1020,
     zoomMenuOpen: false,
     selectedChangeId: null,
     spotlightChangeId: null,
@@ -271,6 +271,7 @@
         showFn: state.showFn,
         showPanels: state.showPanels,
         leftCollapsed: state.leftCollapsed,
+        rightCollapsed: state.rightCollapsed,
         docView: state.docView,
         onlyChanged: state.onlyChanged,
         editVersion: Number(PLAN.version) || 1,
@@ -282,6 +283,14 @@
         globalNote: state.globalNote
       }));
     } catch {}
+  }
+
+  function setRightCollapsed(collapsed) {
+    const next = !!collapsed;
+    if (next) state.zoomMenuOpen = false;
+    if (state.rightCollapsed === next) return;
+    state.rightCollapsed = next;
+    persist();
   }
 
   function syncDiskEdits() {
@@ -990,7 +999,7 @@
   function selectChangeFromPin(pageId, changeId) {
     state.pageId = pageId || state.pageId;
     state.selectedChangeId = changeId;
-    state.rightCollapsed = false;
+    setRightCollapsed(false);
     const p = (PLAN.pages || []).find((x) => x.id === state.pageId) || curPage();
     const chg = p && (p.changes || []).find((c) => c.id === changeId);
     openTargetDrawer({
@@ -1283,7 +1292,7 @@
         label: chg.title || chg.id, sublabel: chg.note
       };
       state.rightTab = 'design';
-      state.rightCollapsed = false;
+      setRightCollapsed(false);
     }
     state.pendingFocus = {
       pageId: pid,
@@ -1309,7 +1318,7 @@
       state.pickedTarget.modId === target.modId &&
       state.pickedTarget.itemId === target.itemId;
     state.pickedTarget = target;
-    state.rightCollapsed = false;
+    setRightCollapsed(false);
     if (!same) {
       state.cmtDraft.category = target.kind === 'flow' ? '流程逻辑' : target.kind === 'backend' ? '数据/接口' : '位置/布局';
     }
@@ -1579,7 +1588,7 @@
       state.editSelected = d.target ? Object.assign({ page: framePage, panel: framePanel || '' }, d) : null;
       if (state.editSelected) {
         if (state.rightTab !== 'agent' && state.rightTab !== 'comment') state.rightTab = 'design';
-        state.rightCollapsed = false;
+        setRightCollapsed(false);
         state.pickedTarget = { kind: 'node', side: 'after', page: framePage, panel: framePanel || '', changeId: d.target.chg || null, selector: d.target.sel, label: d.label };
       }
       syncFrameSelectionClasses();
@@ -1807,7 +1816,7 @@
       } else if (!e.altKey && k === 'c' && state.pickedTarget) {
         e.preventDefault();
         state.rightTab = 'comment';
-        state.rightCollapsed = false;
+        setRightCollapsed(false);
         renderRightPanel();
       } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && state.pickedTarget) {
         const dir = e.key === 'ArrowUp' ? -1 : 1;
@@ -2368,7 +2377,7 @@
         h('span', null, `画布修改 (${state.editOps.length})`),
         LIVE_CHAT ? h('button', {
           class: 'btn sm pri',
-          onclick: () => { state.rightTab = 'agent'; state.rightCollapsed = false; state.attachEdits = true; sendLiveChat('', { includeFeedback: false, forceEdits: true }); renderRightPanel(); }
+          onclick: () => { state.rightTab = 'agent'; setRightCollapsed(false); state.attachEdits = true; sendLiveChat('', { includeFeedback: false, forceEdits: true }); renderRightPanel(); }
         }, '发送') : null
       ),
       ...state.editOps.map((op) => {
@@ -3544,29 +3553,35 @@
       h('button', { class: 'btn pri', onclick: () => { state.tab = 'feedback'; render(); } },
         '反馈', fbCount ? h('span', { class: 'pill-cnt' }, String(fbCount)) : null
       ),
-      state.tab === 'canvas' ? h('div', { class: 'zoom-wrap' },
-        h('button', {
-          class: 'zoom-btn', title: '画布缩放',
-          onclick: (e) => { e.stopPropagation(); state.zoomMenuOpen = !state.zoomMenuOpen; renderRightPanel(); }
-        }, h('span', { id: 'cv-zoom-val' }, zoomPct), ic('chevron-down', 12)),
-        state.zoomMenuOpen ? h('div', { class: 'zoom-menu' },
-          h('button', { onclick: () => { state.zoomMenuOpen = false; zoomAt(1.25); renderRightPanel(); } }, h('span', null, '放大'), h('span', { class: 'k' }, '⌘+')),
-          h('button', { onclick: () => { state.zoomMenuOpen = false; zoomAt(1 / 1.25); renderRightPanel(); } }, h('span', null, '缩小'), h('span', { class: 'k' }, '⌘−')),
-          h('button', { onclick: () => { state.zoomMenuOpen = false; state.userMovedCam = false; fitCanvas(); renderRightPanel(); } }, h('span', null, '适应屏幕'), h('span', { class: 'k' }, '⌘0')),
-          h('button', { onclick: () => { state.zoomMenuOpen = false; setZoom(0.5); renderRightPanel(); } }, h('span', null, '50%'), h('span', { class: 'k' }, '')),
-          h('button', { onclick: () => { state.zoomMenuOpen = false; setZoom(1); renderRightPanel(); } }, h('span', null, '100%'), h('span', { class: 'k' }, ''))
-        ) : null
-      ) : h('button', { class: 'ic-btn', title: '收起右侧检查器', onclick: () => { state.rightCollapsed = true; renderRightPanel(); } }, ic('panel-right', 15))
+      h('button', {
+        class: 'ic-btn', title: '收起右侧检查器',
+        onclick: () => { setRightCollapsed(true); renderRightPanel(); }
+      }, ic('panel-right', 15))
     );
 
-    const tabBar = h('div', { style: 'padding:8px 12px;border-bottom:1px solid var(--border);flex-shrink:0' },
-      h('div', { class: 'f-seg' },
+    const zoomWrap = state.tab === 'canvas' ? h('div', { class: 'zoom-wrap' },
+      h('button', {
+        class: 'zoom-btn', title: '画布缩放',
+        onclick: (e) => { e.stopPropagation(); state.zoomMenuOpen = !state.zoomMenuOpen; renderRightPanel(); }
+      }, h('span', { id: 'cv-zoom-val' }, zoomPct), ic('chevron-down', 12)),
+      state.zoomMenuOpen ? h('div', { class: 'zoom-menu' },
+        h('button', { onclick: () => { state.zoomMenuOpen = false; zoomAt(1.25); renderRightPanel(); } }, h('span', null, '放大'), h('span', { class: 'k' }, '⌘+')),
+        h('button', { onclick: () => { state.zoomMenuOpen = false; zoomAt(1 / 1.25); renderRightPanel(); } }, h('span', null, '缩小'), h('span', { class: 'k' }, '⌘−')),
+        h('button', { onclick: () => { state.zoomMenuOpen = false; state.userMovedCam = false; fitCanvas(); renderRightPanel(); } }, h('span', null, '适应屏幕'), h('span', { class: 'k' }, '⌘0')),
+        h('button', { onclick: () => { state.zoomMenuOpen = false; setZoom(0.5); renderRightPanel(); } }, h('span', null, '50%'), h('span', { class: 'k' }, '')),
+        h('button', { onclick: () => { state.zoomMenuOpen = false; setZoom(1); renderRightPanel(); } }, h('span', null, '100%'), h('span', { class: 'k' }, ''))
+      ) : null
+    ) : null;
+
+    const tabBar = h('div', { style: 'padding:8px 10px;border-bottom:1px solid var(--border);flex-shrink:0;display:flex;align-items:center;gap:6px' },
+      h('div', { class: 'f-seg', style: 'flex:1;min-width:0' },
         h('button', { class: state.rightTab === 'design' ? 'on' : '', onclick: () => { state.rightTab = 'design'; renderRightPanel(); } }, '设计'),
         h('button', { class: state.rightTab === 'comment' ? 'on' : '', onclick: () => { state.rightTab = 'comment'; renderRightPanel(); } }, '批注'),
         LIVE_CHAT ? h('button', { class: state.rightTab === 'agent' ? 'on' : '', onclick: () => { state.rightTab = 'agent'; state.live.unread = 0; renderRightPanel(); } },
           'Agent', state.live.unread ? ` (${state.live.unread})` : ''
         ) : null
-      )
+      ),
+      zoomWrap
     );
 
     const body = state.rightTab === 'agent'
@@ -3749,7 +3764,7 @@
     state.pickedTarget = target;
     if (target && target.page) state.pageId = target.page;
     if (state.rightTab !== 'agent' && state.rightTab !== 'comment') state.rightTab = 'design';
-    state.rightCollapsed = false;
+    setRightCollapsed(false);
     postToFrames({ type: 'smyw:edit-select', locator: null }, 'after');
     syncFrameSelectionClasses();
     renderRightPanel();
@@ -5040,7 +5055,7 @@
           h('div', { class: 'spacer' }),
           LIVE_CHAT ? h('button', {
             class: 'btn pri',
-            onclick: () => { state.rightTab = 'agent'; state.rightCollapsed = false; sendLiveChat('请根据附带的评审反馈与画布修改更新方案。', { includeFeedback: true }); renderRightPanel(); }
+            onclick: () => { state.rightTab = 'agent'; setRightCollapsed(false); sendLiveChat('请根据附带的评审反馈与画布修改更新方案。', { includeFeedback: true }); renderRightPanel(); }
           }, ic('bot', 13), '发给 Agent 执行') : LIVE_TOKEN ? renderApproveButton('btn pri') : null
         ),
 
@@ -5219,7 +5234,7 @@
       h('aside', { class: 'f-panel f-left', id: 'smyw-left-panel' }),
       h('button', { class: 'f-reopen left', id: 'smyw-left-reopen', style: 'display:none', onclick: () => { state.leftCollapsed = false; persist(); renderLeftPanel(); } }, ic('panel-left', 15), '页面与改动'),
       h('aside', { class: 'f-panel f-right', id: 'smyw-right-panel' }),
-      h('button', { class: 'f-reopen right', id: 'smyw-right-reopen', style: 'display:none', onclick: () => { state.rightCollapsed = false; renderRightPanel(); } }, ic('panel-right', 15), '检查器'),
+      h('button', { class: 'f-reopen right', id: 'smyw-right-reopen', style: 'display:none', onclick: () => { setRightCollapsed(false); renderRightPanel(); } }, ic('panel-right', 15), '检查器'),
       h('div', { class: 'toolbar', id: 'smyw-toolbar' })
     ));
   }

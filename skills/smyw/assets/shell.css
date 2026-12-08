@@ -176,7 +176,7 @@ html, body, #app {
   flex: 1; height: 24px; border: 0; border-radius: 4px; background: transparent;
   color: var(--text-2); font: 500 11px/16px var(--font); cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  white-space: nowrap; transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .f-seg button:hover { color: var(--text); }
 .f-seg button.on { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: var(--elev-1); }
@@ -246,7 +246,7 @@ html, body, #app {
 .live-dot.off { background: var(--text-3); }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 
-.zoom-wrap { position: relative; }
+.zoom-wrap { position: relative; flex: none; }
 .zoom-btn {
   height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent;
   color: var(--text); font: 500 11px/16px var(--font); cursor: pointer;

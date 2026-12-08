@@ -10,6 +10,7 @@
 // 5. Trigger Router fallback portal (__smyw_present=1) opens & Esc closes portal before exiting 1:1
 // 6. Entering & exiting 1:1 interactive mode keeps canvas wires intact; live wire layer survives redraw
 // 7. Agent attach-edits toggle pill & edits_absorbed scrubs Undo/Redo history
+// 8. Right inspector sidebar collapses/reopens in canvas & doc views and persists across reload
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
@@ -375,6 +376,112 @@ try {
     assert.equal(afterAbsorb.afterUndo, 0);
   });
 
+  await test('Right sidebar collapses/reopens in canvas view without header overflow and persists across reload', async () => {
+    const waitFor = async (expression) => {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        if (await evalJs(expression)) return;
+        await sleep(100);
+      }
+      assert.fail(`Browser did not reach: ${expression}`);
+    };
+
+    await send('Page.navigate', { url: srv.url });
+    await waitFor('!!document.getElementById("smyw-right-panel")');
+
+    // Open zoom menu and verify header + tab bar controls stay inside #smyw-right-panel
+    const beforeCollapse = await evalJs(`(() => {
+      const panel = document.getElementById('smyw-right-panel');
+      panel.querySelector('.zoom-btn')?.click();
+      const head = panel.querySelector('.p-head');
+      const collapseBtn = panel.querySelector('button[title="收起右侧检查器"]');
+      const zoomBtn = panel.querySelector('.zoom-btn');
+      const zoomMenuVisible = !!panel.querySelector('.zoom-menu');
+      const pr = panel.getBoundingClientRect();
+      const headControls = [...head.querySelectorAll('button')];
+      const maxHeadRight = headControls.reduce((m, el) => Math.max(m, el.getBoundingClientRect().right), 0);
+      const cr = collapseBtn?.getBoundingClientRect();
+      const zr = zoomBtn?.getBoundingClientRect();
+      return {
+        hasCollapseBtn: !!collapseBtn,
+        collapseInside: !!cr && cr.width > 0 && cr.right <= pr.right + 0.5,
+        headOverflow: head.scrollWidth > head.clientWidth + 1 || maxHeadRight > pr.right + 0.5,
+        zoomInside: !!zr && zr.width > 0 && zr.right <= pr.right + 0.5,
+        zoomMenuVisible
+      };
+    })()`);
+    assert.equal(beforeCollapse.hasCollapseBtn, true, 'collapse button missing in canvas mode');
+    assert.equal(beforeCollapse.collapseInside, true, 'collapse button clipped outside right panel');
+    assert.equal(beforeCollapse.headOverflow, false, 'right panel header overflows horizontally');
+    assert.equal(beforeCollapse.zoomInside, true, 'zoom button clipped outside right panel');
+    assert.equal(beforeCollapse.zoomMenuVisible, true, 'zoom menu did not open');
+
+    // Click collapse button -> right panel collapses, reopen pill appears, zoom menu closes, .app gets r-off
+    const afterCollapse = await evalJs(`(() => {
+      const panel = document.getElementById('smyw-right-panel');
+      panel.querySelector('button[title="收起右侧检查器"]').click();
+      const reopen = document.getElementById('smyw-right-reopen');
+      return {
+        collapsed: panel.classList.contains('collapsed'),
+        rOff: document.querySelector('.app').classList.contains('r-off'),
+        reopenVisible: getComputedStyle(reopen).display !== 'none',
+        zoomMenuStillOpen: !!panel.querySelector('.zoom-menu')
+      };
+    })()`);
+    assert.equal(afterCollapse.collapsed, true);
+    assert.equal(afterCollapse.rOff, true);
+    assert.equal(afterCollapse.reopenVisible, true);
+    assert.equal(afterCollapse.zoomMenuStillOpen, false);
+
+    // Reload page -> collapsed state persists
+    await send('Page.reload');
+    await waitFor('!!document.getElementById("smyw-right-panel")');
+    const afterReloadCollapsed = await evalJs(`(() => {
+      const panel = document.getElementById('smyw-right-panel');
+      const reopen = document.getElementById('smyw-right-reopen');
+      return {
+        collapsed: panel.classList.contains('collapsed'),
+        rOff: document.querySelector('.app').classList.contains('r-off'),
+        reopenVisible: getComputedStyle(reopen).display !== 'none'
+      };
+    })()`);
+    assert.equal(afterReloadCollapsed.collapsed, true, 'collapsed state did not persist across reload');
+    assert.equal(afterReloadCollapsed.rOff, true);
+    assert.equal(afterReloadCollapsed.reopenVisible, true);
+
+    // Entering 1:1 interact mode hides reopen pill; returning to canvas shows it again
+    const interactCheck = await evalJs(`(async () => {
+      window.smyw.setMode('interact');
+      await new Promise((r) => setTimeout(r, 150));
+      const reopenInInteract = getComputedStyle(document.getElementById('smyw-right-reopen')).display !== 'none';
+      window.smyw.setMode('canvas');
+      await new Promise((r) => setTimeout(r, 150));
+      const reopenBackCanvas = getComputedStyle(document.getElementById('smyw-right-reopen')).display !== 'none';
+      return { reopenInInteract, reopenBackCanvas };
+    })()`);
+    assert.equal(interactCheck.reopenInInteract, false);
+    assert.equal(interactCheck.reopenBackCanvas, true);
+
+    // Click reopen pill -> expands right panel and persists expanded state across reload
+    const afterReopen = await evalJs(`(() => {
+      document.getElementById('smyw-right-reopen').click();
+      const panel = document.getElementById('smyw-right-panel');
+      const reopen = document.getElementById('smyw-right-reopen');
+      return {
+        collapsed: panel.classList.contains('collapsed'),
+        rOff: document.querySelector('.app').classList.contains('r-off'),
+        reopenVisible: getComputedStyle(reopen).display !== 'none'
+      };
+    })()`);
+    assert.equal(afterReopen.collapsed, false);
+    assert.equal(afterReopen.rOff, false);
+    assert.equal(afterReopen.reopenVisible, false);
+
+    await send('Page.reload');
+    await waitFor('!!document.getElementById("smyw-right-panel")');
+    const afterReloadExpanded = await evalJs(`document.getElementById('smyw-right-panel').classList.contains('collapsed')`);
+    assert.equal(afterReloadExpanded, false, 'expanded state did not persist across reload');
+  });
+
   await test('Manual review copies current feedback, expires old comments and confirms the new version', async () => {
     const dir = join(work, 'manual-review');
     cpSync(exampleDir, dir, { recursive: true });
@@ -454,4 +561,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log(`\nPassed ${passed}/6 browser E2E regression tests.`);
+console.log(`\nPassed ${passed}/7 browser E2E regression tests.`);

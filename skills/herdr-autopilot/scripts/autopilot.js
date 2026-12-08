@@ -13,6 +13,8 @@
 // - watch 把 lane 订阅给一个 T3 线程：当前状态记成基线，确保该线程的哨兵在跑（见 watch.js）。
 // - poll --thread 是哨兵的一拍：只看该线程订阅的 active lane，只报订阅后新出现的状态。
 //   unknown 且没有序号记为 pending 并订阅，首次出现序号再唤醒；idle/done/blocked 却没有序号才失败。
+// - poll --thread 另做无进展检测：lane 的状态与尾部指纹 10 分钟没变，报进 stalled 一次；指纹一变重新计时。
+//   账本字段 stall_fp / stall_since / stall_woken 只归哨兵这一拍写。
 // - poll 把订阅了但哨兵已死的 lane 报进 unwatched。
 // - 每条 lane 归登记它的 T3 线程（owner_thread，取 --thread 或 T3CODE_THREAD_ID）。多个总控共用一份账本：
 //   poll 只报本线程的 lane，别的线程的只给计数；watch / record-reply / set-stage / escalate / resolve 碰别人的 lane 即失败。
@@ -68,9 +70,12 @@ const { DEFAULT_SESSION, defaultHerdrRunner, createTuiAdapter } = require('./ada
 const { createCoreAdapter } = require('./adapters/core.js');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
 const DEFAULT_READ_LINES = 60;
+// 现场静止多久算卡住。working 的 agent 尾部有计时器在走；静止即没人在推进。
+const STALL_MS = 10 * 60 * 1000;
 const ATTENTION_STATES = new Set(['idle', 'done', 'blocked']);
 
 function makeAdapters(session, runner = defaultHerdrRunner, deps = {}) {
@@ -163,8 +168,29 @@ function observer(adapters, opts) {
     const seen = classifyLane(lane, live, readTail);
     if (seen.state) lane.last_observed_state = seen.state;
     if (seen.bucket === 'working') lane.consecutive_replies = 0;
-    return { ...seen, refreshed, identityMismatch };
+    return { ...seen, refreshed, identityMismatch, tail: () => readTail(lane) };
   };
+}
+
+// ----------------------------------------------------------------------------
+// 无进展检测：状态与尾部指纹 STALL_MS 内没变，报一次 stalled；指纹一变重新计时。
+// 覆盖状态序号看不出的卡死：子 worker 完成却没人叫醒协调者（协调者停在 done），
+// 后台 shell 让协调者一直报 working 却在等人回答。
+// ----------------------------------------------------------------------------
+function stalledMinutes(lane, fingerprint, now) {
+  if (lane.stall_fp !== fingerprint) {
+    lane.stall_fp = fingerprint;
+    lane.stall_since = now;
+    lane.stall_woken = false;
+    return null;
+  }
+  if (lane.stall_woken || now - lane.stall_since < STALL_MS) return null;
+  lane.stall_woken = true;
+  return Math.floor((now - lane.stall_since) / 60000);
+}
+
+function stallFingerprint(state, tail) {
+  return `${state}:${crypto.createHash('sha1').update(tail).digest('hex')}`;
 }
 
 function noSeqError(lane) {
@@ -179,16 +205,21 @@ function sentinelPoll(ledger, session, threadId, opts, runner = defaultHerdrRunn
   for (const lane of Object.values(ledger.lanes)) {
     if (lane.wake_thread === threadId && laneOwner(lane) === threadId && !clearTerminalWatch(lane)) mine.push(lane);
   }
-  const out = { session, thread: threadId, status: 'quiet', watching: mine.length, needs_attention: [], missing: [] };
+  const out = { session, thread: threadId, status: 'quiet', watching: mine.length, needs_attention: [], missing: [], stalled: [] };
   const active = mine.filter((lane) => lane.status === 'active');
   if (active.length === 0) return out;
 
   const observe = observer(adapters, opts);
   const refreshed = [];
   for (const lane of active) {
-    const { bucket, sig, detail, refreshed: termRefresh } = observe(lane);
+    const { bucket, sig, state, detail, tail, refreshed: termRefresh } = observe(lane);
     if (termRefresh) refreshed.push(termRefresh);
     if (bucket !== 'working' && sig === null) throw noSeqError(lane);
+    if (bucket !== 'missing') {
+      const text = tail();
+      const minutes = stalledMinutes(lane, stallFingerprint(state, text), opts.now);
+      if (minutes !== null) out.stalled.push(view(lane, { pane: lane.pane, state, stalled_minutes: minutes, tail: text }));
+    }
     if (lane.woken_sig === sig) continue;
     lane.woken_sig = sig;
     if (bucket === 'working') continue;
@@ -196,7 +227,7 @@ function sentinelPoll(ledger, session, threadId, opts, runner = defaultHerdrRunn
     out[bucket].push(view(lane, detail()));
   }
   if (refreshed.length > 0) out.terminal_id_refreshed = refreshed;
-  if (out.needs_attention.length + out.missing.length > 0) out.status = 'attention';
+  if (out.needs_attention.length + out.missing.length + out.stalled.length > 0) out.status = 'attention';
   return out;
 }
 
@@ -515,7 +546,7 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
   }
 
   if (command === 'poll') {
-    const opts = { lines: flags.lines, full: flags.full === true };
+    const opts = { lines: flags.lines, full: flags.full === true, now: deps.now ? deps.now() : Date.now() };
     opts.alive = deps.sentinelAlive || ((threadId) => sentinelAlive(ledgerPath, session, threadId));
     const snapshot = flags.thread
       ? sentinelPoll(ledger, session, String(flags.thread), opts, runner, adapters)

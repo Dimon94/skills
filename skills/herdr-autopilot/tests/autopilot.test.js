@@ -628,6 +628,43 @@ test('sentinel poll reports only changes after subscription, only for its thread
   assert.throws(() => tick('t2'), /state_change_seq/);
 });
 
+// 现场：2026-12-08 coyava #133 总控 1d80b420。子票 #140 输出 LANE_DONE 后，Driver 在 watcher 里同步跑的
+// swift test 挂死，协调者 t13 从 5:06 停在 done 没人叫；序号不变，哨兵一直不唤醒，用户只能手动催。
+// 另一次协调者提问后挂着后台 shell，一直报 working，同样没人叫。
+test('sentinel wakes once when a lane sits still for 10 minutes, whether done or stuck working', () => {
+  const ledgerPath = makeTempLedger();
+  const base = ['--ledger', ledgerPath];
+  runCli(['register', '--issue', 'JB-1', ...base, '--id', 'a', '--agent', 'auto-a', '--stage', 'pipeline']);
+  const live = { status: 'done', seq: 5, tail: 'waiting for driver' };
+  const runner = (_session, args) => {
+    if (args[1] === 'list') return JSON.stringify({ result: { agents: [{ name: 'auto-a', agent_status: live.status, state_change_seq: live.seq }] } });
+    if (args[1] === 'read') return JSON.stringify({ result: { text: live.tail } });
+    throw new Error(`unexpected call: ${args.join(' ')}`);
+  };
+  runCli(['watch', ...base, '--id', 'a'], runner, { spawner: () => ({ pid: process.pid }) });
+  const minute = 60 * 1000;
+  const tick = (at) => runCli(['poll', ...base, '--thread', 'thread-a'], runner, { now: () => at * minute }).output;
+
+  assert.equal(tick(0).status, 'quiet');
+  assert.equal(tick(9).status, 'quiet', 'nine still minutes is not a stall yet');
+  const stalled = tick(10);
+  assert.equal(stalled.status, 'attention');
+  assert.deepEqual(stalled.stalled.map((l) => [l.id, l.state, l.stalled_minutes]), [['a', 'done', 10]]);
+  assert.match(stalled.stalled[0].tail, /waiting for driver/);
+  assert.equal(tick(30).status, 'quiet', 'one stall wakes once');
+
+  // 协调者被催动后，指纹变了重新计时；之后挂着后台 shell 报 working 却不动，也算卡住。
+  Object.assign(live, { status: 'working', seq: 6, tail: '1 shell still running · 选 A 还是 B？' });
+  assert.equal(tick(31).status, 'quiet');
+  assert.deepEqual(tick(41).stalled.map((l) => [l.id, l.state]), [['a', 'working']]);
+
+  // 真在干活的 working，尾部计时器一直在走，不算卡住。
+  for (let at = 42; at <= 70; at += 1) {
+    live.tail = `Cooked for ${at}m`;
+    assert.equal(tick(at).status, 'quiet');
+  }
+});
+
 // 现场：2026-12-01 folbi 总控 1bc07b94 与 JB-661 总控 c1131d57 共用 default 账本。
 // folbi 总控跑 poll --full 看到 JB-661 等批复，把用户给 folbi 的「通过」转给了 JB-661，
 // 又 watch 了 JB-661，之后 JB-661 的 WAKE 全进了 folbi 线程，并替它合了 PR。
@@ -737,6 +774,22 @@ test('sentinel loop stays silent on unchanged ticks, wakes with the poll result 
   assert.match(wakes[0].message, /Merged\. What next\?/);
   assert.match(wakes[0].message, /不用再跑 poll/);
   assert.doesNotMatch(wakes[0].message, /\$herdr-autopilot|\/herdr-autopilot/, 'a wake must not re-inject the skill body');
+});
+
+test('sentinel wakes for a stalled lane even while its state is unchanged', () => {
+  const lane = { id: 'a', issue: 'JB-1', agent: 'auto-a', stage: 'pipeline', state: 'done', tail: 'Merged. What next?' };
+  const stall = { ...lane, stalled_minutes: 10 };
+  const ticks = [
+    { status: 'attention', watching: 1, needs_attention: [lane], missing: [], stalled: [] },
+    { status: 'attention', watching: 1, needs_attention: [{ ...lane }], missing: [], stalled: [stall] },
+    { status: 'quiet', watching: 0, needs_attention: [], missing: [], stalled: [] },
+  ];
+  const wakes = [];
+  runSentinel({ threadId: 't1', poll: () => ticks.shift(), wake: (p) => wakes.push(p.message), notify: () => {}, sleep: () => {} });
+  assert.equal(wakes.length, 2);
+  const second = JSON.parse(wakes[1].slice(wakes[1].indexOf('\n') + 1));
+  assert.deepEqual(second, { needs_attention: [], missing: [], stalled: [stall] });
+  assert.match(wakes[1], /stalled/);
 });
 
 test('sentinel tells the human when it cannot wake the thread, and gives up after three failed polls', () => {

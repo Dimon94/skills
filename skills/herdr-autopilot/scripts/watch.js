@@ -6,6 +6,7 @@
 //   `t3 thread send` 唤醒、叫不醒时的系统通知。
 // - 不读写账本：每拍经 autopilot.js `poll --thread` 拿结果，那条命令持账本锁。
 // - 同一 lane 在连续巡检里重复出现的状态只唤醒一次；没有订阅 lane 即退出 0。
+// - stalled（现场静止超时，由 poll --thread 判定并只报一次）与状态变化同样唤醒。
 // - 唤醒消息是纯文本，自带巡检结果，不带 skill 调用。
 // - Fail-close: 缺 T3 唤醒环境在订阅时失败；巡检连续失败 3 次通知人并退出 1；唤醒失败通知人并写日志。
 // ============================================================================
@@ -123,23 +124,32 @@ function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+// 去重键带上栏名：同一 lane 可以同时在 needs_attention 与 stalled 里。
+// stalled 由 poll 只报一次，空栏不进唤醒正文。
 function wakeChanges(snapshot, previous) {
   const current = new Map();
   const changed = {};
-  for (const bucket of ['needs_attention', 'missing']) {
-    changed[bucket] = snapshot[bucket].filter((lane) => {
-      const state = { bucket, lane };
-      current.set(lane.id, state);
-      return !isDeepStrictEqual(previous.get(lane.id), state);
+  for (const bucket of ['needs_attention', 'missing', 'stalled']) {
+    const fresh = (snapshot[bucket] || []).filter((lane) => {
+      const key = `${bucket}:${lane.id}`;
+      current.set(key, lane);
+      return !isDeepStrictEqual(previous.get(key), lane);
     });
+    if (bucket !== 'stalled' || fresh.length) changed[bucket] = fresh;
   }
   return { current, changed };
 }
 
+function wakeCount(changed) {
+  return Object.values(changed).reduce((sum, lanes) => sum + lanes.length, 0);
+}
+
 function wakeMessage(changed) {
-  const count = changed.needs_attention.length + changed.missing.length;
+  const stalled = changed.stalled
+    ? `其中 ${changed.stalled.length} 条 lane 现场静止超过 10 分钟（stalled），按暂停分诊「无进展」一行直接推进，不等用户。`
+    : '';
   return [
-    `[herdr-autopilot WAKE] ${count} 条 lane 状态变了。下面就是这次巡检结果，不用再跑 poll；按暂停分诊处理。`,
+    `[herdr-autopilot WAKE] ${wakeCount(changed)} 条 lane 需要处理。下面就是这次巡检结果，不用再跑 poll；按暂停分诊处理。${stalled}`,
     JSON.stringify(changed, null, 1),
   ].join('\n');
 }
@@ -165,7 +175,7 @@ function runSentinel({ threadId, poll, wake = defaultT3Waker, notify = notifyHum
     }
     const { current, changed } = wakeChanges(snapshot, previous);
     previous = current;
-    if (!changed.needs_attention.length && !changed.missing.length) continue;
+    if (wakeCount(changed) === 0) continue;
     try {
       wake({ threadId, message: wakeMessage(changed) });
     } catch (err) {

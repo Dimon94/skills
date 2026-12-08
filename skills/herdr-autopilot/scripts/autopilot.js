@@ -26,7 +26,7 @@
 // - sync-issue 供协调方同步子票状态（started | review | done）并回读校验，不持账本锁。
 // - frontier --map 只读 Wayfinder 地图前沿（见 issue-sync.js readMapFrontier），把账本里未 done 的 lane 已在跑的票移进 dispatched。
 // - 双后端（tui | core）：新 lane 按 backend.js 优先级解析并由 register 冻结 lane.backend（老账本缺省 tui）；
-//   send 统一校验归属与终端身份后按后端路由至 herdr 或 hc；poll / watch / closeout 按后端惰性拉取。
+//   send 校验 lane 归属，按 lane.launch.kind 转换 Codex 技能前缀，再经已登记后端投递。
 // - Defaults to "default" Herdr session; never reads or mutates unmanaged agents.
 // - Stdout: strict JSON; errors: structured stderr + non-zero exit code.
 // ============================================================================
@@ -334,7 +334,10 @@ function sendToLane(lane, text, adapters) {
     throw new Error(`lane "${lane.id}" is already closed/done; refusing to send`);
   }
   const backend = laneBackend(lane);
-  adapters[backend].send(lane, message);
+  const prompt = lane.launch?.kind === 'codex'
+    ? message.replace(/^\/([a-z0-9][a-z0-9_:-]*)(?=\s|$)/gim, (_, skill) => `$${skill}`)
+    : message;
+  adapters[backend].send(lane, prompt);
   return { sent: true, lane_id: lane.id, backend, agent: lane.agent, pane: lane.pane };
 }
 

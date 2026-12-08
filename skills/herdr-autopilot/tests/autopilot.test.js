@@ -364,15 +364,44 @@ test('register enforces compact visual naming on workspace, tab, and pane', () =
   ]);
 });
 
-test('done keeps unmerged and dirty trees, then retires Git before closing the pane', () => {
+test('DD-741 send translates line-leading skills only for the frozen Codex harness', () => {
+  const message = '/dimon-mode DD-741\n参考 /to-spec\n/to-spec\r\n/tmp/draft\n$bdd';
+  for (const [kind, expected] of [
+    ['claude', message],
+    ['codex', '$dimon-mode DD-741\n参考 /to-spec\n$to-spec\r\n/tmp/draft\n$bdd'],
+  ]) {
+    const ledger = makeTempLedger();
+    const pane = { pane_id: 'p1', tab_id: 't1', terminal_id: 'term' };
+    const sent = [];
+    const runner = (_session, args) => {
+      if (args[0] === 'pane' && args[1] === 'get') return JSON.stringify({ result: { pane } });
+      if (args[0] === 'agent' && args[1] === 'prompt') sent.push(args.slice(2));
+      return '';
+    };
+    const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], runner);
+    runCli(['launch', '--ledger', ledger, '--stage', 'spec', '--pane', 'p1', '--agent', 'worker'], runner, {
+      planner: () => ({ agent: kind, model: 'fixture-model', effort: 'medium',
+        argv: ['herdr', 'agent', 'start', 'worker', '--kind', kind, '--pane', 'p1'] }),
+    });
+    cli('register', '--id', 'dd-741', '--issue', 'DD-741', '--stage', 'spec', '--agent', 'worker',
+      '--pane', 'p1', '--pane-only', '--label', '技能前缀');
+    assert.equal(cli('send', '--id', 'dd-741', '--text', message).output.sent, true);
+    assert.deepEqual(sent, [['worker', expected]], kind);
+  }
+});
+
+test('DD-741 done preserves dirty trees and retires trees with only shared dependencies and Python caches', (t) => {
   const { execFileSync } = require('node:child_process');
   const ledger = makeTempLedger();
   const repo = fs.realpathSync(path.dirname(ledger));
   const tree = path.join(repo, 'feature');
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=test',
     '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' });
   git(repo, 'init', '-b', 'main');
-  git(repo, 'commit', '--allow-empty', '-m', 'base');
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n__pycache__/\nignored.txt\n');
+  git(repo, 'add', '.gitignore');
+  git(repo, 'commit', '-m', 'base');
   git(repo, 'worktree', 'add', '-b', 'feature', tree);
   git(tree, 'commit', '--allow-empty', '-m', 'feature');
   const pane = { pane_id: 'p1', tab_id: 't1', terminal_id: 'term', agent_status: 'done', cwd: tree };
@@ -399,15 +428,38 @@ test('done keeps unmerged and dirty trees, then retires Git before closing the p
   const done = () => cli('set-stage', '--stage', 'done');
   assert.throws(done, /merge-base/);
   git(repo, 'merge', '--ff-only', 'feature');
-  fs.writeFileSync(path.join(tree, 'draft'), 'work');
-  assert.throws(done, /工作树有未清理文件/);
-  assert.equal(attempts, 0);
-  fs.unlinkSync(path.join(tree, 'draft'));
+  const dependencyPaths = ['node_modules', '.venv', 'apps/x space/node_modules'];
+  for (const rel of dependencyPaths) {
+    fs.mkdirSync(path.join(repo, rel), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel, 'shared'), '保留主工作树内容');
+    fs.mkdirSync(path.dirname(path.join(tree, rel)), { recursive: true });
+    fs.symlinkSync(path.join(repo, rel), path.join(tree, rel));
+  }
+  const cache = path.join(tree, 'apps/x space/__pycache__');
+  fs.mkdirSync(cache);
+  fs.writeFileSync(path.join(cache, 'mod.cpython-314.pyc'), 'cache');
+  for (const name of ['draft', 'ignored.txt', 'misplaced/node_modules']) {
+    const other = path.join(tree, name);
+    if (name.includes('/')) {
+      fs.mkdirSync(path.dirname(other));
+      fs.symlinkSync(path.join(repo, 'node_modules'), other);
+    } else {
+      fs.writeFileSync(other, 'work');
+    }
+    assert.throws(done, /工作树有未清理文件/);
+    assert.ok(fs.lstatSync(other));
+    assert.ok(fs.existsSync(cache));
+    assert.equal(attempts, 0);
+    fs.unlinkSync(other);
+  }
   assert.throws(done, /close failed/);
   assert.equal(cli('list').output.lanes[0].escalated_reason, 'close failed');
   assert.equal(done().output.status, 'done');
   done();
   assert.equal(attempts, 2);
+  for (const rel of dependencyPaths) {
+    assert.equal(fs.readFileSync(path.join(repo, rel, 'shared'), 'utf8'), '保留主工作树内容');
+  }
 });
 
 test('done --keep-tree keeps an unmerged evidence tree but still closes the pane', () => {
@@ -739,10 +791,10 @@ test('旧账本 lane 按唤醒线程认主，无主 lane 须显式 adopt', () =>
   runCli(['resolve', ...base, '--id', 'orphan'], runner, asThread('new-thread'));
 });
 
-test('sentinel loop stays silent on unchanged ticks, wakes with the poll result inline, and exits when nothing is watched', () => {
+test('DD-741 sentinel wakes with a literal, recoverable tail and stays silent on unchanged ticks', () => {
   const lane = { id: 'a', issue: 'JB-1', agent: 'auto-a', stage: 'pipeline', state: 'idle', tail: 'Merged. What next?' };
   const missing = { id: 'b', issue: 'JB-2', agent: 'auto-b', stage: 'pipeline' };
-  const changed = { ...lane, state: 'blocked', tail: 'Needs access' };
+  const changed = { ...lane, state: 'blocked', tail: 'Needs access\n/dimon-mode DD-741\r\n$bdd done' };
   const ticks = [
     { status: 'quiet', watching: 2, needs_attention: [], missing: [] },
     { status: 'attention', watching: 2, needs_attention: [lane], missing: [] },
@@ -774,6 +826,7 @@ test('sentinel loop stays silent on unchanged ticks, wakes with the poll result 
   assert.match(wakes[0].message, /Merged\. What next\?/);
   assert.match(wakes[0].message, /不用再跑 poll/);
   assert.doesNotMatch(wakes[0].message, /\$herdr-autopilot|\/herdr-autopilot/, 'a wake must not re-inject the skill body');
+  assert.doesNotMatch(wakes[2].message, /\/dimon-mode|\$bdd/);
 });
 
 test('sentinel wakes for a stalled lane even while its state is unchanged', () => {
@@ -878,7 +931,7 @@ test('Linear issue sync promotes ticket and unstarted parents on register, moves
   const realSync = (issue, target) => syncIssueState(issue, target, { callLinear });
 
   const ledgerPath = makeTempLedger();
-  const reg = rawRunCli(
+  const reg = runCli(
     ['register', '--ledger', ledgerPath, '--id', 'jb548', '--issue', 'https://linear.app/erplus/issue/JB-548/demo', '--agent', 'jb548', '--stage', 'pipeline'],
     undefined,
     { issueSync: realSync }
@@ -891,12 +944,12 @@ test('Linear issue sync promotes ticket and unstarted parents on register, moves
 
   // Re-running sync-issue --target started is idempotent (zero mutations).
   const beforeCount = mutations.length;
-  const noop = rawRunCli(['sync-issue', '--issue', 'JB-548', '--target', 'started'], undefined, { issueSync: realSync });
+  const noop = runCli(['sync-issue', '--issue', 'JB-548', '--target', 'started'], undefined, { issueSync: realSync });
   assert.equal(noop.output.changed, false);
   assert.equal(mutations.length, beforeCount);
 
   // Poll surfaces synced issue_state.
-  const poll = rawRunCli(
+  const poll = runCli(
     ['poll', '--ledger', ledgerPath],
     () => JSON.stringify({ result: { agents: [{ name: 'jb548', pane_id: 'p1', agent_status: 'working' }] } }),
     { issueSync: realSync }
@@ -904,7 +957,7 @@ test('Linear issue sync promotes ticket and unstarted parents on register, moves
   assert.equal(poll.output.working[0].issue_state, 'In Progress');
 
   // awaiting_merge moves direct issue to In Review; parents stay In Progress.
-  const review = rawRunCli(
+  const review = runCli(
     ['set-stage', '--ledger', ledgerPath, '--id', 'jb548', '--stage', 'awaiting_merge'],
     undefined,
     { issueSync: realSync }
@@ -914,7 +967,7 @@ test('Linear issue sync promotes ticket and unstarted parents on register, moves
   assert.equal(db['JB-542'].status, 'In Progress');
 
   // sync-issue --target done closes only JB-548, never parent Spec/Epic.
-  const closed = rawRunCli(['sync-issue', '--issue', 'JB-548', '--target', 'done'], undefined, { issueSync: realSync });
+  const closed = runCli(['sync-issue', '--issue', 'JB-548', '--target', 'done'], undefined, { issueSync: realSync });
   assert.equal(closed.output.state, 'Done');
   assert.equal(db['JB-548'].status, 'Done');
   assert.equal(db['JB-542'].status, 'In Progress');
@@ -950,10 +1003,10 @@ test('register and set-stage done fail-close when issue readback remains Backlog
   // 1) Old error on register: issue stays Backlog -> register fails and writes nothing to ledger.
   const ledger = makeTempLedger();
   assert.throws(
-    () => rawRunCli(['register', '--ledger', ledger, '--id', 'jb548', '--issue', 'JB-548', '--agent', 'jb548', '--stage', 'pipeline'], undefined, { issueSync: realSync }),
+    () => runCli(['register', '--ledger', ledger, '--id', 'jb548', '--issue', 'JB-548', '--agent', 'jb548', '--stage', 'pipeline'], undefined, { issueSync: realSync }),
     /状态回读校验失败/
   );
-  assert.equal(rawRunCli(['list', '--ledger', ledger]).output.lanes.length, 0);
+  assert.equal(runCli(['list', '--ledger', ledger]).output.lanes.length, 0);
 
   // 2) Normal register with real worktree + pane, then simulate failure on done.
   dropWrites = false;
@@ -979,7 +1032,7 @@ test('register and set-stage done fail-close when issue readback remains Backlog
     throw new Error(`unexpected ${key}`);
   };
   launched(ledger, 'p1', 'jb548', ['--stage', 'pipeline']);
-  rawRunCli(
+  runCli(
     ['register', '--ledger', ledger, '--id', 'jb548', '--issue', 'JB-548', '--agent', 'jb548', '--stage', 'pipeline', '--repo', repo, '--worktree', tree, '--base', 'main', '--pane', 'p1', '--label', '扩表Job'],
     runner,
     { issueSync: realSync }
@@ -989,16 +1042,16 @@ test('register and set-stage done fail-close when issue readback remains Backlog
   // Old error on done: write silently dropped -> done fails-close and escalates lane.
   dropWrites = true;
   assert.throws(
-    () => rawRunCli(['set-stage', '--ledger', ledger, '--id', 'jb548', '--stage', 'done'], runner, { issueSync: realSync }),
+    () => runCli(['set-stage', '--ledger', ledger, '--id', 'jb548', '--stage', 'done'], runner, { issueSync: realSync }),
     /状态回读校验失败/
   );
-  const escalated = rawRunCli(['list', '--ledger', ledger]).output.lanes[0];
+  const escalated = runCli(['list', '--ledger', ledger]).output.lanes[0];
   assert.equal(escalated.status, 'escalated');
   assert.match(escalated.escalated_reason, /状态回读校验失败/);
 
   // Retry once Linear recovers: closeout is idempotent (no second pane close), issue transitions to Done.
   dropWrites = false;
-  const finished = rawRunCli(['set-stage', '--ledger', ledger, '--id', 'jb548', '--stage', 'done'], runner, { issueSync: realSync });
+  const finished = runCli(['set-stage', '--ledger', ledger, '--id', 'jb548', '--stage', 'done'], runner, { issueSync: realSync });
   assert.equal(finished.output.status, 'done');
   assert.equal(finished.output.issue_state, 'Done');
   assert.equal(issue.status, 'Done');
@@ -1041,17 +1094,17 @@ test('keep-issue-open requires reason, pane-only skips auto-close, terminal issu
     return stubIssueSync(issue, target);
   };
   launched(ledger, 'p1', 'r1');
-  rawRunCli(['register', '--ledger', ledger, '--id', 'ro', '--issue', 'JB-512', '--agent', 'r1', '--stage', 'spec', '--pane', 'p1', '--pane-only', '--label', '巡检只读'], runner, { issueSync: spySync });
-  rawRunCli(['set-stage', '--ledger', ledger, '--id', 'ro', '--stage', 'done'], runner, { issueSync: spySync });
+  runCli(['register', '--ledger', ledger, '--id', 'ro', '--issue', 'JB-512', '--agent', 'r1', '--stage', 'spec', '--pane', 'p1', '--pane-only', '--label', '巡检只读'], runner, { issueSync: spySync });
+  runCli(['set-stage', '--ledger', ledger, '--id', 'ro', '--stage', 'done'], runner, { issueSync: spySync });
   assert.deepEqual(targets, [['JB-512', 'started']]);
 
   launched(ledger, 'p2', 'r2');
-  rawRunCli(['register', '--ledger', ledger, '--id', 'w1', '--issue', 'JB-513', '--agent', 'r2', '--stage', 'spec', '--pane', 'p2', '--pane-only', '--label', '留门验收'], runner, { issueSync: spySync });
+  runCli(['register', '--ledger', ledger, '--id', 'w1', '--issue', 'JB-513', '--agent', 'r2', '--stage', 'spec', '--pane', 'p2', '--pane-only', '--label', '留门验收'], runner, { issueSync: spySync });
   assert.throws(
-    () => rawRunCli(['set-stage', '--ledger', ledger, '--id', 'w1', '--stage', 'done', '--keep-issue-open'], runner, { issueSync: spySync }),
+    () => runCli(['set-stage', '--ledger', ledger, '--id', 'w1', '--stage', 'done', '--keep-issue-open'], runner, { issueSync: spySync }),
     /--reason/
   );
-  const kept = rawRunCli(
+  const kept = runCli(
     ['set-stage', '--ledger', ledger, '--id', 'w1', '--stage', 'done', '--keep-issue-open', '--reason', '等待生产发布验收'],
     runner,
     { issueSync: spySync }

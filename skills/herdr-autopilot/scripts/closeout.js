@@ -66,6 +66,27 @@ function ownedTree(repo, worktree, base) {
   return { repo: listing[0].path, path: root, ref: entry.ref, target };
 }
 
+function isSharedDependency(repo, rel, artifact) {
+  return ['node_modules', '.venv'].includes(path.basename(rel)) &&
+    fs.lstatSync(artifact).isSymbolicLink() &&
+    path.resolve(path.dirname(artifact), fs.readlinkSync(artifact)) === path.join(repo, rel);
+}
+
+// L4/L6：先判定整棵树，再清理 Git 报出的工作树产物。保留已跟踪文件与主工作树链接目标。
+function removableArtifacts(repo, tree) {
+  const status = git(tree, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored');
+  return status.split('\0').filter(Boolean).map(entry => {
+    if (entry.startsWith('?? ') || entry.startsWith('!! ')) {
+      const rel = entry.slice(3);
+      const artifact = path.join(tree, rel);
+      if (rel.split('/').slice(0, -1).includes('__pycache__') || isSharedDependency(repo, rel, artifact)) {
+        return artifact;
+      }
+    }
+    throw new Error('工作树有未清理文件');
+  });
+}
+
 function retireTree(tree, checkpoint) {
   const { repo, path, ref, target } = tree;
   const listing = trees(repo);
@@ -81,13 +102,12 @@ function retireTree(tree, checkpoint) {
   if (!tip || (tree.tip && tree.tip !== tip)) throw new Error('任务分支已变化');
   git(repo, 'merge-base', '--is-ancestor', tip, target);
   if (entry) {
-    if (git(path, 'status', '--porcelain', '--untracked-files=all', '--ignored')) {
-      throw new Error('工作树有未清理文件');
-    }
+    const artifacts = removableArtifacts(repo, path);
     if (!tree.tip) {
       tree.tip = tip;
       checkpoint();
     }
+    for (const artifact of artifacts) fs.rmSync(artifact, { recursive: true });
     git(repo, 'worktree', 'remove', '--', path);
   }
   git(repo, 'update-ref', '-d', ref, tip);

@@ -111,6 +111,8 @@ node scripts/autopilot.js frontier --map <地图 key 或 URL>
 
 `--issue` 写本 lane 服务的 Epic、Spec 或 ticket，缺了 register 直接失败。`--epic` 写它所属的 Epic；lane 本身就是 Epic 或无 Epic 的 Bug 时省略，脚本以 `--issue` 为 Epic，这个 lane 也就独占一个 workspace。`register` 通过后脚本会自动把该 issue 及尚未开始的 Linear 父链（Spec / Epic）置为 `In Progress` 并回读确认，失败或 issue 已处终态时拒绝登记。Bug 没有 issue 时，先按目标项目的调试闭环建单再登记；没有建单授权就 escalate。首条命令带上同一坐标，Epic 下的 MMF 写成 `/to-spec <Epic URL> <MMF 标识>`。lane 新建的 Spec 和 ticket 必须是该 issue 的原生子项：Spec 由 to-spec 读回 `--parent` 核对，ticket 由 to-tickets 读回父子关系。正文链接只算 related，不算挂上。
 
+首条命令和后续回复都走 `send`。脚本按登记时冻结的 harness 投递。Codex lane 的行首 `/<skill>` 转为 `$<skill>`，其他 harness 收到原文。
+
 ### 3. 暂停分诊（仅当 `needs_attention` 非空时）
 
 读取 [references/pause-triage.md](references/pause-triage.md)，逐条判定 `needs_attention` 中的 lane：
@@ -151,6 +153,8 @@ node scripts/autopilot.js set-stage --id <lane_id> --stage done
 
 脚本核对已登记的 pane 和 agent、任务工作树归属、工作树洁净状态和 Git 祖先关系，依次回收工作树、本地任务分支、pane，随后把直接 issue 置为 `Done` 并回读确认，全部通过才写入 `done`（父项 Epic/Spec 保持只读不自动关闭）。只读任务（`--pane-only`）只关闭 pane，默认不关闭 issue。若该 issue 因外部部署或线上验收门暂不能关闭，显式传 `--keep-issue-open --reason "<原因>"`（脚本保持其为 `In Review` 并记录原因）。工作树要留作证据，或 squash 后证明不了已合入时，传 `--keep-tree --reason "<原因>"`：脚本保留树和分支，照常关 pane。不手改账本把 lane 写成 `done`。任一步失败即进入 `escalated`，排除原因后重试同一命令即可幂等续跑。旧账本缺少所有权、squash/rebase 后无法证明祖先关系时保留现场并上报。
 
+洁净检查允许两类可再生条目随工作树清理：指向主工作树同一相对路径的 `node_modules` 或 `.venv` 依赖软链，以及 `__pycache__` 目录中的缓存。已跟踪文件的改动和其余未跟踪或忽略条目都会阻断回收。
+
 ### 5. 汇报收口
 
 只输出本轮 `poll` 报出的项；`unchanged` 里等人的 lane 只在 `poll --full` 的回合重列：
@@ -170,7 +174,7 @@ Milestone 收口后接着派下一个 Milestone，不等用户催。若总控上
 
 ## 事件唤醒
 
-`watch` 先于首条 `herdr agent prompt` 执行，一条 lane 只订阅一次。它把 lane 当前状态记成基线，并保证当前 T3 线程有一个哨兵进程在跑。哨兵每 15 秒在本机巡检一次本线程订阅的 lane：状态没变不发消息，变了才经 T3 注入的 `$T3CODE_CLI_PATH thread send` 发一条 `[herdr-autopilot WAKE]`，正文带巡检结果。状态没变但状态与尾部 10 分钟没动的 lane 报进 `stalled` 并唤醒一次，兜住子 worker 漏唤醒、后台命令挂死这类状态序号看不出的卡死。同一状态只唤醒一次；lane 进入 `done` 或 `awaiting_merge` 后退订。订阅的 lane 全部退订后哨兵自己退出。lane 退订后又恢复执行（例如 `awaiting_merge` 收到修改意见），重新执行 `watch`。
+`watch` 先于首条 `send` 执行，一条 lane 只订阅一次。它把 lane 当前状态记成基线，并保证当前 T3 线程有一个哨兵进程在跑。哨兵每 15 秒在本机巡检一次本线程订阅的 lane：状态没变不发消息，变了才经 T3 注入的 `$T3CODE_CLI_PATH thread send` 发一条 `[herdr-autopilot WAKE]`，正文带 JSON 巡检结果。尾部的技能前缀用 JSON 转义，解码后可读原文。状态没变但状态与尾部 10 分钟没动的 lane 报进 `stalled` 并唤醒一次，兜住子 worker 漏唤醒、后台命令挂死这类状态序号看不出的卡死。同一状态只唤醒一次；lane 进入 `done` 或 `awaiting_merge` 后退订。订阅的 lane 全部退订后哨兵自己退出。lane 退订后又恢复执行（例如 `awaiting_merge` 收到修改意见），重新执行 `watch`。
 
 - 不给巡检建 `schedule_task`、cron 或任何定时巡检。
 - 哨兵叫不醒线程时发一条 macOS 系统通知，并写进 `watch` 输出里的日志路径；看到通知就回总控线程跑 `poll --full`。

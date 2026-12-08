@@ -1721,11 +1721,13 @@ test('core backend runs full lifecycle (place -> launch -> register -> send -> p
   assert.equal(watched.watching, true);
   assert.equal(watched.baseline, 'idle@1:1700000001000');
 
-  // 6. 未上报 OSC 7501 状态的终端在 watch 时 fail-close
+  // 6. 还没有任何 status 的终端以 pending 订阅，不把启动空窗当成永久失败
   terminals.get('t7').reported = false;
   terminals.get('t7').status = null;
   terminals.get('t7').status_ms = null;
-  assert.throws(() => cli('watch', '--id', 'dd-901'), /state_change_seq/);
+  const pending = cli('watch', '--id', 'dd-901').output;
+  assert.equal(pending.watching, true);
+  assert.equal(pending.baseline, 'pending');
 
   // 恢复 idle 后收口 done：校验身份 → hc kill → hc rm
   terminals.get('t7').reported = true;
@@ -1735,6 +1737,64 @@ test('core backend runs full lifecycle (place -> launch -> register -> send -> p
   assert.equal(done.status, 'done');
   assert.ok(done.closed_at);
   assert.equal(terminals.size, 0);
+});
+
+// hc ls 的 status 是字符串，turn 是序号，没有 status_ms。hc get 才带 {state} 和 status_ms。
+// 只认 get 的形状时，ls 上的 done/idle 被收成 unknown，watch 拒绝，总控误报「未上报 state_change_seq」。
+test('core ls status string subscribes and wakes, and a status-less terminal stays pending until ls reports one', () => {
+  const ledger = makeTempLedger();
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-core-ls-'));
+  const realCwd = fs.realpathSync(workDir);
+  const summary = {
+    address: 't12',
+    name: 'ux1-formal',
+    state: 'live',
+    cwd: realCwd,
+    turn: 0,
+  };
+  const coreRunner = (args) => {
+    const cmd = args[0];
+    if (cmd === 'run') {
+      summary.name = args[args.indexOf('--name') + 1];
+      summary.cwd = args[args.indexOf('--cwd') + 1];
+      return JSON.stringify({ address: 't12' });
+    }
+    if (cmd === 'ls') return JSON.stringify({ terminals: [summary] });
+    if (cmd === 'get') return JSON.stringify(summary);
+    if (cmd === 'read') return JSON.stringify({ text: 'R5 R6 R8 checked.' });
+    throw new Error(`unexpected hc command: ${args.join(' ')}`);
+  };
+  const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], undefined, {
+    coreRunner,
+    appRunner: () => null,
+    planner: fakePlanner,
+    spawner: () => ({ pid: process.pid }),
+  });
+
+  const placed = cli('place', '--backend', 'core', '--epic', 'DD-125', '--issue', 'DD-126', '--cwd', realCwd,
+    '--workspace-label', '零摩擦', '--tab-prefix', '形式化', '--pane-label', '形式化').output;
+  const launched = cli('launch', '--stage', 'spec', '--agent', 'ux1-formal', '--pane', placed.pane_id).output;
+  assert.equal(launched.pane, 't12');
+  cli('register', '--id', 'ux1-formal', '--issue', 'DD-126', '--epic', 'DD-125', '--repo', realCwd,
+    '--stage', 'spec', '--agent', 'ux1-formal', '--pane', 't12', '--workspace', placed.workspace_id,
+    '--label', '形式化', '--pane-only');
+
+  const watched = cli('watch', '--id', 'ux1-formal').output;
+  assert.equal(watched.watching, true);
+  assert.equal(watched.baseline, 'pending');
+  const starting = cli('poll', '--thread', 'thread-a').output;
+  assert.equal(starting.status, 'quiet');
+  const manual = cli('poll').output;
+  assert.equal(manual.needs_attention.length, 0);
+
+  summary.status = 'done';
+  summary.turn = 1;
+  const woke = cli('poll', '--thread', 'thread-a').output;
+  assert.equal(woke.status, 'attention');
+  assert.equal(woke.needs_attention.length, 1);
+  assert.equal(woke.needs_attention[0].state, 'done');
+  assert.match(woke.needs_attention[0].tail, /R5 R6 R8/);
+  assert.equal(cli('poll', '--thread', 'thread-a').output.status, 'quiet');
 });
 
 test('mixed ledger polls both TUI and Core lanes cleanly without cross-talk', () => {

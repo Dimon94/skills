@@ -8,8 +8,9 @@
 //   与回收（hc kill / hc rm）。
 // - App 窗口关闭时仍可纯靠 hc 调度与巡检；App 打开时 best-effort 同步可视化命名，
 //   不抢焦点，不把 App 窗口离线当成硬失败。
-// - 未上报 OSC 7501 状态的终端返回 agent_status="unknown" 与 state_change_seq=null，
-//   由上层保持 fail-close。
+// - hc ls 的 status 是字符串，hc get 的 status 是 {state} 且带 status_ms。
+//   两者都归一成 agent_status；序号优先用 turn:status_ms，否则用 turn。
+//   两者都没有时 agent_status="unknown"、state_change_seq=null，上层记为 pending。
 // - TEST: node --test skills/herdr-autopilot/tests/autopilot.test.js
 // ============================================================================
 
@@ -80,17 +81,28 @@ function extractAgentArgv(planArgv, { resolveBin = resolveExecutable } = {}) {
   return [resolveBin(kind), ...planArgv.slice(sepIdx + 1)];
 }
 
+function statusState(status) {
+  const text = typeof status === 'string'
+    ? status
+    : (status && typeof status === 'object' ? status.state : null);
+  if (typeof text !== 'string') return null;
+  const trimmed = text.trim();
+  return trimmed || null;
+}
+
 function normalizeTerminal(t) {
   if (!t || typeof t !== 'object' || !t.address) return null;
   const labels = t.labels && typeof t.labels === 'object' ? t.labels : {};
   const finished = t.state === 'finished';
-  const reportedState = t.status && typeof t.status.state === 'string' ? t.status.state : null;
+  const reportedState = statusState(t.status);
   const agentStatus = finished ? 'done' : (reportedState || 'unknown');
   let seq = null;
   if (finished) {
     seq = `finished:${t.finished_ms ?? 0}`;
   } else if (t.status_ms !== null && t.status_ms !== undefined) {
     seq = `${t.turn ?? 0}:${t.status_ms}`;
+  } else if (reportedState && t.turn !== null && t.turn !== undefined) {
+    seq = String(t.turn);
   }
   return {
     name: t.name || null,

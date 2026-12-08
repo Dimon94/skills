@@ -11,7 +11,8 @@
 // - register 必须带 --issue（issue key 或 URL），同步置为 In Progress（并推升未开始父项）且回读校验；poll 各栏带出 issue 与 issue_state。
 // - poll 同一签名（等人栏的状态与原因，或待处理栏的 state@state_change_seq）只报一次，没变的进 unchanged 且不读尾部；全部没变即 quiet；--full 重报全量。
 // - watch 把 lane 订阅给一个 T3 线程：当前状态记成基线，确保该线程的哨兵在跑（见 watch.js）。
-// - poll --thread 是哨兵的一拍：只看该线程订阅的 active lane，只报订阅后新出现的状态；读不到 state_change_seq 即失败。
+// - poll --thread 是哨兵的一拍：只看该线程订阅的 active lane，只报订阅后新出现的状态。
+//   unknown 且没有序号记为 pending 并订阅，首次出现序号再唤醒；idle/done/blocked 却没有序号才失败。
 // - poll 把订阅了但哨兵已死的 lane 报进 unwatched。
 // - 每条 lane 归登记它的 T3 线程（owner_thread，取 --thread 或 T3CODE_THREAD_ID）。多个总控共用一份账本：
 //   poll 只报本线程的 lane，别的线程的只给计数；watch / record-reply / set-stage / escalate / resolve 碰别人的 lane 即失败。
@@ -88,8 +89,17 @@ function indexLiveAgents(agents) {
   return { byName, byPane };
 }
 
+// 一条 live lane 的签名。序号由适配器给出，这里只加状态前缀。
+// working：不唤醒。有序号的等人态：变了才报。unknown 且没有序号：pending，先订阅。
+// 等人态没有序号：null，分不清变没变，哨兵拒绝。
+function attentionSignature(state, seq) {
+  if (state === 'working') return { bucket: 'working', sig: null };
+  if (seq != null) return { bucket: 'needs_attention', sig: `${state}@${seq}` };
+  if (state === 'unknown') return { bucket: 'working', sig: 'pending' };
+  return { bucket: 'needs_attention', sig: null };
+}
+
 // 把一条 lane 归栏，并给出「这个状态报过没有」的签名。
-// working 和读不到 state_change_seq 的 lane 不签名：每次照报，不静默吞变化。
 // detail 是惰性的：只有真要上报时才读尾部。
 function classifyLane(lane, live, readTail) {
   if (lane.status === 'awaiting_merge') {
@@ -102,19 +112,17 @@ function classifyLane(lane, live, readTail) {
   if (!live) return { bucket: 'missing', sig: 'missing', detail: () => ({ pane: lane.pane }) };
 
   const state = live.agent_status || live.status || live.state || 'unknown';
-  if (state === 'working') return { bucket: 'working', sig: null, state, detail: () => ({ state }) };
-  const seq = live.state_change_seq;
+  const signed = attentionSignature(state, live.state_change_seq);
   return {
-    bucket: 'needs_attention',
-    sig: seq == null ? null : `${state}@${seq}`,
+    ...signed,
     state,
-    detail: () => ({
+    detail: () => (signed.bucket === 'needs_attention' ? {
       pane: lane.pane,
       state,
       consecutive_replies: lane.consecutive_replies,
       max_consecutive_replies: lane.max_consecutive_replies,
       tail: ATTENTION_STATES.has(state) ? readTail(lane) : '',
-    }),
+    } : { state }),
   };
 }
 

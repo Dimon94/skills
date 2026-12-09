@@ -25,7 +25,13 @@ GraphQL 使用 Personal API Key，Authorization header 直接放 Key。MCP OAuth
 
 本机 Refresh 的既有凭证位于 macOS 钥匙串：service 为 `refresh-linear-api-key`，account 为当前登录用户。凭证仅在进程内读取并传给 Linear；日志、聊天、仓库与临时证据只保留脱敏结果。
 
-该 Key 的 Write scope 可执行归档，但读取 GraphQL Issue 还需要 Read scope。只有 Write 时，通过已授权 MCP 核对身份、读取目标并回读结果。缺少凭证时，引导用户在 Linear 的 Security & access 创建限定目标 Team 的 Key；授予 Write，需要同一 Key 回读时另加 Read，并存入系统凭证库。
+**默认双通道：已授权 MCP 核对目标和回读，现有 Key 只执行归档 mutation。** GraphQL 查询返回 `read required` 只说明该 Key 不能读，不阻断双通道方案，也不要求用户补 Read 或重新授权 MCP。
+
+写入 Key 必须覆盖目标 workspace 和 Team；同名钥匙串条目或其他 Team 的成功历史不证明当前范围可用。先用一张已授权目标验证写入，再独立回读；成功才继续批次。`Entity not found: Issue` 时先由 MCP 重取 UUID、workspace、Team 和当前归档状态；目标存在时记录为写入通道不可访问，Team 范围保持 Unknown，不能断言一定缺少某 Team。若仍失败，停止余下写入并保留清单，不反复发送同一请求。
+
+凭据恢复先查现有 service/account 和历史成功记录，不读取或输出密钥值。只有明确证实凭据缺失或权限不足且现有通道无法处理时，才说明缺失的具体能力；不自动要求另建 Team 专属 Key。用户已拒绝提供密钥时保留待办，不换方式继续索取。
+
+MCP 可读目标而 Key 写入返回 `Entity not found` 时，检查 Linear「Security & access」中该现有 Key 的 Team access。若确实未包含目标 Team，向用户说明缺少的 Team，并在获得明确批准后只加入该 Team，保留原 Team 和权限。用户自行调整后直接重试一张已授权目标并独立回读；成功后续跑冻结清单。设置界面只用于管理 Key 范围，Issue 归档仍通过 GraphQL 执行。
 
 完成条件：归档凭证可用，且存在可读取目标与结果的授权通道。
 
@@ -34,44 +40,12 @@ GraphQL 使用 Personal API Key，Authorization header 直接放 Key。MCP OAuth
 一次处理一个已核对的 UUID。以下命令仅在目标与写入授权已核对后执行，将末尾 UUID 替换成当前目标；Key 不进入命令参数。
 
 ```bash
-python3 - 'ISSUE_UUID' <<'PY'
-import getpass
-import json
-import subprocess
-import sys
-import urllib.error
-import urllib.request
-import uuid
-
-issue_id = str(uuid.UUID(sys.argv[1]))
-key = subprocess.run(
-    ['security', 'find-generic-password', '-a', getpass.getuser(),
-     '-s', 'refresh-linear-api-key', '-w'],
-    capture_output=True, text=True, check=True,
-).stdout.strip()
-if not key:
-    raise SystemExit('钥匙串凭证为空；归档未执行')
-payload = {
-    'query': 'mutation ArchiveIssue($id: String!) { issueArchive(id: $id) { success } }',
-    'variables': {'id': issue_id},
-}
-request = urllib.request.Request(
-    'https://api.linear.app/graphql',
-    data=json.dumps(payload).encode(),
-    headers={'Authorization': key, 'Content-Type': 'application/json'},
-)
-try:
-    with urllib.request.urlopen(request, timeout=30) as response:
-        result = json.load(response)
-except urllib.error.HTTPError as error:
-    raise SystemExit(f'归档请求失败：HTTP {error.code}；回读 Issue 后判断结果')
-except (urllib.error.URLError, TimeoutError):
-    raise SystemExit('归档请求未得到确定响应；回读 Issue 后判断结果')
-if result.get('errors') or result.get('data', {}).get('issueArchive', {}).get('success') is not True:
-    raise SystemExit('归档未返回成功；回读 Issue，并检查 API 错误与权限')
-print(json.dumps({'id': issue_id, 'mutationSuccess': True}))
-PY
+python3 <本 Skill 目录>/scripts/archive_issue.py ISSUE_UUID
 ```
+
+脚本从当前用户的 `refresh-linear-api-key` 钥匙串条目读取凭据；已有明确配置时可用 `--keychain-service`、`--keychain-account` 指定同机其他条目。先核对其目标范围，不把跨机器或不同条目的同名视为同一授权。密钥不进入参数。
+
+脚本只返回请求结果，不输出“已归档”：`request_accepted` 仍须 MCP 回读；`target_unavailable` 核对目标与写入权限；`read_scope_missing` 转授权 MCP 读取；`outcome_unknown`、`response_unverified` 和 HTTP 错误先回读再判断是否重试。GraphQL `data: null`、错误与成功字段并存均不得崩溃或冒充成功。
 
 归档调用省略 `trash`，保持删除与归档的边界。HTTP 成功仍须检查 GraphQL `errors` 和 `success`。超时、连接中断或异常响应后先回读，确认尚未归档才决定重试。批量执行发生未解决失败时停止后续写入，保留逐票结果。
 
@@ -87,5 +61,7 @@ PY
 - 已归档输入：跳过写入，报告原归档时间。
 - 认证失败或不确定响应：不声称成功，先回读再决定恢复动作。
 - 能力调查：只检查 schema 与授权，不执行 mutation。
+
+诊断与拒错验证入口见 [验证说明](references/verification.md)。外部权限、网络和服务状态不能由 Skill 保证；归档完成始终以实际回读为准。
 
 实测依据：GraphQL `issueArchive(id: String!, trash: Boolean)` 可手动归档；MCP 工具缺失不等于 GraphQL API 缺失。界面自动归档规则不约束此接口的能力判断。

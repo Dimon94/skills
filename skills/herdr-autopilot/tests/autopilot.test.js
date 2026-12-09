@@ -24,7 +24,7 @@ function stubIssueSync(issue, target) {
 const T3_ENV = { T3CODE_CLI_PATH: process.execPath, T3CODE_THREAD_ID: 'thread-a' };
 
 function runCli(argv, runner, deps = {}) {
-  return rawRunCli(argv, runner, { issueSync: stubIssueSync, env: T3_ENV, ...deps });
+  return rawRunCli(argv, runner, { issueSync: stubIssueSync, env: T3_ENV, launchctl: fakeLaunchctl().launchctl, ...deps });
 }
 
 // 以某个 T3 总控线程的身份运行：T3 Code 给每个线程注入各自的 T3CODE_THREAD_ID。
@@ -567,6 +567,88 @@ function editLedger(ledgerPath, edit) {
   fs.writeFileSync(ledgerPath, JSON.stringify(ledger));
 }
 
+function fakeLaunchctl() {
+  const jobs = new Map();
+  function launchctl([command, ...args]) {
+    if (command === 'submit') {
+      assert.equal(args[0], '-l');
+      assert.ok(!jobs.has(args[1]), 'duplicate launchd job');
+      jobs.set(args[1], { pid: 101, program: args.slice(args.indexOf('--') + 1) });
+    } else if (command === 'list') {
+      const job = jobs.get(args[0]);
+      if (!job) return { status: 113 };
+      return { status: 0, stdout: job.pid === null ? '' : `"PID" = ${job.pid};\n` };
+    } else {
+      assert.equal(command, 'remove');
+      assert.ok(jobs.delete(args[0]), 'only the registered job can be removed');
+    }
+    return { status: 0 };
+  }
+  return { jobs, launchctl };
+}
+
+test('DD-758 registered sentinel recovers after being killed without replaying the ledger baseline', async () => {
+  const { launchctl, jobs } = fakeLaunchctl();
+  const ledgerPath = makeTempLedger();
+  const base = ['--session', 'recovery', '--ledger', ledgerPath];
+  const deps = { launchctl };
+  const live = { name: 'auto-a', agent_status: 'idle', state_change_seq: 5 };
+  const runner = liveAgents(() => [live]);
+  const cli = (command, ...args) => runCli([command, ...base, ...args], runner, deps).output;
+  cli('register', '--issue', 'DD-758', '--id', 'a', '--agent', 'auto-a', '--stage', 'pipeline');
+  const { sentinel } = cli('watch', '--id', 'a');
+  const label = 'com.dverity.herdr-autopilot.recovery.thread-a';
+  assert.ok(jobs.has(label), 'watch must leave a launchd job that can restart the sentinel');
+  assert.equal(sentinel.label, label);
+  assert.ok(jobs.get(label).program.includes('sentinel'));
+  assert.ok(jobs.get(label).program.includes(ledgerPath));
+
+  const tick = () => cli('poll', '--thread', 'thread-a', '--managed');
+  const wakes = [];
+  async function runProcess() {
+    return runSentinel({
+      threadId: 'thread-a',
+      poll: tick,
+      wake: ({ message }) => wakes.push(message),
+      sleep: () => { throw new Error('end test process'); },
+    });
+  }
+  live.state_change_seq = 6;
+  await assert.rejects(runProcess(), /end test process/);
+  assert.equal(wakes.length, 1);
+  jobs.get(label).pid = null;
+  assert.deepEqual(cli('poll').unwatched, [], 'launchd still owns a job during its restart delay');
+  jobs.get(label).pid = 102;
+  await assert.rejects(runProcess(), /end test process/);
+  assert.equal(wakes.length, 1, 'an acknowledged ledger signature survives process loss');
+  live.state_change_seq = 7;
+  await assert.rejects(runProcess(), /end test process/);
+  assert.equal(wakes.length, 2, 'a new state still wakes the coordinator');
+  jobs.delete(label);
+  assert.deepEqual(cli('poll').unwatched.map(({ id }) => id), ['a']);
+});
+
+test('DD-758 the managed tick unregisters its job after the last lane unsubscribes', () => {
+  const { launchctl, jobs } = fakeLaunchctl();
+  const ledgerPath = makeTempLedger();
+  const base = ['--ledger', ledgerPath];
+  const deps = { launchctl };
+  const runner = liveAgents(() => [{ name: 'auto-a', agent_status: 'working' }]);
+  const cli = (command, ...args) => runCli([command, ...base, ...args], runner, deps).output;
+  cli('register', '--issue', 'DD-758', '--id', 'a', '--agent', 'auto-a', '--stage', 'pipeline');
+  cli('watch', '--id', 'a');
+  const label = 'com.dverity.herdr-autopilot.default.thread-a';
+  const tick = () => cli('poll', '--thread', 'thread-a', '--managed');
+  assert.equal(tick().watching, 1);
+  assert.ok(jobs.has(label));
+  cli('set-stage', '--id', 'a', '--stage', 'awaiting_merge');
+  assert.equal(tick().watching, 0);
+  assert.ok(!jobs.has(label), 'nothing_watched must remove the launchd job');
+  cli('set-stage', '--id', 'a', '--stage', 'pipeline');
+  cli('watch', '--id', 'a');
+  assert.ok(jobs.has(label), 'a new subscription can start the same job again');
+});
+
 test('watch subscribes a lane with its current state as baseline and keeps one sentinel per thread', () => {
   const ledgerPath = makeTempLedger();
   const base = ['--ledger', ledgerPath];
@@ -576,21 +658,19 @@ test('watch subscribes a lane with its current state as baseline and keeps one s
     { name: 'auto-a', agent_status: 'idle', state_change_seq: 5 },
     { name: 'auto-b', agent_status: 'working', state_change_seq: 8 },
   ]);
-  const spawned = [];
-  const spawner = (_script, cliArgs) => { spawned.push(cliArgs); return { pid: process.pid }; };
-  const watch = (id, thread) => runCli(['watch', ...base, '--id', id, '--thread', thread], runner, { spawner }).output;
+  const { jobs, launchctl } = fakeLaunchctl();
+  const watch = (id, thread) => runCli(['watch', ...base, '--id', id, '--thread', thread], runner, { launchctl }).output;
 
   const first = watch('a', 'thread-a');
   assert.equal(first.watching, true);
   assert.equal(first.baseline, 'idle@5');
   assert.equal(first.sentinel.already_running, false);
-  assert.deepEqual(spawned[0].slice(0, 1), ['sentinel']);
-  assert.ok(spawned[0].includes('thread-a'));
 
   const second = watch('b', 'thread-a');
   assert.equal(second.baseline, null, 'a working lane has nothing to remember yet');
   assert.equal(second.sentinel.already_running, true);
-  assert.equal(spawned.length, 1, 'one sentinel per thread, not one per lane');
+  assert.deepEqual([...jobs.keys()], [first.sentinel.label], 'one launchd job per thread');
+  assert.equal(second.sentinel.label, first.sentinel.label);
 
   const lanes = JSON.parse(fs.readFileSync(ledgerPath, 'utf8')).lanes;
   assert.equal(lanes.a.wake_thread, 'thread-a');
@@ -603,19 +683,19 @@ test('watch refuses to subscribe when it could never wake the thread or tell a c
   const base = ['--ledger', ledgerPath];
   runCli(['register', '--issue', 'JB-348', ...base, '--id', 'carousel', '--agent', 'carousel', '--stage', 'pipeline']);
   let spawns = 0;
-  const spawner = () => { spawns += 1; return { pid: process.pid }; };
+  const launchctl = () => { spawns += 1; assert.fail('watch should fail before querying launchd'); };
   const idle = liveAgents(() => [{ name: 'carousel', agent_status: 'idle', state_change_seq: 1 }]);
   const argv = ['watch', ...base, '--id', 'carousel', '--thread', 'thread-a'];
 
-  assert.throws(() => runCli(argv, idle, { env: {}, spawner }), /T3CODE_CLI_PATH/);
-  assert.throws(() => runCli(argv, idle, { env: { T3CODE_CLI_PATH: '/nonexistent/t3' }, spawner }), /T3CODE_CLI_PATH/);
+  assert.throws(() => runCli(argv, idle, { env: {}, launchctl }), /T3CODE_CLI_PATH/);
+  assert.throws(() => runCli(argv, idle, { env: { T3CODE_CLI_PATH: '/nonexistent/t3' }, launchctl }), /T3CODE_CLI_PATH/);
   assert.throws(() => runCli(['watch', ...base, '--id', 'carousel'], idle,
-    { env: { T3CODE_CLI_PATH: process.execPath }, spawner }), /缺少总控线程身份/);
-  assert.throws(() => runCli(argv, liveAgents(() => []), { spawner }), /不在 Herdr/);
+    { env: { T3CODE_CLI_PATH: process.execPath }, launchctl }), /缺少总控线程身份/);
+  assert.throws(() => runCli(argv, liveAgents(() => []), { launchctl }), /不在 Herdr/);
   const noSeq = liveAgents(() => [{ name: 'carousel', agent_status: 'idle' }]);
-  assert.throws(() => runCli(argv, noSeq, { spawner }), /state_change_seq/);
+  assert.throws(() => runCli(argv, noSeq, { launchctl }), /state_change_seq/);
   runCli(['escalate', ...base, '--id', 'carousel', '--reason', 'needs human']);
-  assert.throws(() => runCli(argv, idle, { spawner }), /not active/);
+  assert.throws(() => runCli(argv, idle, { launchctl }), /not active/);
 
   assert.equal(spawns, 0, 'no sentinel may be left running for a subscription that failed');
   assert.equal(JSON.parse(fs.readFileSync(ledgerPath, 'utf8')).lanes.carousel.wake_thread, undefined);
@@ -632,11 +712,11 @@ test('sentinel poll reports only changes after subscription, only for its thread
     { name: 'auto-b', agent_status: 'idle', state_change_seq: seq.b },
   ];
   const runner = (...args) => liveAgents(agents)(...args);
-  const spawner = () => ({ pid: process.pid });
-  runCli(['watch', ...base, '--id', 'a'], runner, asThread('t1', { spawner }));
-  runCli(['watch', ...base, '--id', 'b'], runner, asThread('t2', { spawner }));
+  const { launchctl } = fakeLaunchctl();
+  runCli(['watch', ...base, '--id', 'a'], runner, asThread('t1', { launchctl }));
+  runCli(['watch', ...base, '--id', 'b'], runner, asThread('t2', { launchctl }));
   const tick = (thread) => runCli(['poll', ...base, '--thread', thread], runner, asThread(thread)).output;
-  const manual = (thread) => runCli(['poll', ...base], runner, asThread(thread, { sentinelAlive: () => true })).output;
+  const manual = (thread) => runCli(['poll', ...base], runner, asThread(thread, { launchctl })).output;
 
   // 订阅时的状态总控已经知道：不唤醒。
   const quiet = tick('t1');
@@ -693,7 +773,7 @@ test('sentinel wakes once when a lane sits still for 10 minutes, whether done or
     if (args[1] === 'read') return JSON.stringify({ result: { text: live.tail } });
     throw new Error(`unexpected call: ${args.join(' ')}`);
   };
-  runCli(['watch', ...base, '--id', 'a'], runner, { spawner: () => ({ pid: process.pid }) });
+  runCli(['watch', ...base, '--id', 'a'], runner);
   const minute = 60 * 1000;
   const tick = (at) => runCli(['poll', ...base, '--thread', 'thread-a'], runner, { now: () => at * minute }).output;
 
@@ -731,11 +811,11 @@ test('两个总控共用账本时，各自只看得见、只碰得到自己登�
     { name: 'jb661', agent_status: 'idle', state_change_seq: 4 },
     { name: 'folbi60', agent_status: 'working', state_change_seq: 2 },
   ]);
-  const spawner = () => ({ pid: process.pid });
-  runCli(['watch', ...base, '--id', 'jb661'], runner, asThread(jb, { spawner }));
+  const { launchctl } = fakeLaunchctl();
+  runCli(['watch', ...base, '--id', 'jb661'], runner, asThread(jb, { launchctl }));
 
   // folbi 总控的全量巡检里没有 JB-661，只知道别的线程还有 1 条在跑。
-  const seen = runCli(['poll', ...base, '--full'], runner, asThread(folbi, { sentinelAlive: () => false })).output;
+  const seen = runCli(['poll', ...base, '--full'], runner, asThread(folbi)).output;
   const ids = ['working', 'needs_attention', 'escalated', 'awaiting_merge', 'missing', 'unchanged', 'unwatched', 'unreleased']
     .flatMap((bucket) => seen[bucket].map((l) => l.id));
   assert.deepEqual(ids, ['folbi60']);
@@ -750,11 +830,11 @@ test('两个总控共用账本时，各自只看得见、只碰得到自己登�
     ['resolve', '--id', 'jb661'],
     ['watch', '--id', 'jb661'],
   ]) {
-    assert.throws(() => runCli([...argv.slice(0, 1), ...base, ...argv.slice(1)], runner, asThread(folbi, { spawner })),
+    assert.throws(() => runCli([...argv.slice(0, 1), ...base, ...argv.slice(1)], runner, asThread(folbi, { launchctl })),
       /归线程 jb661-thread，不归本线程 folbi-thread/, argv[0]);
   }
   // 冒用别的线程 ID 也不行：--thread 必须和本线程注入的身份一致。
-  assert.throws(() => runCli(['watch', ...base, '--id', 'jb661', '--thread', jb], runner, asThread(folbi, { spawner })), /不符/);
+  assert.throws(() => runCli(['watch', ...base, '--id', 'jb661', '--thread', jb], runner, asThread(folbi, { launchctl })), /不符/);
   assert.equal(fs.readFileSync(ledgerPath, 'utf8'), before);
 
   // JB-661 的变化只唤醒它自己的总控。
@@ -783,7 +863,7 @@ test('旧账本 lane 按唤醒线程认主，无主 lane 须显式 adopt', () =>
     { name: 'auto-a', agent_status: 'idle', state_change_seq: 1 },
     { name: 'auto-b', agent_status: 'idle', state_change_seq: 1 },
   ]);
-  const mine = runCli(['poll', ...base], runner, asThread('old-thread', { sentinelAlive: () => true })).output;
+  const mine = runCli(['poll', ...base], runner, asThread('old-thread')).output;
   assert.deepEqual(mine.needs_attention.map((l) => l.id), ['watched']);
   assert.equal(mine.other_threads, 1);
   assert.throws(() => runCli(['resolve', ...base, '--id', 'orphan'], runner, asThread('old-thread')), /无主/);
@@ -791,7 +871,7 @@ test('旧账本 lane 按唤醒线程认主，无主 lane 须显式 adopt', () =>
   runCli(['resolve', ...base, '--id', 'orphan'], runner, asThread('new-thread'));
 });
 
-test('DD-741 sentinel wakes with a literal, recoverable tail and stays silent on unchanged ticks', () => {
+test('DD-741 sentinel wakes with a literal, recoverable tail and stays silent on unchanged ticks', async () => {
   const lane = { id: 'a', issue: 'JB-1', agent: 'auto-a', stage: 'pipeline', state: 'idle', tail: 'Merged. What next?' };
   const missing = { id: 'b', issue: 'JB-2', agent: 'auto-b', stage: 'pipeline' };
   const changed = { ...lane, state: 'blocked', tail: 'Needs access\n/dimon-mode DD-741\r\n$bdd done' };
@@ -805,7 +885,7 @@ test('DD-741 sentinel wakes with a literal, recoverable tail and stays silent on
   ];
   const wakes = [];
   let sleeps = 0;
-  const result = runSentinel({
+  const result = await runSentinel({
     threadId: 't1',
     poll: () => ticks.shift(),
     wake: (payload) => wakes.push(payload),
@@ -829,7 +909,7 @@ test('DD-741 sentinel wakes with a literal, recoverable tail and stays silent on
   assert.doesNotMatch(wakes[2].message, /\/dimon-mode|\$bdd/);
 });
 
-test('sentinel wakes for a stalled lane even while its state is unchanged', () => {
+test('sentinel wakes for a stalled lane even while its state is unchanged', async () => {
   const lane = { id: 'a', issue: 'JB-1', agent: 'auto-a', stage: 'pipeline', state: 'done', tail: 'Merged. What next?' };
   const stall = { ...lane, stalled_minutes: 10 };
   const ticks = [
@@ -838,18 +918,18 @@ test('sentinel wakes for a stalled lane even while its state is unchanged', () =
     { status: 'quiet', watching: 0, needs_attention: [], missing: [], stalled: [] },
   ];
   const wakes = [];
-  runSentinel({ threadId: 't1', poll: () => ticks.shift(), wake: (p) => wakes.push(p.message), notify: () => {}, sleep: () => {} });
+  await runSentinel({ threadId: 't1', poll: () => ticks.shift(), wake: (p) => wakes.push(p.message), notify: () => {}, sleep: () => {} });
   assert.equal(wakes.length, 2);
   const second = JSON.parse(wakes[1].slice(wakes[1].indexOf('\n') + 1));
   assert.deepEqual(second, { needs_attention: [], missing: [], stalled: [stall] });
   assert.match(wakes[1], /stalled/);
 });
 
-test('sentinel tells the human when it cannot wake the thread, and gives up after three failed polls', () => {
+test('sentinel tells the human when it cannot wake the thread, and gives up after three failed polls', async () => {
   const attention = { status: 'attention', watching: 1, needs_attention: [{ id: 'a' }], missing: [] };
   const notes = [];
   const ticks = [attention, { status: 'quiet', watching: 0 }];
-  const lost = runSentinel({
+  const lost = await runSentinel({
     threadId: 't1',
     poll: () => ticks.shift(),
     wake: () => { throw new Error('401 unauthorized'); },
@@ -863,7 +943,7 @@ test('sentinel tells the human when it cannot wake the thread, and gives up afte
   notes.length = 0;
   const flaky = [new Error('lock busy'), new Error('lock busy'), { status: 'quiet', watching: 1 },
     new Error('herdr down'), new Error('herdr down'), new Error('herdr down')];
-  const dead = runSentinel({
+  const dead = await runSentinel({
     threadId: 't1',
     poll: () => { const next = flaky.shift(); if (next instanceof Error) throw next; return next; },
     wake: () => assert.fail('nothing to wake for'),
@@ -876,7 +956,7 @@ test('sentinel tells the human when it cannot wake the thread, and gives up afte
   assert.match(notes[0], /herdr down/);
 });
 
-test('poll flags subscribed lanes whose sentinel died as unwatched', () => {
+test('poll flags only subscribed lanes whose launchd job is absent as unwatched', () => {
   const ledgerPath = makeTempLedger();
   const base = ['--ledger', ledgerPath];
   runCli(['register', '--issue', 'JB-1', ...base, '--id', 'a', '--agent', 'auto-a', '--stage', 'pipeline']);
@@ -885,18 +965,18 @@ test('poll flags subscribed lanes whose sentinel died as unwatched', () => {
     { name: 'auto-a', agent_status: 'working', state_change_seq: 5 },
     { name: 'auto-b', agent_status: 'working', state_change_seq: 6 },
   ]);
-  runCli(['watch', ...base, '--id', 'a', '--thread', 'thread-a'], runner, { spawner: () => ({ pid: process.pid }) });
-  const asked = [];
-  const poll = (alive) => runCli(['poll', ...base], runner, { sentinelAlive: (t) => { asked.push(t); return alive; } }).output;
+  const { launchctl, jobs } = fakeLaunchctl();
+  const { sentinel } = runCli(['watch', ...base, '--id', 'a', '--thread', 'thread-a'], runner, { launchctl }).output;
+  const poll = () => runCli(['poll', ...base], runner, { launchctl }).output;
 
-  const healthy = poll(true);
+  const healthy = poll();
   assert.equal(healthy.status, 'quiet');
   assert.deepEqual(healthy.unwatched, []);
 
-  const orphaned = poll(false);
+  jobs.delete(sentinel.label);
+  const orphaned = poll();
   assert.equal(orphaned.status, 'attention');
   assert.deepEqual(orphaned.unwatched.map((l) => [l.id, l.thread]), [['a', 'thread-a']]);
-  assert.deepEqual([...new Set(asked)], ['thread-a'], 'lanes nobody subscribed to are not flagged');
 });
 
 // 期望值来源：用户纠正 e9bf46be-d564-4ec6-b871-31f573a5970a 调度期间 JB-512/JB-542/JB-548 全程留在 Backlog；
@@ -1435,7 +1515,7 @@ test('default waker sends the wake message through the t3 CLI on stdin', () => {
   assert.throws(() => defaultT3Waker({ threadId: 'x', message: 'm' }, { T3CODE_CLI_PATH: cli }), /thread not found/);
 });
 
-test('done and awaiting_merge lanes unsubscribe and the sentinel exits after the last subscription', () => {
+test('done and awaiting_merge lanes unsubscribe and the sentinel exits after the last subscription', async () => {
   const ledgerPath = makeTempLedger();
   const base = ['--ledger', ledgerPath];
   const pane = { pane_id: 'p1', tab_id: 'tab', terminal_id: 'terminal', agent_status: 'idle' };
@@ -1444,18 +1524,18 @@ test('done and awaiting_merge lanes unsubscribe and the sentinel exits after the
     { name: 'auto-b', agent_status: 'working', state_change_seq: 7 },
   ];
   const runner = () => JSON.stringify({ result: { pane, panes: [pane], agents } });
-  const spawner = () => ({ pid: process.pid });
+  const { launchctl } = fakeLaunchctl();
   launched(ledgerPath, 'p1', 'auto-a');
   runCli(['register', ...base, '--id', 'a', '--issue', 'JB-1', '--agent', 'auto-a', '--stage', 'pipeline',
     '--pane', 'p1', '--pane-only', '--label', '验收'], runner);
   runCli(['register', ...base, '--id', 'b', '--issue', 'JB-2', '--agent', 'auto-b', '--stage', 'pipeline']);
   for (const id of ['a', 'b']) {
-    runCli(['watch', ...base, '--id', id, '--thread', 'thread-a'], runner, { spawner });
+    runCli(['watch', ...base, '--id', id, '--thread', 'thread-a'], runner, { launchctl });
   }
   const setStage = (id, stage) => runCli(['set-stage', ...base, '--id', id, '--stage', stage], runner);
   const poll = () => runCli(['poll', ...base, '--thread', 'thread-a'], runner).output;
   const changes = [];
-  const result = runSentinel({
+  const result = await runSentinel({
     threadId: 'thread-a',
     poll: () => {
       const snapshot = poll();
@@ -1474,7 +1554,7 @@ test('done and awaiting_merge lanes unsubscribe and the sentinel exits after the
 
   assert.equal(result.exit, 0);
   assert.deepEqual(changes, [2, 1, 0]);
-  const manual = runCli(['poll', ...base, '--full'], runner, { sentinelAlive: () => false }).output;
+  const manual = runCli(['poll', ...base, '--full'], runner).output;
   assert.deepEqual(manual.awaiting_merge.map(({ id }) => id), ['b']);
   assert.deepEqual(manual.unwatched, []);
   setStage('b', 'pipeline');
@@ -1526,8 +1606,8 @@ test('herdr restart refreshes terminal_id on poll, watch, and set-stage done whe
       default: throw new Error(`unexpected command: ${args.join(' ')}`);
     }
   }
-  const spawner = () => ({ pid: process.pid });
-  const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], runner, { spawner });
+  const { launchctl } = fakeLaunchctl();
+  const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], runner, { launchctl });
 
   launched(ledger, 'w1:p1', 'coyava-ui3', ['--stage', 'bugfix', '--task', 'frontend']);
   cli('register', '--id', '106-ui3', '--issue', 'COY-106', '--agent', 'coyava-ui3', '--stage', 'bugfix',
@@ -1617,8 +1697,8 @@ test('terminal_id drift stays fail-close when agent name or cwd does not match l
       default: throw new Error(`unexpected command: ${args.join(' ')}`);
     }
   }
-  const spawner = () => ({ pid: process.pid });
-  const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], runner, { spawner });
+  const { launchctl } = fakeLaunchctl();
+  const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], runner, { launchctl });
 
   launched(ledger, 'w1:p1', 'coyava-ui3', ['--stage', 'bugfix', '--task', 'frontend']);
   cli('register', '--id', '106-ui3', '--issue', 'COY-106', '--agent', 'coyava-ui3', '--stage', 'bugfix',
@@ -1767,12 +1847,12 @@ test('core backend runs full lifecycle (place -> launch -> register -> send -> p
     throw new Error(`unexpected hc command: ${args.join(' ')}`);
   }
 
-  const spawner = () => ({ pid: process.pid });
+  const { launchctl } = fakeLaunchctl();
   const cli = (cmd, ...args) => runCli([cmd, '--ledger', ledger, ...args], undefined, {
     coreRunner,
     appRunner: () => null, // 模拟 Mac App 窗口关闭
     planner: fakePlanner,
-    spawner,
+    launchctl,
   });
 
   // 1. place --backend core
@@ -1874,7 +1954,6 @@ test('core ls status string subscribes and wakes, and a status-less terminal sta
     coreRunner,
     appRunner: () => null,
     planner: fakePlanner,
-    spawner: () => ({ pid: process.pid }),
   });
 
   const placed = cli('place', '--backend', 'core', '--epic', 'DD-125', '--issue', 'DD-126', '--cwd', realCwd,

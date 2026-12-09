@@ -10,12 +10,13 @@
 // - place 按 2x2 四格容量（每 tab 最多 4 pane：1->右、2->左下、3->右下、满 4 新开 -2）无抢焦点落位并命名。
 // - register 必须带 --issue（issue key 或 URL），同步置为 In Progress（并推升未开始父项）且回读校验；poll 各栏带出 issue 与 issue_state。
 // - poll 同一签名（等人栏的状态与原因，或待处理栏的 state@state_change_seq）只报一次，没变的进 unchanged 且不读尾部；全部没变即 quiet；--full 重报全量。
-// - watch 把 lane 订阅给一个 T3 线程：当前状态记成基线，确保该线程的哨兵在跑（见 watch.js）。
+// - watch 在账本锁内确认 launchd 注册后写入订阅基线，返回哨兵标签（见 watch.js）。
 // - poll --thread 是哨兵的一拍：只看该线程订阅的 active lane，只报订阅后新出现的状态。
 //   unknown 且没有序号记为 pending 并订阅，首次出现序号再唤醒；idle/done/blocked 却没有序号才失败。
 // - poll --thread 另做无进展检测：lane 的状态与尾部指纹 10 分钟没变，报进 stalled 一次；指纹一变重新计时。
 //   账本字段 stall_fp / stall_since / stall_woken 只归哨兵这一拍写。
-// - poll 把订阅了但哨兵已死的 lane 报进 unwatched。
+// - 托管哨兵的 poll --thread --managed 在同一锁内注销没有订阅的任务，和 watch 串行。
+// - poll 把订阅了但 launchd 无注册的 lane 报进 unwatched。
 // - 每条 lane 归登记它的 T3 线程（owner_thread，取 --thread 或 T3CODE_THREAD_ID）。多个总控共用一份账本：
 //   poll 只报本线程的 lane，别的线程的只给计数；watch / record-reply / set-stage / escalate / resolve 碰别人的 lane 即失败。
 //   换总控线程只能经 adopt --id <lane> --from <原线程> 显式接手。
@@ -34,7 +35,7 @@
 const { ownedTree, closeout, refreshTerminalId } = require('./closeout.js');
 const { syncIssueState, readMapFrontier, parseIssueRef } = require('./issue-sync.js');
 const { formatVisualLabel, MAX_TAB_COLS, MAX_PANE_COLS } = require('./layout.js');
-const { ensureSentinel, sentinelAlive, runSentinel, lockedPoll, t3WakeEnv } = require('./watch.js');
+const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv } = require('./watch.js');
 const { launchAgent, launchCoreAgent, claimLaunch } = require('./launch.js');
 const {
   validateBackend,
@@ -365,8 +366,15 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
   }
 
   const session = validateSession(flags.session || DEFAULT_SESSION);
-  const adapters = makeAdapters(session, runner, deps);
   const ledgerPath = flags.ledger || defaultLedgerPath(session);
+  if (command === 'sentinel') {
+    const threadId = String(flags.thread || '').trim();
+    if (!threadId) throw new Error('sentinel requires --thread <t3_thread_id>');
+    const poll = () => lockedPoll({ ledgerPath, session, threadId, scriptPath: __filename, managed: flags.managed === true });
+    return runSentinel({ threadId, poll }).then((result) => ({ exitCode: result.exit, output: result }));
+  }
+
+  const adapters = makeAdapters(session, runner, deps);
   const configPath = deps.configPath || defaultConfigPath(ledgerPath);
   const probeBackends = deps.probeBackends || (
     runner !== defaultHerdrRunner && !deps.coreRunner && !deps.core ? () => ['tui'] : detectRunningBackends
@@ -550,11 +558,18 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
 
   if (command === 'poll') {
     const opts = { lines: flags.lines, full: flags.full === true, now: deps.now ? deps.now() : Date.now() };
-    opts.alive = deps.sentinelAlive || ((threadId) => sentinelAlive(ledgerPath, session, threadId));
+    const registrations = new Map();
+    opts.alive = (threadId) => {
+      if (!registrations.has(threadId)) registrations.set(threadId, sentinelRegistered(session, threadId, deps.launchctl));
+      return registrations.get(threadId);
+    };
     const snapshot = flags.thread
       ? sentinelPoll(ledger, session, String(flags.thread), opts, runner, adapters)
       : pollLanes(ledger, session, callerThread(flags, env), opts, runner, adapters);
     saveLedger(ledgerPath, ledger);
+    if (flags.thread && flags.managed === true && snapshot.watching === 0) {
+      retireSentinel({ ledgerPath, session, threadId: String(flags.thread), launchctl: deps.launchctl });
+    }
     return { exitCode: 0, output: snapshot };
   }
 
@@ -572,10 +587,10 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
     if (bucket === 'missing') throw new Error(`lane "${lane.id}" 的 agent 不在 Herdr 里；先 launch 再 watch`);
     if (identityMismatch) throw new Error(`pane 身份与账本不符，拒绝刷新 terminal_id（lane "${lane.id}"）`);
     if (bucket !== 'working' && sig === null) throw noSeqError(lane);
+    const sentinel = ensureSentinel({ ledgerPath, session, threadId, scriptPath: __filename, env, launchctl: deps.launchctl });
     lane.wake_thread = threadId;
     lane.woken_sig = sig;
     saveLedger(ledgerPath, ledger);
-    const sentinel = ensureSentinel({ ledgerPath, session, threadId, scriptPath: __filename, spawner: deps.spawner });
     return {
       exitCode: 0,
       output: {
@@ -587,14 +602,6 @@ function runCli(argv, runner = defaultHerdrRunner, deps = {}) {
         ...(refreshed ? { terminal_id_refreshed: refreshed } : {}),
       },
     };
-  }
-
-  if (command === 'sentinel') {
-    const threadId = String(flags.thread || '').trim();
-    if (!threadId) throw new Error('sentinel requires --thread <t3_thread_id>');
-    const poll = () => lockedPoll({ ledgerPath, session, threadId, scriptPath: __filename });
-    const result = runSentinel({ threadId, poll });
-    return { exitCode: result.exit, output: result };
   }
 
   if (command === 'record-reply') {
@@ -684,10 +691,10 @@ function lockedCli(argv) {
   process.exit(child.status ?? 1);
 }
 
-if (require.main === module) {
+async function main(argv) {
   try {
-    const { exitCode, output } = process.argv[2] === '--locked'
-      ? runCli(process.argv.slice(3)) : lockedCli(process.argv.slice(2));
+    if (argv[0] === 'sentinel') logSentinelSignals();
+    const { exitCode, output } = await (argv[0] === '--locked' ? runCli(argv.slice(1)) : lockedCli(argv));
     process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
     process.exit(exitCode);
   } catch (err) {
@@ -695,6 +702,8 @@ if (require.main === module) {
     process.exit(1);
   }
 }
+
+if (require.main === module) main(process.argv.slice(2));
 
 module.exports = {
   validateSession,

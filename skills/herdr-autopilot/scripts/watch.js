@@ -2,46 +2,60 @@
 
 // ============================================================================
 // L3-L6 Contract: herdr-autopilot 哨兵（代码巡检，有变化才唤醒 T3 总控线程）
-// - Owns: 每个 (session, T3 线程) 一个常驻进程的 pid 去重、定时巡检循环、
-//   `t3 thread send` 唤醒、叫不醒时的系统通知。
-// - 不读写账本：每拍经 autopilot.js `poll --thread` 拿结果，那条命令持账本锁。
-// - 同一 lane 在连续巡检里重复出现的状态只唤醒一次；没有订阅 lane 即退出 0。
+// - launchd 拥有每个 (session, T3 线程) 的任务注册和重启，重启间隔内注册仍有效。
+// - watch 返回 label、log、already_running 及查询时的 pid（尚未运行时为 null）。
+// - 每拍经持锁的 `poll --thread` 从账本恢复基线；`--managed` 允许空订阅时记录退出并注销。
 // - stalled（现场静止超时，由 poll --thread 判定并只报一次）与状态变化同样唤醒。
 // - 唤醒消息自带可解码的 JSON 巡检结果，技能前缀在 JSON 内按字面量传递。
-// - Fail-close: 缺 T3 唤醒环境在订阅时失败；巡检连续失败 3 次通知人并退出 1；唤醒失败通知人并写日志。
+// - Fail-close: launchctl 错误与 T3 环境缺失显式失败；巡检连续失败 3 次通知并退出，交给 launchd 重启。
+// - SIGTERM、SIGHUP、SIGINT 在进程退出前写入日志；唤醒失败通知人并写日志。
 // ============================================================================
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync, spawn } = require('node:child_process');
-const { isDeepStrictEqual } = require('node:util');
+const { execFile, execFileSync, spawnSync } = require('node:child_process');
+const { constants } = require('node:os');
+const { setTimeout: delay } = require('node:timers/promises');
+const { isDeepStrictEqual, promisify } = require('node:util');
 
 const TICK_MS = 15000;
 const MAX_POLL_FAILURES = 3;
+const LAUNCHCTL_NOT_FOUND = 113;
+const runFile = promisify(execFile);
 
-function sanitizeToken(value) {
-  return String(value || '').replace(/[^a-zA-Z0-9._-]/g, '_');
+function labelPart(value) {
+  return encodeURIComponent(value).replaceAll('.', '%2E');
 }
 
-function sentinelFile(ledgerPath, session, threadId, ext) {
-  const name = `${sanitizeToken(session)}.sentinel.${sanitizeToken(threadId)}.${ext}`;
-  return path.join(path.dirname(ledgerPath), name);
+function sentinelLabel(session, threadId) {
+  return `com.dverity.herdr-autopilot.${labelPart(session)}.${labelPart(threadId)}`;
 }
 
-function readLivePid(file) {
-  if (!fs.existsSync(file)) return null;
-  const pid = Number(fs.readFileSync(file, 'utf8').trim());
-  if (!Number.isInteger(pid) || pid <= 0) return null;
-  try {
-    process.kill(pid, 0);
-    return pid;
-  } catch {
-    return null;
+function sentinelLog(ledgerPath, session, threadId) {
+  return path.resolve(path.dirname(ledgerPath), `${labelPart(session)}.sentinel.${labelPart(threadId)}.log`);
+}
+
+function defaultLaunchctl(args) {
+  return spawnSync('/bin/launchctl', args, { encoding: 'utf8' });
+}
+
+function checkLaunchctl(result, command, label) {
+  if (result.error || result.status !== 0) {
+    const detail = result.error?.message || result.stderr?.trim() || `exit ${result.status}`;
+    throw new Error(`launchctl ${command} ${label}: ${detail}`, { cause: result.error });
   }
 }
 
-function sentinelAlive(ledgerPath, session, threadId) {
-  return readLivePid(sentinelFile(ledgerPath, session, threadId, 'pid')) !== null;
+function registeredJob(label, launchctl) {
+  const result = launchctl(['list', label]);
+  if (result.status === LAUNCHCTL_NOT_FOUND) return null;
+  checkLaunchctl(result, 'list', label);
+  const pid = result.stdout.match(/^\s*"PID"\s*=\s*([1-9]\d*);/m)?.[1];
+  return { pid: pid ? Number(pid) : null };
+}
+
+function sentinelRegistered(session, threadId, launchctl = defaultLaunchctl) {
+  return registeredJob(sentinelLabel(session, threadId), launchctl) !== null;
 }
 
 // 唤醒通道的全部前提：T3 Code 给线程 shell 注入的 t3 CLI。订阅时和真正唤醒时读同一份，缺了就在订阅时失败。
@@ -71,42 +85,39 @@ function defaultT3Waker({ threadId, message }, env = process.env) {
   }
 }
 
-function defaultDaemonSpawner(scriptPath, cliArgs, logFile) {
-  const fd = fs.openSync(logFile, 'a');
-  try {
-    const child = spawn(process.execPath, [scriptPath, ...cliArgs], {
-      detached: true,
-      stdio: ['ignore', fd, fd],
-      env: process.env,
-    });
-    child.unref();
-    return { pid: child.pid };
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
 // 调用方持账本锁，所以同一线程不会并发起两个哨兵。
-function ensureSentinel({ ledgerPath, session, threadId, scriptPath, spawner = defaultDaemonSpawner }) {
-  const pidFile = sentinelFile(ledgerPath, session, threadId, 'pid');
-  const log = sentinelFile(ledgerPath, session, threadId, 'log');
-  const existing = readLivePid(pidFile);
-  if (existing) return { already_running: true, pid: existing, log };
+function ensureSentinel({ ledgerPath, session, threadId, scriptPath, env, launchctl = defaultLaunchctl }) {
+  const label = sentinelLabel(session, threadId);
+  const log = sentinelLog(ledgerPath, session, threadId);
+  const existing = registeredJob(label, launchctl);
+  if (existing) return { label, log, already_running: true, ...existing };
 
-  fs.mkdirSync(path.dirname(pidFile), { recursive: true });
-  const cliArgs = ['sentinel', '--session', session, '--ledger', ledgerPath, '--thread', threadId];
-  const spawned = spawner(scriptPath, cliArgs, log);
-  if (!spawned || !Number.isInteger(spawned.pid) || spawned.pid <= 0) {
-    throw new Error('failed to spawn sentinel process');
-  }
-  fs.writeFileSync(pidFile, `${spawned.pid}\n`, 'utf8');
-  return { already_running: false, pid: spawned.pid, log };
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const jobEnv = ['PATH', 'T3CODE_CLI_PATH', 'T3CODE_HOME']
+    .filter((key) => env[key])
+    .map((key) => `${key}=${key === 'T3CODE_CLI_PATH' ? path.resolve(env[key]) : env[key]}`);
+  const args = ['submit', '-l', label, '-o', log, '-e', log, '--', '/usr/bin/env', ...jobEnv,
+    process.execPath, scriptPath, 'sentinel', '--session', session, '--ledger', path.resolve(ledgerPath),
+    '--thread', threadId, '--managed'];
+  checkLaunchctl(launchctl(args), 'submit', label);
+  const job = registeredJob(label, launchctl);
+  return { label, log, already_running: false, pid: job?.pid ?? null };
 }
 
-function lockedPoll({ ledgerPath, session, threadId, scriptPath }) {
+// remove 会终止该任务的进程组。先把原因写入日志，再在持锁的空巡检内注销。
+function retireSentinel({ ledgerPath, session, threadId, launchctl = defaultLaunchctl }) {
+  const label = sentinelLabel(session, threadId);
+  fs.appendFileSync(sentinelLog(ledgerPath, session, threadId),
+    `${JSON.stringify({ exit: 0, reason: 'nothing_watched' })}\n`);
+  checkLaunchctl(launchctl(['remove', label]), 'remove', label);
+}
+
+async function lockedPoll({ ledgerPath, session, threadId, scriptPath, managed }) {
   const argv = [scriptPath, 'poll', '--session', session, '--ledger', ledgerPath, '--thread', threadId];
+  if (managed) argv.push('--managed');
   try {
-    return JSON.parse(execFileSync(process.execPath, argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+    const { stdout } = await runFile(process.execPath, argv, { encoding: 'utf8' });
+    return JSON.parse(stdout);
   } catch (err) {
     throw new Error(String(err.stderr || err.message).trim());
   }
@@ -120,8 +131,14 @@ function notifyHuman(text) {
   } catch { /* 没有 osascript 的机器只留日志 */ }
 }
 
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function logSentinelSignals() {
+  for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT']) {
+    process.once(signal, () => {
+      const exit = 128 + constants.signals[signal];
+      fs.writeSync(2, `${JSON.stringify({ at: new Date().toISOString(), pid: process.pid, signal, exit })}\n`);
+      process.exit(exit);
+    });
+  }
 }
 
 // 去重键带上栏名：同一 lane 可以同时在 needs_attention 与 stalled 里。
@@ -160,12 +177,12 @@ function wakeMessage(changed) {
 }
 
 // 一拍 = 一次持锁巡检。只有巡检报出变化才碰模型。
-function runSentinel({ threadId, poll, wake = defaultT3Waker, notify = notifyHuman, sleep = () => sleepSync(TICK_MS) }) {
+async function runSentinel({ threadId, poll, wake = defaultT3Waker, notify = notifyHuman, sleep = () => delay(TICK_MS) }) {
   let previous = new Map();
-  for (let failures = 0; ; sleep()) {
+  for (let failures = 0; ; await sleep()) {
     let snapshot;
     try {
-      snapshot = poll();
+      snapshot = await poll();
       failures = 0;
     } catch (err) {
       failures += 1;
@@ -182,7 +199,7 @@ function runSentinel({ threadId, poll, wake = defaultT3Waker, notify = notifyHum
     previous = current;
     if (wakeCount(changed) === 0) continue;
     try {
-      wake({ threadId, message: wakeMessage(changed) });
+      await wake({ threadId, message: wakeMessage(changed) });
     } catch (err) {
       notify(`lane 状态变了但叫不醒线程 ${threadId}：${err.message}。回到总控线程跑 poll --full。`);
     }
@@ -191,9 +208,11 @@ function runSentinel({ threadId, poll, wake = defaultT3Waker, notify = notifyHum
 
 module.exports = {
   ensureSentinel,
-  sentinelAlive,
+  sentinelRegistered,
+  retireSentinel,
   runSentinel,
   lockedPoll,
+  logSentinelSignals,
   t3WakeEnv,
   defaultT3Waker,
 };

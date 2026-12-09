@@ -167,4 +167,4 @@ function closeout(lane, session, runner, checkpoint, keepTree = null, core = nul
   return { refreshed: second.refreshed || first.refreshed };
 }
 
-module.exports = { ownedTree, closeout, canonicalPath, refreshTerminalId };
+module.exports = { ownedTree, retireTree, closeout, canonicalPath, refreshTerminalId };

@@ -4,6 +4,7 @@ set -euo pipefail
 # 把本仓库 skills/ 下的所有 skill 以 symlink 方式接入本地 agent 目录：
 #   - ~/.claude/skills: Claude Code
 #   - ~/.agents/skills: Codex / pi 等 Agent Skills 兼容运行时
+#   - ~/.gemini/config/skills: Antigravity / Gemini
 # 每个条目都是指向本仓库的 symlink。普通目录可能含用户改造，拒绝覆盖。
 # 指向本仓 skills/ 但目标已不存在的 symlink（Skill 被删或改名）会被清掉；其他悬空链接不碰。
 
@@ -15,7 +16,8 @@ if [ "$(git -C "$REPO" rev-parse --absolute-git-dir)" != "$(git -C "$REPO" rev-p
 fi
 AGENTS_SKILLS_DIR="${AGENTS_SKILLS_DIR:-$HOME/.agents/skills}"
 CLAUDE_SKILLS_DIR="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
-DESTS=("$CLAUDE_SKILLS_DIR" "$AGENTS_SKILLS_DIR")
+GEMINI_SKILLS_DIR="${GEMINI_SKILLS_DIR:-$HOME/.gemini/config/skills}"
+DESTS=("$CLAUDE_SKILLS_DIR" "$AGENTS_SKILLS_DIR" "$GEMINI_SKILLS_DIR")
 
 names=()
 srcs=()

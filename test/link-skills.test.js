@@ -8,7 +8,7 @@ const test = require("node:test");
 const script = path.resolve(__dirname, "../scripts/link-skills.sh");
 
 // ---------------------------------------------------------------------------
-// 夹具：临时主工作树 + 两个运行时目录
+// 夹具：临时主工作树 + 三个运行时目录
 // ---------------------------------------------------------------------------
 function fixture() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "link-skills-")));
@@ -18,7 +18,7 @@ function fixture() {
   fs.writeFileSync(path.join(repo, "skills/kept/SKILL.md"), "---\nname: kept\n---\n");
   fs.copyFileSync(script, path.join(repo, "scripts/link-skills.sh"));
   spawnSync("git", ["init", "-q", repo]);
-  const dests = ["claude", "agents"].map((d) => path.join(root, d));
+  const dests = ["claude", "agents", "gemini"].map((d) => path.join(root, d));
   for (const d of dests) fs.mkdirSync(d);
   return { root, repo, dests };
 }
@@ -26,7 +26,7 @@ function fixture() {
 function run({ repo, dests }) {
   return spawnSync("bash", [path.join(repo, "scripts/link-skills.sh")], {
     encoding: "utf8",
-    env: { ...process.env, CLAUDE_SKILLS_DIR: dests[0], AGENTS_SKILLS_DIR: dests[1] },
+    env: { ...process.env, CLAUDE_SKILLS_DIR: dests[0], AGENTS_SKILLS_DIR: dests[1], GEMINI_SKILLS_DIR: dests[2] },
   });
 }
 
@@ -47,4 +47,71 @@ test("清掉指向本仓已删 Skill 的悬空链接，保留其他悬空链接�
     assert.equal(exists(path.join(d, "foreign")), true);
     assert.equal(fs.readlinkSync(path.join(d, "kept")), path.join(f.repo, "skills/kept"));
   }
+});
+
+const LINK_SCRIPT = path.resolve(__dirname, "../scripts/link-skills.sh");
+
+function createFixtureRepo(t) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "link-skills-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const repo = path.join(base, "repo");
+  const home = path.join(base, "home");
+  fs.mkdirSync(path.join(repo, "scripts"), { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  assert.equal(spawnSync("git", ["init", repo]).status, 0);
+  fs.copyFileSync(LINK_SCRIPT, path.join(repo, "scripts/link-skills.sh"));
+  for (const name of ["alpha", "beta"]) {
+    fs.mkdirSync(path.join(repo, "skills", name), { recursive: true });
+    fs.writeFileSync(path.join(repo, "skills", name, "SKILL.md"), `---\nname: ${name}\n---\n`);
+  }
+  return { repo, home };
+}
+
+test("默认把 skills/ 链入 claude、agents 与 gemini 三个目录", (t) => {
+  const { repo, home } = createFixtureRepo(t);
+  const env = { ...process.env, HOME: home };
+  delete env.AGENTS_SKILLS_DIR;
+  delete env.CLAUDE_SKILLS_DIR;
+  delete env.GEMINI_SKILLS_DIR;
+
+  const r = spawnSync("bash", [path.join(repo, "scripts/link-skills.sh")], {
+    encoding: "utf8",
+    env,
+  });
+  assert.equal(r.status, 0, r.stderr);
+
+  const expectedDests = [
+    path.join(home, ".claude/skills"),
+    path.join(home, ".agents/skills"),
+    path.join(home, ".gemini/config/skills"),
+  ];
+  for (const dest of expectedDests) {
+    for (const name of ["alpha", "beta"]) {
+      const target = path.join(dest, name);
+      assert.ok(fs.lstatSync(target).isSymbolicLink(), `${target} 应为 symlink`);
+      assert.equal(
+        fs.realpathSync(target),
+        fs.realpathSync(path.join(repo, "skills", name))
+      );
+    }
+  }
+});
+
+test("支持 GEMINI_SKILLS_DIR 覆盖并拒绝替换普通目录", (t) => {
+  const { repo, home } = createFixtureRepo(t);
+  const geminiDir = path.join(home, "custom-gemini");
+  fs.mkdirSync(path.join(geminiDir, "alpha"), { recursive: true });
+
+  const r = spawnSync("bash", [path.join(repo, "scripts/link-skills.sh")], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      HOME: home,
+      CLAUDE_SKILLS_DIR: path.join(home, "c"),
+      AGENTS_SKILLS_DIR: path.join(home, "a"),
+      GEMINI_SKILLS_DIR: geminiDir,
+    },
+  });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /refusing to replace non-symlink/);
 });

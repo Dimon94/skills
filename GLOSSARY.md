@@ -65,7 +65,7 @@
 : _Avoid_: 整套安装、隐式 fork、手工同步副本。
 
 **链接依赖**
-: `~/.agents/skills/<name>` 与 `~/.claude/skills/<name>` 是指向本仓 `skills/<name>` 或独立单-Skill 项目 clone 的 symlink。新增本仓 Skill 后重跑 repo://scripts/link-skills.sh；完整开发链路使用 repo://scripts/install-development-workflow.sh。
+: `~/.agents/skills/<name>`、`~/.claude/skills/<name>` 与 `~/.gemini/config/skills/<name>` 是指向本仓 `skills/<name>` 或独立单-Skill 项目 clone 的 symlink。新增本仓 Skill 后重跑 repo://scripts/link-skills.sh（覆盖三个目录）；完整开发链路使用 repo://scripts/install-development-workflow.sh（当前覆盖前两个目录）。
 : _Avoid_: 运行时副本、目录覆盖。
 
 **第三方 skill**

@@ -180,7 +180,7 @@ test('link-skills 在任务工作树里拒绝运行', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
   const r = spawnSync('bash', [path.join(tree, 'scripts/link-skills.sh')], {
     encoding: 'utf8',
-    env: { ...process.env, CLAUDE_SKILLS_DIR: `${home}/c`, AGENTS_SKILLS_DIR: `${home}/a` },
+    env: { ...process.env, CLAUDE_SKILLS_DIR: `${home}/c`, AGENTS_SKILLS_DIR: `${home}/a`, GEMINI_SKILLS_DIR: `${home}/g` },
   });
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stderr, /main worktree/);

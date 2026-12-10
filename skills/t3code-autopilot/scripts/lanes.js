@@ -12,7 +12,8 @@
 //   3. 一分组一总控：Map/Epic/Fix 分组只绑定唯一 owner_thread（已登记的 MMF
 //      顶层会话可在所属 Epic 分组内派生自身 ticket SubAgent）；
 //   4. 命名受门禁保护：分组为 "<Map|Epic|Fix> <Key> <简写>"（≤24列），
-//      线程标题为 "[<Tag>] <Key> <简写>"（≤28列），登记时回读前缀；
+//      线程标题为 "[<Tag>] <Key> <简写>"（≤28列），plan 同时给出纯调度者标题
+//      owner_title（"[Coord] <Key> <简写>"），登记时回读总控与目标标题前缀；
 //   5. 顶层回报合同受门禁保护：plan 为所有 launch==="top" 输出 callback_prompt，
 //      register 校验目标顶层会话首条用户消息包含 t3_thread_send 与父总控 threadId。
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
@@ -30,6 +31,7 @@ const MAX_REPLIES = 3;
 const BUSY = new Set(['preparing', 'queued', 'starting', 'running']);
 const TERMINAL_STAGES = new Set(['awaiting_merge', 'done']);
 const GROUP_PREFIX = { map: 'Map', epic: 'Epic', fix: 'Fix' };
+const COORD_TAG = 'Coord';
 
 // ----------------------------------------------------------------------------
 // 阶段拓扑表：单一真相源，决定 launch 方式、分组归属、标题前缀与默认模型角色
@@ -175,8 +177,20 @@ function resolveTarget(roles, stage, spec, task) {
   };
 }
 
-function topCallbackPrompt(owner) {
-  return `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
+function topCallbackPrompt(owner, stage) {
+  const base = `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
+  if (stage === 'mmf') {
+    return `${base} 本 MMF 按无人值守自动调度执行（planning_mode: auto、spec_review: auto）：Spec 审核与预览确认、拆票、实施与推远程 PR 全程自动推进，无需停下等人工审 Spec，仅在最终 PR 合入前（awaiting_merge）回报总控由人确认合并。`;
+  }
+  return base;
+}
+
+function ownerTitleForGroup(group) {
+  const prefix = GROUP_PREFIX[group.kind];
+  const rest = String(group.name || '').startsWith(`${prefix} `)
+    ? group.name.slice(prefix.length + 1)
+    : group.name;
+  return `[${COORD_TAG}] ${rest}`;
 }
 
 function planLane(ledger, roles, flags, caller) {
@@ -186,15 +200,24 @@ function planLane(ledger, roles, flags, caller) {
   const group = ensureGroup(ledger, ref, flags['group-label'], caller, spec);
   const tag = stageTag(stage, flags.seq);
   const title = formatPrefixedLabel({ prefix: `[${tag}]`, issue, label: flags.label, maxCols: MAX_TITLE_COLS, kind: '会话标题' });
-  const callback_prompt = spec.launch === 'top' ? topCallbackPrompt(caller) : null;
-  return { issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, title, group, callback_prompt, ...resolveTarget(roles, stage, spec, flags.task) };
+  const isMmfCaller = spec.groupKind === 'epic' && spec.launch === 'subagent' && isRegisteredMmf(ledger, group.group_key, caller);
+  const owner_title = isMmfCaller ? null : ownerTitleForGroup(group);
+  const callback_prompt = spec.launch === 'top' ? topCallbackPrompt(caller, stage) : null;
+  return { issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, title, owner_title, group, callback_prompt, ...resolveTarget(roles, stage, spec, flags.task) };
 }
 
-function assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag }) {
+function assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, isMmfCaller }) {
   if (!ownerSnap) throw new Error(`读不到总控线程 "${owner}"`);
   if (ownerSnap.parentThreadId) throw new Error(`子线程不能再派生子线程（最大深度 1）；当前线程父级为 ${ownerSnap.parentThreadId}`);
   if (ownerSnap.group?.id !== group.id) {
     throw new Error(`总控线程 ${owner} 不在分组 ${group.name}（${group.id}）；先对本线程调 t3_thread_group`);
+  }
+  if (!isMmfCaller) {
+    const expectedOwnerPrefix = `[${COORD_TAG}] `;
+    if (!String(ownerSnap.title || '').startsWith(expectedOwnerPrefix)) {
+      const expectedOwnerTitle = ownerTitleForGroup(group);
+      throw new Error(`总控线程标题 "${ownerSnap.title || ''}" 未按调度者规范命名，应以 "${expectedOwnerPrefix}" 开头；先对本线程调 t3_thread_update({ action: "rename", title: "${expectedOwnerTitle}" })`);
+    }
   }
   if (childSnap.group?.id !== group.id) {
     throw new Error(`目标线程 ${childSnap.threadId} 不在分组 ${group.name}（${group.id}）；先 t3_thread_group 再登记`);
@@ -227,7 +250,8 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
   const group = ledger.groups?.[ref.groupKey];
   if (!group) throw new Error(`分组 ${ref.groupKey} 不存在；先跑 plan`);
   const tag = stageTag(stage, flags.seq);
-  assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag });
+  const isMmfCaller = spec.groupKind === 'epic' && spec.launch === 'subagent' && isRegisteredMmf(ledger, group.group_key, owner);
+  assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, isMmfCaller });
   assertGroupCaller(ledger, group, spec, owner);
   const now = new Date().toISOString();
   const lane = {

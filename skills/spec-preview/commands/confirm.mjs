@@ -1,5 +1,5 @@
 // L4: 返回构建归档 plan-v<N>.json 与 spec-draft-v<N>.md 原始字节的双 SHA-256。确认不写入缓存。
-// L6: 根据当前版本检查反馈，再读对应双归档。未确认报 NotConfirmed，缺归档报 MissingEvidence。
+// L6: 根据当前版本检查反馈（无人值守 spec_review: auto 传 --auto 跳过人工反馈校验，仍核验双归档），再读对应双归档。未确认报 NotConfirmed，缺归档报 MissingEvidence。
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { assertFeedbackConfirmed, readEvidence, readVersion } from '../feedback.mjs';
@@ -12,7 +12,7 @@ export function confirm(ref, feedback) {
   const source = join(directory, 'plan.json');
   assertPreviewTarget(source, directory);
   const version = readVersion(source);
-  assertFeedbackConfirmed(feedback, version);
+  if (feedback !== '--auto') assertFeedbackConfirmed(feedback, version);
   const archive = join(directory, `plan-v${version}.json`);
   const specArchive = join(directory, `spec-draft-v${version}.md`);
   assertPreviewTarget(archive, directory);

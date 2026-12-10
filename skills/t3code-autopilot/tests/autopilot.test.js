@@ -53,7 +53,7 @@ function subThread(parent, gid, title, extra = {}) {
 
 function planAndRegisterMmf(h, { id = 'm2', issue = 'DD-778', threadId = 'mmf-2', seq = '2', extra = {}, readOnly = false } = {}) {
   const plan = h.run('plan', '--stage', 'mmf', '--seq', seq, '--issue', issue, '--epic', 'DD-725', '--label', 'Bot与总线', '--group-label', '经营MVP').output;
-  h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Epic] DD-725 经营MVP');
+  h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Coord] DD-725 经营MVP');
   h.threads[threadId] = topThread(plan.group.id, plan.title, extra);
   const where = readOnly ? ['--read-only'] : ['--repo', '/repo', '--base', 'main'];
   h.run('register', '--id', id, '--task-id', 't1', '--child', threadId, '--issue', issue, '--epic', 'DD-725', '--stage', 'mmf', '--seq', seq, ...where);
@@ -130,14 +130,14 @@ test('[反例3] 拒绝总控自身未入组，或单总控混跑两个分组', (
   const h = harness();
   const plan = h.run('plan', '--stage', 'mmf', '--seq', '1', '--issue', 'DD-766', '--epic', 'DD-725', '--label', '宿主能力面', '--group-label', '经营MVP').output;
   // 历史反例：keyveil 总控 a1fd85a8 group: null
-  h.threads[EPIC_OWNER] = topThread(null, '[Epic] DD-725 经营MVP');
+  h.threads[EPIC_OWNER] = topThread(null, '[Coord] DD-725 经营MVP');
   h.threads['mmf-1'] = topThread(plan.group.id, plan.title);
   assert.throws(
     () => h.run('register', '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'DD-766', '--epic', 'DD-725', '--stage', 'mmf', '--seq', '1', '--read-only'),
     /总控线程.*不在分组/,
   );
   // 历史反例：同一总控既跑 DD-725 又跑独立 Fix #166
-  h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Epic] DD-725 经营MVP');
+  h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Coord] DD-725 经营MVP');
   h.run('register', '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'DD-766', '--epic', 'DD-725', '--stage', 'mmf', '--seq', '1', '--read-only');
   assert.throws(
     () => h.run('plan', '--stage', 'fix', '--task', 'backend', '--issue', 'https://github.com/Dimon94/keyveil/issues/166', '--label', '终态修复', '--group-label', '终态修复'),
@@ -148,7 +148,7 @@ test('[反例3] 拒绝总控自身未入组，或单总控混跑两个分组', (
 test('[反例4] 拒绝错用启动方式（MMF 用 delegate_task / Dev 用 t3_thread_launch）和自由发挥命名', () => {
   const h = harness();
   const plan = h.run('plan', '--stage', 'mmf', '--seq', '2', '--issue', 'DD-778', '--epic', 'DD-725', '--label', 'Bot与总线', '--group-label', '经营MVP').output;
-  h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Epic] DD-725 经营MVP');
+  h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Coord] DD-725 经营MVP');
 
   // MMF 错用 delegate_task（有 parentThreadId）
   h.threads['mmf-as-sub'] = subThread(EPIC_OWNER, plan.group.id, plan.title);
@@ -237,7 +237,7 @@ test('[反例6] 顶层会话缺少 t3_thread_send 回报合同时 register 拒�
   assert.match(epicPlan.callback_prompt, /t3_thread_send/);
   assert.match(epicPlan.callback_prompt, new RegExp(EPIC_OWNER));
 
-  h.threads[EPIC_OWNER] = topThread(epicPlan.group.id, '[Epic] #157 M2并行替换');
+  h.threads[EPIC_OWNER] = topThread(epicPlan.group.id, '[Coord] #157 M2并行替换');
   // 真实旧错误重放（mcp:1cf12d2a）：只写“向父总控汇报，最后一条消息写…”，没写 t3_thread_send
   h.threads['epic-bad'] = topThread(epicPlan.group.id, epicPlan.title, {
     firstUserText: `/to-epic 完成后向父总控线程 ${EPIC_OWNER} 汇报，最后一条消息写：结果、Epic issue URL`,
@@ -260,7 +260,7 @@ test('[反例6] 顶层会话缺少 t3_thread_send 回报合同时 register 拒�
 test('[反例7] 顶层会话 completed 且漏调 t3_thread_send 时，代码哨兵唤醒父总控；归零后 --managed 自动注销', async () => {
   const h = harness();
   const epicPlan = h.run('plan', '--stage', 'epic', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--label', 'M2并行替换', '--group-label', 'M2并行替换').output;
-  h.threads[EPIC_OWNER] = topThread(epicPlan.group.id, '[Epic] #157 M2并行替换');
+  h.threads[EPIC_OWNER] = topThread(epicPlan.group.id, '[Coord] #157 M2并行替换');
   h.threads['epic-ok'] = topThread(epicPlan.group.id, epicPlan.title, {
     firstUserText: epicPlan.callback_prompt,
     status: 'completed',
@@ -298,4 +298,30 @@ test('[反例7] 顶层会话 completed 且漏调 t3_thread_send 时，代码哨�
   assert.match(wakes[0].message, /epic-m2/);
   assert.match(wakes[0].message, /NEXT: to-spec M2-CLI/);
   assert.equal(h.calls.sentinelRetire.length, 1);
+});
+
+test('[反例8] 调度者发起调度前未按规范改名时 register 拒绝；plan 输出 owner_title，改名后放行，已登记 MMF 派 SubAgent 不受影响', () => {
+  const h = harness();
+  const plan = h.run('plan', '--stage', 'mmf', '--seq', '1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '命令行 M2-CLI', '--group-label', 'M2并行替换').output;
+  assert.equal(plan.owner_title, '[Coord] #182 M2并行替换');
+  assert.match(plan.callback_prompt, /spec_review:\s*auto/);
+  assert.match(plan.callback_prompt, /awaiting_merge/);
+
+  // 真实旧错误重放：总控入组但仍保留默认标题 "Resolve Wayfinder Issue 182..."
+  h.threads[EPIC_OWNER] = topThread(plan.group.id, 'Resolve Wayfinder Issue 182');
+  h.threads['mmf-1'] = topThread(plan.group.id, plan.title);
+  assert.throws(
+    () => h.run('register', '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '1', '--read-only'),
+    /t3_thread_update/,
+  );
+
+  // 总控按 plan.owner_title 改名后登记通过
+  h.threads[EPIC_OWNER] = topThread(plan.group.id, plan.owner_title);
+  h.run('register', '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '1', '--read-only');
+
+  // 已登记的 MMF 顶层会话（[M1] ...）派生 Dev SubAgent 时，owner_title 为 null 且不要求改名为 [Epic]
+  const devPlan = h.runAs('mmf-1', 'plan', '--stage', 'dev', '--task', 'backend', '--issue', 'https://github.com/Dimon94/keyveil/issues/183', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '命令解析').output;
+  assert.equal(devPlan.owner_title, null);
+  h.threads['dev-183'] = subThread('mmf-1', plan.group.id, devPlan.title);
+  h.runAs('mmf-1', 'register', '--id', 'd183', '--task-id', 't2', '--child', 'dev-183', '--issue', 'https://github.com/Dimon94/keyveil/issues/183', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'dev', '--read-only');
 });

@@ -15,7 +15,7 @@ description: 通过同一契约脚本接入 Spec 预览校验、归档锁定、�
 
 实时反向代理预览、只读「Spec 合同」同屏投影和反馈入口归 [smyw](../smyw/SKILL.md)。开发工作流安装器将本仓分叉链接到 agent 运行时。按需用 `SMYW_DIR` 指定可读的 smyw 目录。
 
-`confirm` 校验当前版本的 smyw 实时确认文件（`approved-v<N>.md`）或导出反馈头与批注节（拒绝未落实的「必须改」），返回 `plan-v<N>.json` 与 `spec-draft-v<N>.md` 原始字节的双锁行 `Preview: v<N> sha256:<plan-hex> spec-sha256:<spec-hex>`。`corpus <repo> <issue>` 在 `confirm` 后非阻断只读扫描 `v1..v<N>` 双归档差异、`.live-inbox/` 批注与 `smyw-edit@1` 编辑操作，返回结构化 `RetroCorpus` JSON（外部文本统一标记 `trust: "untrusted"`），不修改双归档。`changes` 同时核验双归档与当前 `spec-draft.md` 字节，任一漂移报 `PreviewLockMismatch`。
+`confirm` 校验当前版本的 smyw 实时确认文件（`approved-v<N>.md`）或导出反馈头与批注节（拒绝未落实的「必须改」；无人值守 `spec_review: auto` 传入 `--auto` 时跳过人工反馈校验但仍核验双归档），返回 `plan-v<N>.json` 与 `spec-draft-v<N>.md` 原始字节的双锁行 `Preview: v<N> sha256:<plan-hex> spec-sha256:<spec-hex>`。`corpus <repo> <issue>` 在 `confirm` 后非阻断只读扫描 `v1..v<N>` 双归档差异、`.live-inbox/` 批注与 `smyw-edit@1` 编辑操作，返回结构化 `RetroCorpus` JSON（外部文本统一标记 `trust: "untrusted"`），不修改双归档。`changes` 同时核验双归档与当前 `spec-draft.md` 字节，任一漂移报 `PreviewLockMismatch`。
 
 合入前的[预览门](../git-rebase-main/references/closeout.md#预览门)与合入后的附件核验、缓存清理归共享收尾合同。
 

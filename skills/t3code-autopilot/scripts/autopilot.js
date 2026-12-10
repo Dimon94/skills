@@ -6,8 +6,8 @@
 // - COORD: skills/t3code-autopilot/scripts/autopilot.js
 // - Owns: 账本读写与加锁、T3 线程快照读取（t3 thread show）、15s 代码哨兵注册与自动注销、
 //   Issue 状态同步触发、工作树回收触发。
-// - 不调用 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_send、t3_thread_organize、
-//   schedule_task 由总控 agent 调用；本 CLI 给参数（plan，含顶层 callback_prompt）、事后核验
+// - 不调用 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_update、t3_thread_send、t3_thread_organize、
+//   schedule_task 由总控 agent 调用；本 CLI 给参数（plan，含调度者 owner_title 与顶层 callback_prompt）、事后核验
 //   （register 回读总控与目标线程分组、深度、标题前缀及顶层首条消息回报合同，并为顶层 lane 自动拉起哨兵），
 //   哨兵仅在活跃 lane 状态变化时经 `t3 thread send` 唤醒父总控。
 // - 命令：plan | register | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |

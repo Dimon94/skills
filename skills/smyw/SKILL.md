@@ -15,13 +15,15 @@ metadata:
 
 ## 工作流
 
-1. **读懂原页面结构与样式约定**：
+1. **对齐项目目标、代码架构与原页面结构**：
+   - 结合项目目标（仓库 instructions、GLOSSARY、ADR 与相关源码）并读取运行时目录的 `codebase-design/SKILL.md`，理清本次改动触及的深 Module、小 Interface、真实 Seam 与状态归属；来自 Spec 时直接沿用其 Implementation Decisions。
    - 找到目标页面对应的源码与本地开发服务 URL（如 `http://localhost:3000/risk/orders`；如果还没起，先确认端口或让用户告知，或者对无现成页面的新需求使用独立 `html` 页）。
    - 记录原页面可直接复用的 DOM 选择器 / id 与框架 CSS 类名（如 `.ant-card`、`.el-button`、Tailwind 类等），**不需通读整套设计系统 CSS**。
 2. **编写方案清单与最小增量 Patch**（格式见 [references/plan-format.md](references/plan-format.md)）：
    - 在项目根目录的 `.smyw/<feature>/` 下写入：
      - `plan.json`（含 `title`、`summary`、`target`、`pages[].changes`、`flows`、`backend`、`questions`）
      - `patches/<page>.js`（使用注入的 `window.__smyw` SDK，只写增量新增/修改/删除与弹窗抽屉交互，并用 `__smyw.mark(el, id, type)` 对齐编号图钉；若目标项目本身没有现成弹层样式，可直接用 `__smyw.modal()` / `__smyw.drawer()` 自动吸取原页主题的通用中性容器）
+   - `plan.json` 的 `pages`、`flows` 与 `backend` 映射到第 1 步确定的 `codebase-design` 架构：交互与状态流转穿过公开 Seam，`backend` 按深 Module、小 Interface 与状态 owner 组织，并在 `note` 中写明服务项目目标的架构取舍。
    - 先运行校验确保零错误（`--check` 会自动核对 Patch / 新页里用到的 CSS 类名是否存在于项目样式表中，并提示相近真实类名）：
      ```bash
      node <skill_dir>/scripts/serve.mjs .smyw/<feature>/plan.json --check
@@ -40,6 +42,7 @@ metadata:
 
 ## 原则
 
+- **界面与架构同审**：改版预览同步评审界面与代码架构；`pages`、`flows` 与 `backend` 必须基于项目目标对齐 `codebase-design` 的深 Module、小 Interface 与 Seam。
 - **绝不污染项目源码**：评审阶段所有改动只存在于 `.smyw/<feature>/patches/`，不修改项目业务代码。
 - **最近途径复刻原 UI**：直接继承原页面的 DOM 与框架 className，只写增量变化；未改动区域 0 token。
 - **不写死在页面上的假文案**：需要弹窗、抽屉、折叠面板、表单联动的地方，直接在 Patch 里绑真实点击事件，让用户在「改动后（可交互）」里亲手试一遍。

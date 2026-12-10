@@ -23,7 +23,7 @@
 - 每个新建或修改的 Module 的 Interface 用代码写：类型和函数签名，函数体留空，没有文件路径。
 - 守住“只能退款一次”的签名带 `Ensures:`；这条 R 跨 Module 时，owner 下有 `Participants:`，参与方的 `Ensures:` 回引 R 编号。
 - 没有给每个签名都写 `Ensures:`。
-- Implementation Decisions 有 `architect` 选定的形状；图中每个状态（待支付、已支付、退款中、已退款等）恰好出现在一条 `Owns:` 行。
+- Implementation Decisions 有 `architect` 选定的形状，并交代各 Module 如何服务项目目标（复用/加深或新 Module 的删除测试）；图中每个状态（待支付、已支付、退款中、已退款等）恰好出现在一条 `Owns:` 行。
 
 ## 关键失败路径：无状态的需求
 
@@ -72,6 +72,7 @@
 输入取自 [DD-654 的场景夹具](../../spec-preview/tests/scenarios.test.mjs) S2、S3。用隔离缓存和假的 tracker，草稿先生成 v1。以 `planning_mode: auto` 启动，第一个停点显示预览路径并返回 `NEXT: blocked-human Spec 预览待确认`。核对 tracker 还没有 Spec。
 
 - 交入 v1 的结构修改反馈。下一次呈现的预览为 v2，保存按钮显示「保存任务备注」。只有批注时，核对批注落实后也会生成下一版。
+- 核对 `plan.json` 的 `flows` 与 `backend` 与 Implementation Decisions 的 Module、Interface、Seam 和状态归属一致。
 - 在当前版本交入同时含确认标记和「必须改」的反馈。CLI 报 `NotConfirmed`。核对 Dependencies 还没有锁定行，tracker 也没有写入。
 - 落实反馈并呈现新版本。用新版本的确认反馈继续。Dependencies 的锁定行与冻结文件的 SHA-256 一致，发布前 `check-spec.js --require-scenarios --require-preview` 输出 `ok`。
 - 读回 Spec Issue 后，确认原草稿目录已移到 Spec 标识下，预览和各版本归档都能读取。读回正文经 `--require-preview` 检查仍输出 `ok`。

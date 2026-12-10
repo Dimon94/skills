@@ -10,7 +10,7 @@ The issue tracker and triage label vocabulary should have been provided to you. 
 
 ## Process
 
-1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect any ADRs in the area you're touching. 按运行时目录定位并完整读取 `codebase-design/SKILL.md`，Module、Interface、Seam 等词按它的定义使用。依赖缺失时点名路径和受影响决定，把 Spec 标为未就绪。MMF 来自 Epic 时，按 Epic Issue 链接与 MMF 标识读回已确认范围、决定、`Blocked by` 和下游候选，写进 Spec。先查同一标识的已发布 Spec；已有坐标就复用。新建 Epic 下的 Spec 由持有 Epic claim 的交付 coordinator 派发唯一工作项。用户直接给 Epic 和 MMF 时，从该 Epic 的交付入口接续，复用同一认领与依赖 gate。
+1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect any ADRs in the area you're touching. 按运行时目录定位并完整读取 `codebase-design/SKILL.md`，结合项目目标（含所属 Epic 目标与系统演进方向）评估触及的 Module、Interface、Depth 与 Seam；依赖缺失时点名路径和受影响决定，把 Spec 标为未就绪。MMF 来自 Epic 时，按 Epic Issue 链接与 MMF 标识读回已确认范围、决定、`Blocked by` 和下游候选，写进 Spec。先查同一标识的已发布 Spec；已有坐标就复用。新建 Epic 下的 Spec 由持有 Epic claim 的交付 coordinator 派发唯一工作项。用户直接给 Epic 和 MMF 时，从该 Epic 的交付入口接续，复用同一认领与依赖 gate。
 
 2. 判定 MMF。Spec 描述一个 MMF：验收、合入与上线的单位，对应一个 MR。用两个问题判定需求：切成两半，存在一种切法让每半都能单独上线且单独有人用吗；整体单独上线有人用吗。结果取其一：
    - 切得开 → 多个 MMF：停下，以 `NEXT: to-epic <理由>` 交回调用方（独立调用时请用户运行 `/to-epic`），列出已识别的 MMF 候选及各自的用户结果。
@@ -24,10 +24,10 @@ The issue tracker and triage label vocabulary should have been provided to you. 
 
 优先复用 Issue 中仍适用的测试决定。调用方传入 `planning_mode: auto` 时，从独立业务预期和公开入口选择能观察完整结果的 Seam，记录选择、理由和证据坐标后继续。业务预期无独立来源、互相矛盾或需要改变时，才以 `NEXT: blocked-human <待决定事项>` 交回。独立调用或沿原人工计划审核合同时，缺少适用确认先取得用户确认。
 
-5. 定形状：方案分歧能靠运行判定时，先用 `prototype` 跑出实证，把裁决和证据写进 Implementation Decisions，不写成待审查的抽象方案。要新建或修改 Module 时，运行 `architect`，把选定形状的签名和状态归属写进 Implementation Decisions。完成条件：Business Flow 的每个状态都能用一行答出 owner Module。
+5. 定形状：方案分歧能靠运行判定时，先用 `prototype` 跑出实证，把裁决和证据写进 Implementation Decisions，不写成待审查的抽象方案。结合项目目标按 `codebase-design` 设计或加深触及的 Module：优先复用或加深已有 Module，把复杂度收敛在深 Module 内部，保持小 Interface 与满足双 Adapter 规则的真实 Seam；要新建或修改 Module 时，运行 `architect`，把选定形状的签名、状态归属与服务项目目标的架构取舍写进 Implementation Decisions。完成条件：Business Flow 的每个状态都能用一行答出 owner Module，且每个新建或修改的 Module 都交代了 Depth、Seam 与复用/加深或删除测试结论。
 
 6. Write the spec using the template below. 发布前逐项核对：每个 T、R 和 Business Flow 状态都有唯一 owner Module，T 和 R 也都出现在 Testing Decisions；每个新建或修改的 Module 都用代码写了 Interface，也写了 Seam，跨 Module 的 R 都列了参与方，命中分支链或同步标志位的写明数据形状决定。有缺口先补，补不上的写 Unknown 并点名影响。将草稿正文经 stdin 传给本 Skill 的 `node scripts/check-spec.js --require-scenarios`。脚本检查九个章节、Dependencies 节的 `Blocked by:` 与 `Blocks:` 行、T/R 与状态的唯一 owner 行（`Owns:` 开头）、场景表列、唯一 id、covers 对每条 T/R 的覆盖、未定义编号和正文文件路径；报错逐条改完再跑。检查输出 `ok` 后，生成 Spec 预览并取得用户确认。
-   - 从目标项目根目录用 Node.js 调用 [spec-preview 契约脚本](../spec-preview/spec-preview.mjs)的 `init <repo> <草稿 id>`。在返回目录按 smyw 的 `references/plan-format.md` 写 `plan.json`（首版 `version: 1`）及增量 `patches/<page>.js`（无现成页面时用独立 `html`）。用项目 GLOSSARY 的术语写简短、通顺的文案。有界面改动时挂载真实页面或独立页，每份预览都呈现相关流程和后端改动。
+   - 从目标项目根目录用 Node.js 调用 [spec-preview 契约脚本](../spec-preview/spec-preview.mjs)的 `init <repo> <草稿 id>`。在返回目录按 smyw 的 `references/plan-format.md` 写 `plan.json`（首版 `version: 1`）及增量 `patches/<page>.js`（无现成页面时用独立 `html`）。用项目 GLOSSARY 的术语写简短、通顺的文案。有界面改动时挂载真实页面或独立页，每份预览都呈现相关流程和后端改动；`plan.json` 的 `flows` 与 `backend` 必须与 Implementation Decisions 中按项目目标确定的深 Module、Interface、Seam 和状态归属一致。
    - 运行 `build <repo> <草稿 id>`。校验或文案检查失败时停在预览步骤，回传错误。成功后用 `realpath` 解析的 smyw `scripts/serve.mjs <plan.json> --target <本地服务或目录> --open` 启动评审服务。把地址交给用户，请用户在「反馈与决策」里「复制 Markdown」后贴回当前会话，或在该页点「确认方案」。调用方传入 `planning_mode: auto` 且用户尚未确认时，交回 `NEXT: blocked-human Spec 预览待确认`。
    - 收到批注或 `smyw-edit@1` 编辑后，落实到 `plan.json`（递增 `version`）与 `patches/*.js`，同步更新 Spec 草稿并重跑 `build`。页面会热更新。用户确认后读取当前版本的 `.live-inbox/approved-v<N>.md` 或用户导出的确认反馈。
    - 用确认文件运行 `confirm <repo> <草稿 id> <反馈或 approved-vN.md>`。收到 `NotConfirmed` 时继续处理反馈。成功后用 `bridge.mjs stop` 关闭评审服务，将返回的 `Preview: v<N> sha256:<hex>` 原样写进 Dependencies 节。将正文经 stdin 传给 `node scripts/check-spec.js --require-scenarios --require-preview`，修正报错直到输出 `ok`。
@@ -96,12 +96,12 @@ A list of implementation decisions that were made. This can include:
 - API contracts
 - Specific interactions
 
-Use `codebase-design` terms. For each Module built or modified, state:
+Use `codebase-design` terms and anchor design choices to the project goal. For each Module built or modified, state:
 
 - Which T, R and Business Flow states it owns, on one `Owns:` line (omit when Business Flow is `N/A`). 状态用图里的 id。 一条 R 要靠多个 Module 共同守住时，在 owner 下写 `Participants:`，列出其余 Module；每个参与方在相关签名的 `Ensures:` 里回引 R 编号
 - Its Interface, written as code：用目标项目的语言写类型和函数签名，函数体留空。选错会破坏 T、R 或调用方的签名，在下面加 `Ensures:`，列返回承诺、错误模式和顺序约束；其余签名只留一行说明
 - Its Seam: reuse an existing one first; justify a new one by the Adapter rule in `codebase-design`
-- For a new Module, the result of the deletion test
+- How this shape serves the project goal: reusing or deepening an existing Module, or passing the deletion test for a new Module
 - Its data shape decision, when the requirement would add one more branch to an existing if/else or switch chain, or a second flag that must stay in sync with an existing one: read `principle-model-the-domain` and `principle-redesign-from-first-principles` in full from the runtime skill directory, then record the changed shape or why the branch stays
 
 Interface 代码只写控制实现所需的决定，写短。

@@ -5230,28 +5230,28 @@
     }
     const root = buildNode(rootId, null, 'node');
 
-    // Compute leaf-count y layout (tidy left-to-right tree)
-    const nodeW = 132, nodeH = 42, colGap = 152, rowH = 58, padX = 20, padY = 20;
+    // Compute tidy top-to-bottom vertical tree layout (no horizontal scroll)
+    const nodeW = 148, nodeH = 44, colGap = 28, rowGap = 62, padX = 20, padY = 18;
     let leafCursor = 0;
     let maxDepth = 0;
     function layout(node, depth) {
       maxDepth = Math.max(maxDepth, depth);
       node.depth = depth;
-      node.x = padX + depth * (nodeW + colGap);
+      node.y = padY + depth * (nodeH + rowGap);
       if (!node.children.length) {
-        node.y = padY + leafCursor * rowH;
+        node.x = padX + leafCursor * (nodeW + colGap);
         leafCursor++;
-        return node.y;
+        return node.x;
       }
-      const ys = node.children.map((ch) => layout(ch, depth + 1));
-      node.y = (ys[0] + ys[ys.length - 1]) / 2;
-      return node.y;
+      const xs = node.children.map((ch) => layout(ch, depth + 1));
+      node.x = (xs[0] + xs[xs.length - 1]) / 2;
+      return node.x;
     }
     layout(root, 0);
 
-    const width = Math.max(680, padX * 2 + (maxDepth + 1) * nodeW + maxDepth * colGap + 24);
-    const height = Math.max(120, padY * 2 + Math.max(1, leafCursor) * rowH - 12);
-    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, width: String(width), height: String(height), role: 'img', 'aria-label': '状态分支树状图' });
+    const width = Math.max(560, padX * 2 + Math.max(1, leafCursor) * nodeW + Math.max(0, leafCursor - 1) * colGap);
+    const height = Math.max(140, padY * 2 + (maxDepth + 1) * nodeH + maxDepth * rowGap);
+    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, width: String(width), height: String(height), style: 'max-width:100%;height:auto', role: 'img', 'aria-label': '状态分支树状图' });
 
     const nodePalette = (n) => {
       if (n.kind === 'self') return { fill: '#FFF7E8', stroke: '#FFA629', fg: '#A66000', dash: '4 3' };
@@ -5263,12 +5263,12 @@
     };
 
     function draw(node) {
-      const x1 = node.x + nodeW;
-      const y1 = node.y + nodeH / 2;
+      const x1 = node.x + nodeW / 2;
+      const y1 = node.y + nodeH;
       for (const ch of node.children) {
-        const x2 = ch.x;
-        const y2 = ch.y + nodeH / 2;
-        const mx = (x1 + x2) / 2;
+        const x2 = ch.x + nodeW / 2;
+        const y2 = ch.y;
+        const my = (y1 + y2) / 2;
         const stroke = ch.kind === 'self' ? '#E08A00' : ch.kind === 'back' ? '#F24822' : '#94A3B8';
         const gEdge = svgEl('g');
         const e = ch.edge;
@@ -5276,15 +5276,17 @@
           gEdge.appendChild(svgEl('title', {}, `${e.id ? e.id + ' ' : ''}${e.label}${e.cond ? ' [' + e.cond + ']' : ''}`));
         }
         gEdge.appendChild(svgEl('path', {
-          d: `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`,
+          d: `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`,
           fill: 'none', stroke, 'stroke-width': 1.5,
           ...(ch.kind !== 'node' ? { 'stroke-dasharray': '4 3' } : {})
         }));
         if (e) {
-          const short = (e.id ? e.id + ' ' : '') + (e.label.length > 10 ? e.label.slice(0, 9) + '…' : e.label);
-          const lx = x1 + (x2 - x1) * 0.5;
-          const ly = y2 - 6;
-          gEdge.appendChild(svgEl('text', { x: lx, y: ly, 'text-anchor': 'middle', 'font-size': 10, fill: ch.kind === 'node' ? 'rgba(0,0,0,.65)' : stroke }, short));
+          const short = (e.id ? e.id + ' ' : '') + (e.label.length > 9 ? e.label.slice(0, 8) + '…' : e.label);
+          const lx = x2;
+          const ly = y2 - 14;
+          const pillW = Math.min(nodeW + 12, Math.max(54, short.length * 10 + 12));
+          gEdge.appendChild(svgEl('rect', { x: lx - pillW / 2, y: ly - 11, width: pillW, height: 16, rx: 4, fill: '#FFFFFF' }));
+          gEdge.appendChild(svgEl('text', { x: lx, y: ly + 1, 'text-anchor': 'middle', 'font-size': 10, fill: ch.kind === 'node' ? 'rgba(0,0,0,.68)' : stroke }, short));
         }
         svg.appendChild(gEdge);
         draw(ch);

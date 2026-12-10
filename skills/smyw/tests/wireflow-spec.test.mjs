@@ -130,3 +130,49 @@ test('S1 只读 Spec 合同投影：经 /__smyw/api/state 返回投影且不改�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('S3 无 UI 方案（pages: []）：校验放行非空 flows/backend，拒绝全空方案，且服务正常返回无页审阅壳', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'smyw-noui-'));
+  let live;
+  try {
+    // 1. 纯 CLI / 后端方案（pages: [] + flows/backend 非空）通过校验，且摘要标明无界面改动
+    const cliPlan = {
+      id: 'cli-only',
+      title: '纯 CLI 与协议改造',
+      version: 1,
+      pages: [],
+      flows: [{ id: 'f1', name: '确认门链路', steps: [{ id: 's1', actor: 'system', text: '提取只读语料', change: 'added' }] }],
+      backend: [{ id: 'be1', name: 'spec-preview', kind: 'service', change: 'modified', items: [{ id: 'b1', kind: 'function', name: 'corpus(ref)', change: 'added' }] }],
+    };
+    const ok = validatePlan(cliPlan, dir);
+    assert.deepEqual(ok.errors, []);
+    assert.match(ok.summary, /无界面改动/);
+
+    // 2. 全空方案（无 pages、flows、backend 且无 spec-draft.md）仍被拒绝
+    const empty = validatePlan({ id: 'empty', title: '空方案', version: 1, pages: [], flows: [], backend: [] }, dir);
+    assert.ok(empty.errors.some((e) => e.includes('方案不能为空')), empty.errors.join('\n'));
+
+    // 3. 启动实时审阅服务：pages: [] 可正常响应 /__smyw/ 与 /__smyw/api/state，无需伪造页面
+    writeFileSync(join(dir, 'spec-draft.md'), '## Problem Statement\n无 UI 改动\n## Solution\n纯 CLI\n## Business Flow\nN/A\n');
+    const planPath = join(dir, 'plan.json');
+    writeFileSync(planPath, JSON.stringify(cliPlan));
+    live = await startLiveServer({ planPath, port: 0, host: '127.0.0.1' });
+
+    const htmlRes = await fetch(`${live.baseUrl}/__smyw/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    const bootMatch = /<script id="smyw-boot" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+    assert.ok(bootMatch, '应内联 smyw-boot JSON');
+    const boot = JSON.parse(bootMatch[1]);
+    assert.deepEqual(boot.plan.pages, []);
+    assert.equal(boot.spec.available, true);
+
+    const stateRes = await fetch(`${live.baseUrl}/__smyw/api/state?token=${live.token}`);
+    assert.equal(stateRes.status, 200);
+    const stateData = await stateRes.json();
+    assert.equal(stateData.spec.available, true);
+  } finally {
+    if (live) await live.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

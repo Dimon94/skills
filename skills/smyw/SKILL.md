@@ -21,8 +21,8 @@ metadata:
    - 记录原页面可直接复用的 DOM 选择器 / id 与框架 CSS 类名（如 `.ant-card`、`.el-button`、Tailwind 类等），**不需通读整套设计系统 CSS**。
 2. **编写方案清单与最小增量 Patch**（格式见 [references/plan-format.md](references/plan-format.md)）：
    - 在项目根目录的 `.smyw/<feature>/` 下写入：
-     - `plan.json`（含 `title`、`summary`、`target`、`pages[].changes`、`flows`、`backend`、`questions`）
-     - `patches/<page>.js`（使用注入的 `window.__smyw` SDK，只写增量新增/修改/删除与弹窗抽屉交互，并用 `__smyw.mark(el, id, type)` 对齐编号图钉；若目标项目本身没有现成弹层样式，可直接用 `__smyw.modal()` / `__smyw.drawer()` 自动吸取原页主题的通用中性容器）
+     - `plan.json`（含 `title`、`summary`、`target`、`pages`、`flows`、`backend`、`questions`；无界面改动时 `pages` 置为 `[]`，审阅壳左侧首项默认打开「Spec 合同」并隐藏「界面方案」）
+     - `patches/<page>.js`（仅当存在界面改动时编写；使用注入的 `window.__smyw` SDK，只写增量新增/修改/删除与弹窗抽屉交互，并用 `__smyw.mark(el, id, type)` 对齐编号图钉；若目标项目本身没有现成弹层样式，可直接用 `__smyw.modal()` / `__smyw.drawer()` 自动吸取原页主题的通用中性容器）
    - `plan.json` 的 `pages`、`flows` 与 `backend` 映射到第 1 步确定的 `codebase-design` 架构：交互与状态流转穿过公开 Seam，`backend` 按深 Module、小 Interface 与状态 owner 组织，并在 `note` 中写明服务项目目标的架构取舍。
    - 先运行校验确保零错误（`--check` 会自动核对 Patch / 新页里用到的 CSS 类名是否存在于项目样式表中，并强制校验多页与弹层联动 `Wireflow`——`panels[]` 触发器/父子链无悬空无环、`flows[]` 目标有效且多页/弹层方案不可省略）：
      ```bash

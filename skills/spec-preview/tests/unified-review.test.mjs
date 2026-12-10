@@ -81,3 +81,49 @@ test('S5 双锁漂移检测：篡改 spec-draft.md 后旧锁立即报 PreviewLoc
   assert.notEqual(newSpecSha, specSha);
   assert.equal(runCli(work, env, 'changes', 'demo-app', 'DD-2', '2', newPlanSha, newSpecSha).status, 0);
 });
+
+test('S6 无 UI Spec（pages: []）端到端 build → confirm → changes，无需伪造占位页面', (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'noui-spec-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const cache = join(work, 'cache');
+  const env = { ...process.env, HOME: work, XDG_CACHE_HOME: cache, SMYW_DIR: realSmyw };
+  const dir = runCli(work, env, 'init', 'demo-cli', 'DD-3').stdout.trim();
+  const plan = {
+    id: 'demo-cli-dd3',
+    title: '纯命令行与协议改造',
+    summary: '无界面改动，仅变更命令行与后端契约。',
+    stage: 'prototype',
+    version: 2,
+    pages: [],
+    flows: [
+      {
+        id: 'flow-cli',
+        name: '命令行契约链路',
+        change: 'added',
+        steps: [{ id: 's1', actor: 'system', text: '运行只读命令', change: 'added' }],
+      },
+    ],
+    backend: [
+      {
+        id: 'mod-cli',
+        name: '命令行契约脚本',
+        kind: 'service',
+        change: 'modified',
+        items: [{ id: 'b1', kind: 'function', name: '提取语料', change: 'added' }],
+      },
+    ],
+  };
+  writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan, null, 2));
+  writeFileSync(join(dir, 'spec-draft.md'), '## Problem Statement\n无 UI\n## Business Flow\nN/A\n');
+
+  const built = runCli(work, env, 'build', 'demo-cli', 'DD-3');
+  assert.equal(built.status, 0, built.stderr);
+
+  const lock = runCli(work, env, 'confirm', 'demo-cli', 'DD-3', confirmFeedback).stdout.trim();
+  const [, planSha, specSha] = /Preview: v2 sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(lock);
+  const chg = runCli(work, env, 'changes', 'demo-cli', 'DD-3', '2', planSha, specSha);
+  assert.equal(chg.status, 0, chg.stderr);
+  const items = JSON.parse(chg.stdout);
+  assert.equal(items.some((item) => item.kind === 'page' || item.kind === 'node'), false);
+  assert.deepEqual(items.map((item) => item.id), ['flow-cli', 'mod-cli']);
+});

@@ -126,8 +126,19 @@
     ? (diskEdits.planEdits && typeof diskEdits.planEdits === 'object' ? diskEdits.planEdits : null)
     : (sameSavedVer && saved.planEdits && typeof saved.planEdits === 'object' ? saved.planEdits : null);
 
+  function hasUiPages() {
+    return Array.isArray(PLAN.pages) && PLAN.pages.length > 0;
+  }
+  function defaultTab() {
+    if (SPEC.available) return 'spec';
+    if (hasUiPages()) return 'canvas';
+    if (Array.isArray(PLAN.flows) && PLAN.flows.length > 0) return 'flows';
+    if (Array.isArray(PLAN.backend) && PLAN.backend.length > 0) return 'backend';
+    return 'spec';
+  }
+
   const state = {
-    tab: 'canvas',
+    tab: defaultTab(),
     mode: saved.mode === 'interact' ? 'interact' : 'canvas',
     pageId: (PLAN.pages && PLAN.pages[0] && PLAN.pages[0].id) || '',
     compare: saved.compare === 'wipe' ? 'wipe' : 'split',
@@ -2108,6 +2119,7 @@
       state.inflightEditIds = new Set(Array.isArray(d.inflightEditIds) ? d.inflightEditIds.map(String) : []);
       state.hotspots = {};
       if (!curPage() && PLAN.pages && PLAN.pages[0]) state.pageId = PLAN.pages[0].id;
+      if (!hasUiPages() && state.tab === 'canvas') state.tab = defaultTab();
       showToast(`方案已热更新至 v${PLAN.version || 1}`);
       const nextPageKey = (PLAN.pages || []).map((p) => `${p.id}:${p.path || ''}:${p.html || ''}`).join('|');
       const cl = document.getElementById('smyw-canvas-layer');
@@ -2251,20 +2263,22 @@
       render();
     };
 
-    // Pages section (Figma Pages style)
+    if (!hasUiPages() && state.tab === 'canvas') state.tab = defaultTab();
+
+    // Pages section (Figma Pages style): Spec 合同优先，有界面改动时紧接界面方案
     const pagesSec = h('div', { class: 'p-sec' },
-      h('div', { class: 'p-sec-h' }, h('span', null, '页面')),
-      h('button', { class: 'f-row' + (state.tab === 'canvas' ? ' on' : ''), onclick: () => switchTab('canvas') },
-        ic('layout', 14), h('span', { class: 'r-txt' }, '界面方案'), h('span', { class: 'r-num' }, String(totalChg))
+      h('div', { class: 'p-sec-h' }, h('span', null, hasUiPages() ? '页面' : '审阅视图')),
+      h('button', { class: 'f-row' + (state.tab === 'spec' ? ' on' : ''), onclick: () => switchTab('spec') },
+        ic('file-text', 14), h('span', { class: 'r-txt' }, 'Spec 合同'), h('span', { class: 'r-tag' }, '只读')
       ),
+      hasUiPages() ? h('button', { class: 'f-row' + (state.tab === 'canvas' ? ' on' : ''), onclick: () => switchTab('canvas') },
+        ic('layout', 14), h('span', { class: 'r-txt' }, '界面方案'), h('span', { class: 'r-num' }, String(totalChg))
+      ) : null,
       h('button', { class: 'f-row' + (state.tab === 'flows' ? ' on' : ''), onclick: () => switchTab('flows') },
         ic('flow', 14), h('span', { class: 'r-txt' }, '流程变化'), h('span', { class: 'r-num' }, String(flows.length))
       ),
       h('button', { class: 'f-row' + (state.tab === 'backend' ? ' on' : ''), onclick: () => switchTab('backend') },
         ic('db', 14), h('span', { class: 'r-txt' }, '后端与数据'), h('span', { class: 'r-num' }, String(backend.length))
-      ),
-      h('button', { class: 'f-row' + (state.tab === 'spec' ? ' on' : ''), onclick: () => switchTab('spec') },
-        ic('file-text', 14), h('span', { class: 'r-txt' }, 'Spec 合同'), h('span', { class: 'r-tag' }, '只读')
       ),
       h('button', { class: 'f-row' + (state.tab === 'feedback' ? ' on' : ''), onclick: () => switchTab('feedback') },
         ic('inbox', 14), h('span', { class: 'r-txt' }, '反馈与决策'),
@@ -2319,6 +2333,11 @@
         midKids.push(h('div', { class: 'p-sec-h', style: models.length ? 'margin-top:6px' : '' }, h('span', null, `服务与接口 (${svcs.length})`)));
         svcs.forEach(pushMod);
       }
+    } else if (!hasUiPages()) {
+      midKids.push(h('div', { class: 'p-sec-h' }, h('span', null, '变更范围')));
+      midKids.push(h('div', { class: 'f-row', style: 'cursor:default;color:var(--text-3)' },
+        ic('file-text', 13), h('span', { class: 'r-txt' }, '本方案无界面改动')
+      ));
     } else {
       midKids.push(
         h('div', { class: 'f-seg' },
@@ -5655,7 +5674,8 @@
     const docLayer = document.getElementById('smyw-doc-layer');
     if (!canvasLayer || !docLayer) return;
 
-    const showCanvas = state.tab === 'canvas' && state.mode === 'canvas';
+    if (!hasUiPages() && state.tab === 'canvas') state.tab = defaultTab();
+    const showCanvas = hasUiPages() && state.tab === 'canvas' && state.mode === 'canvas';
     const wasCanvasVisible = canvasLayer.style.display !== 'none' && !!canvasLayer.firstElementChild;
 
     if (showCanvas) {
@@ -5747,7 +5767,7 @@
     get plan() { return PLAN; },
     fitCanvas, zoomAt, setZoom, setMode, setEditing, setPicking, doUndo, doRedo, stepChange,
     focusArtboard, focusChange, setCompare, toggleShowPanels,
-    setTab(t) { state.tab = t; render(); },
+    setTab(t) { state.tab = (t === 'canvas' && !hasUiPages()) ? defaultTab() : t; render(); },
     setDiff(on) { state.diffOn = !!on; persist(); postToFrames({ type: 'smyw:set-diff', on: state.diffOn }, 'after'); renderToolbar(); },
     setDim(on) { state.dimOn = !!on; persist(); postToFrames({ type: 'smyw:set-dim', on: state.dimOn }, 'after'); renderToolbar(); },
     render

@@ -84,6 +84,7 @@
 - `id`：稳定方案 ID（推荐填写，保证更新 `plan.json` 后用户已保存的批注和问题选择不丢失）。
 - `target`：目标项目本地开发服务 URL（如 `http://localhost:3000`、`http://localhost:5173`）或本地静态目录路径（相对于 `plan.json`）。CLI 传入 `--target` 可覆盖它。
 - `pages[]`：
+  - **无界面改动**：置为 `[]`（此时 `flows`、`backend` 或同目录 `spec-draft.md` 至少提供一项）。审阅壳左侧首项为「Spec 合同」（存在 `spec-draft.md` 时默认打开），并自动隐藏「界面方案」入口。
   - **存量页面改造**：填 `path`（目标项目路由，如 `/risk/orders`）+ `patch`（增量 JS 补丁）+ 可选 `css`。
   - **从 0 到 1 新页面**：填 `html`（相对于 `plan.json` 的独立 HTML 文件路径），评审壳自动以单视图交互模式展示。
   - `changes[]`：每一项的 `id` 与补丁里 `__smyw.mark(el, id, type)` 对应，评审壳左侧列表或画布数字角标点击时会自动高亮定位并打开批注抽屉。

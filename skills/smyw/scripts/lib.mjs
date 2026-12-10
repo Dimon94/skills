@@ -233,7 +233,6 @@ export function validatePlan(plan, planDir, opts = {}) {
   }
 
   const pages = Array.isArray(plan.pages) ? plan.pages : [];
-  if (!pages.length) errors.push('pages 不能为空，至少需要 1 个页面');
 
   const pageIds = new Set();
   const pageChangeIds = new Map();
@@ -365,11 +364,17 @@ export function validatePlan(plan, planDir, opts = {}) {
     if (b && Array.isArray(b.items)) totalBeItems += b.items.length;
   }
 
+  const hasSpecDraft = Boolean(planDir && existsSync(join(planDir, 'spec-draft.md')));
+  if (!pages.length && !flows.length && !backend.length && !hasSpecDraft) {
+    errors.push('方案不能为空：至少需要提供 pages、flows、backend 或同目录 spec-draft.md 之一');
+  }
+
   if (opts.checkStyles) {
     warnings.push(...auditStaticClasses(plan, planDir));
   }
 
-  const summary = `· 页面 ${pages.length} · 界面改动 ${totalChanges} 处 · 流程 ${flows.length}（${totalSteps} 步） · 后端与数据 ${backend.length} 模块（${totalBeItems} 项）`;
+  const pageSummary = pages.length ? `页面 ${pages.length} · 界面改动 ${totalChanges} 处` : '无界面改动';
+  const summary = `· ${pageSummary} · 流程 ${flows.length}（${totalSteps} 步） · 后端与数据 ${backend.length} 模块（${totalBeItems} 项）`;
   return { errors, warnings, summary };
 }
 

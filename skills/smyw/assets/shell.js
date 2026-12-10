@@ -5036,6 +5036,211 @@
     }
   }
 
+  function renderInlineCode(text) {
+    const frag = document.createDocumentFragment();
+    const parts = String(text || '').split(/(`[^`\n]+`)/g);
+    for (const part of parts) {
+      if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+        frag.appendChild(h('code', { class: 'spec-code' }, part.slice(1, -1)));
+      } else if (part) {
+        frag.appendChild(document.createTextNode(part));
+      }
+    }
+    return frag;
+  }
+
+  function parseMermaidStateDiagram(src) {
+    const states = new Map();
+    const edges = [];
+    let initial = null;
+    const ensure = (id) => {
+      if (!states.has(id)) states.set(id, { id, label: id });
+      return states.get(id);
+    };
+    for (const raw of String(src || '').split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('%%') || /^stateDiagram/.test(line)) continue;
+      const sm = /^state\s+"([^"]+)"\s+as\s+([^\s{]+)/.exec(line);
+      if (sm) {
+        states.set(sm[2], { id: sm[2], label: sm[1] });
+        continue;
+      }
+      const am = /^([^\s:]+)\s*-->\s*([^\s:]+)(?:\s*:\s*(.+))?$/.exec(line);
+      if (!am) continue;
+      const [, from, to, rawLbl = ''] = am;
+      if (from === '[*]') { initial = to; ensure(to); continue; }
+      if (to === '[*]') { ensure(from); edges.push({ from, to: '[*]', id: '', label: rawLbl.trim(), cond: '' }); continue; }
+      ensure(from);
+      ensure(to);
+      const condM = /^(.*?)\s*\[([^\]]+)\]\s*$/.exec(rawLbl.trim());
+      const head = (condM ? condM[1] : rawLbl).trim();
+      const cond = condM ? condM[2].trim() : '';
+      const tm = /^(T\d+)\s*(.*)$/.exec(head);
+      edges.push({ from, to, id: tm ? tm[1] : '', label: tm ? tm[2].trim() : head, cond });
+    }
+    return { states: [...states.values()], edges, initial };
+  }
+
+  function svgEl(tag, attrs = {}, text) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text !== undefined) el.textContent = String(text);
+    return el;
+  }
+
+  function renderStateFlowSvg(graph) {
+    const nodes = graph.states;
+    if (!nodes.length) return null;
+    const nw = 148, nh = 50, gap = 64, padX = 28;
+    const pos = new Map();
+    nodes.forEach((n, i) => pos.set(n.id, { x: padX + i * (nw + gap), y: 74, idx: i }));
+    const width = Math.max(680, padX * 2 + nodes.length * nw + Math.max(0, nodes.length - 1) * gap);
+    const height = 224;
+    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, width: String(width), height: String(height), role: 'img', 'aria-label': '业务流程图' });
+
+    const defs = svgEl('defs');
+    const mk = (id, color) => {
+      const m = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
+      m.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
+      return m;
+    };
+    defs.appendChild(mk('sf-arr', '#7A7A7A'));
+    defs.appendChild(mk('sf-arr-ok', '#14AE5C'));
+    defs.appendChild(mk('sf-arr-warn', '#E08A00'));
+    defs.appendChild(mk('sf-arr-del', '#F24822'));
+    svg.appendChild(defs);
+
+    const palette = (id, idx) => {
+      if (/invalid|fail|err|reject|cancel/i.test(id)) return { fill: '#FDE8E3', stroke: '#F24822', fg: '#C23111' };
+      if (/lock|done|paid|ok|approv/i.test(id)) return { fill: '#E3F6EC', stroke: '#14AE5C', fg: '#0B7A41' };
+      if (idx === 1 || /review|active|run/i.test(id)) return { fill: '#E5F4FF', stroke: '#0D99FF', fg: '#0B6BCB' };
+      return { fill: '#FFFFFF', stroke: '#D4D4D4', fg: 'rgba(0,0,0,.9)' };
+    };
+
+    // Draw edges
+    let topArc = 0;
+    let botArc = 0;
+    for (const e of graph.edges) {
+      const a = pos.get(e.from);
+      const b = pos.get(e.to);
+      if (!a || !b) continue;
+      const shortLbl = (e.id ? e.id + ' ' : '') + (e.label.length > 9 ? e.label.slice(0, 8) + '…' : e.label);
+      const g = svgEl('g');
+      g.appendChild(svgEl('title', {}, `${e.id ? e.id + ' ' : ''}${e.label}${e.cond ? ' [' + e.cond + ']' : ''}`));
+
+      if (e.from === e.to) {
+        // Self-loop below node
+        const cx = a.x + nw / 2;
+        const y0 = a.y + nh;
+        g.appendChild(svgEl('path', {
+          d: `M ${cx - 18} ${y0} C ${cx - 30} ${y0 + 34}, ${cx + 30} ${y0 + 34}, ${cx + 18} ${y0 + 2}`,
+          fill: 'none', stroke: '#E08A00', 'stroke-width': 1.4, 'stroke-dasharray': '4 3', 'marker-end': 'url(#sf-arr-warn)'
+        }));
+        g.appendChild(svgEl('text', { x: cx, y: y0 + 44, 'text-anchor': 'middle', 'font-size': 10, fill: '#A66000' }, shortLbl));
+      } else if (b.idx === a.idx + 1) {
+        // Adjacent forward arrow
+        const x1 = a.x + nw;
+        const x2 = b.x - 2;
+        const ym = a.y + nh / 2;
+        const isDanger = /invalid|fail|err/i.test(e.to);
+        const isOk = /lock|done|ok|approv/i.test(e.to);
+        const color = isDanger ? '#F24822' : (isOk ? '#14AE5C' : '#7A7A7A');
+        const marker = isDanger ? 'url(#sf-arr-del)' : (isOk ? 'url(#sf-arr-ok)' : 'url(#sf-arr)');
+        g.appendChild(svgEl('path', { d: `M ${x1} ${ym} H ${x2}`, fill: 'none', stroke: color, 'stroke-width': 1.6, 'marker-end': marker }));
+        g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: ym - 8, 'text-anchor': 'middle', 'font-size': 10, fill: color }, e.id || shortLbl));
+      } else if (b.idx < a.idx) {
+        // Return arc (alternating top / bottom)
+        const useTop = topArc <= botArc;
+        const x1 = a.x + nw / 2;
+        const x2 = b.x + nw / 2;
+        if (useTop) {
+          topArc++;
+          const ry = Math.max(18, a.y - 24 - (topArc - 1) * 18);
+          g.appendChild(svgEl('path', {
+            d: `M ${x1} ${a.y} V ${ry} H ${x2} V ${b.y - 2}`,
+            fill: 'none', stroke: '#7A7A7A', 'stroke-width': 1.3, 'stroke-dasharray': '4 3', 'marker-end': 'url(#sf-arr)'
+          }));
+          g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: ry - 5, 'text-anchor': 'middle', 'font-size': 10, fill: 'rgba(0,0,0,.6)' }, shortLbl));
+        } else {
+          botArc++;
+          const ry = a.y + nh + 56 + (botArc - 1) * 18;
+          g.appendChild(svgEl('path', {
+            d: `M ${x1} ${a.y + nh} V ${ry} H ${x2} V ${b.y + nh + 2}`,
+            fill: 'none', stroke: '#7A7A7A', 'stroke-width': 1.3, 'stroke-dasharray': '4 3', 'marker-end': 'url(#sf-arr)'
+          }));
+          g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: ry + 13, 'text-anchor': 'middle', 'font-size': 10, fill: 'rgba(0,0,0,.6)' }, shortLbl));
+        }
+      } else {
+        // Non-adjacent forward jump
+        topArc++;
+        const x1 = a.x + nw / 2, x2 = b.x + nw / 2;
+        const ry = Math.max(18, a.y - 24 - (topArc - 1) * 18);
+        g.appendChild(svgEl('path', {
+          d: `M ${x1} ${a.y} V ${ry} H ${x2} V ${b.y - 2}`,
+          fill: 'none', stroke: '#0D99FF', 'stroke-width': 1.3, 'marker-end': 'url(#sf-arr)'
+        }));
+        g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: ry - 5, 'text-anchor': 'middle', 'font-size': 10, fill: '#0B6BCB' }, shortLbl));
+      }
+      svg.appendChild(g);
+    }
+
+    // Draw nodes
+    nodes.forEach((n, i) => {
+      const p = pos.get(n.id);
+      const pal = palette(n.id, i);
+      const g = svgEl('g');
+      if (graph.initial === n.id) {
+        g.appendChild(svgEl('circle', { cx: p.x - 14, cy: p.y + nh / 2, r: 4, fill: '#1E1E1E' }));
+        g.appendChild(svgEl('path', { d: `M ${p.x - 10} ${p.y + nh / 2} H ${p.x - 2}`, stroke: '#1E1E1E', 'stroke-width': 1.4, 'marker-end': 'url(#sf-arr)' }));
+      }
+      g.appendChild(svgEl('rect', { x: p.x, y: p.y, width: nw, height: nh, rx: 8, fill: pal.fill, stroke: pal.stroke, 'stroke-width': 1.5 }));
+      g.appendChild(svgEl('text', { x: p.x + nw / 2, y: p.y + 21, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600, fill: pal.fg }, n.label));
+      g.appendChild(svgEl('text', { x: p.x + nw / 2, y: p.y + 38, 'text-anchor': 'middle', 'font-size': 10.5, 'font-family': 'monospace', fill: 'rgba(0,0,0,.45)' }, n.id));
+      svg.appendChild(g);
+    });
+    return svg;
+  }
+
+  function renderStateTree(graph) {
+    const byFrom = new Map();
+    const labelOf = new Map(graph.states.map((s) => [s.id, s.label]));
+    const idxOf = new Map(graph.states.map((s, i) => [s.id, i]));
+    for (const e of graph.edges) {
+      if (!byFrom.has(e.from)) byFrom.set(e.from, []);
+      byFrom.get(e.from).push(e);
+    }
+    const tree = h('div', { class: 'spec-tree' });
+    for (const st of graph.states) {
+      const outs = byFrom.get(st.id) || [];
+      const card = h('div', { class: 'spec-tree-node' },
+        h('div', { class: 'spec-tree-head' },
+          h('span', { class: 'spec-tree-label' }, st.label),
+          h('span', { class: 'spec-tree-id' }, st.id),
+          graph.initial === st.id ? h('span', { class: 'chip' }, '初始态') : null,
+          h('span', { class: 'spacer' }),
+          h('span', { class: 'r-num' }, `${outs.length} 条分支`)
+        )
+      );
+      if (outs.length) {
+        const list = h('div', { class: 'spec-tree-branches' });
+        for (const e of outs) {
+          const isSelf = e.from === e.to;
+          const isBack = (idxOf.get(e.to) ?? 0) < (idxOf.get(e.from) ?? 0);
+          const tgtCls = 'spec-tree-tgt' + (isSelf ? ' self' : isBack ? ' back' : '');
+          list.appendChild(h('div', { class: 'spec-tree-branch' },
+            e.id ? h('span', { class: 'spec-rule-id' }, e.id) : null,
+            h('span', null, e.label || '转移'),
+            e.cond ? h('span', { class: 'spec-tree-cond' }, `[${e.cond}]`) : null,
+            h('span', { class: tgtCls }, `→ ${labelOf.get(e.to) || e.to}`)
+          ));
+        }
+        card.appendChild(list);
+      }
+      tree.appendChild(card);
+    }
+    return tree;
+  }
+
   function renderSpecTab() {
     const inner = h('div', { class: 'doc-inner' });
     inner.appendChild(h('div', { class: 'doc-hero' },
@@ -5059,21 +5264,34 @@
     }
 
     if (SPEC.businessFlowMermaid || (SPEC.rules && SPEC.rules.length)) {
+      const graph = SPEC.businessFlowMermaid ? parseMermaidStateDiagram(SPEC.businessFlowMermaid) : null;
       const flowCard = h('section', { class: 'card', 'data-spec-card': 'flow' },
         h('div', { class: 'card-h' },
           h('span', { class: 't' }, 'Business Flow'),
-          h('span', { class: 'chip' }, '只读投影'),
+          h('span', { class: 'chip' }, '业务流程图 + 树状图'),
           h('span', { class: 'n' }, `${(SPEC.transitions || []).length} 条转移 · ${(SPEC.rules || []).length} 条不变量`)
         )
       );
-      if (SPEC.businessFlowMermaid) {
+      if (graph && graph.states.length) {
+        const svg = renderStateFlowSvg(graph);
+        if (svg) {
+          flowCard.appendChild(h('div', { class: 'spec-viz-sec' },
+            h('div', { class: 'spec-viz-hdr' }, h('span', null, '业务流程图（悬停箭头查看完整条件）'), h('span', { class: 'r-num' }, `${graph.states.length} 状态`)),
+            h('div', { class: 'spec-svg-wrap' }, svg)
+          ));
+        }
+        flowCard.appendChild(h('div', { class: 'spec-viz-sec white' },
+          h('div', { class: 'spec-viz-hdr' }, h('span', null, '状态分支树状图'), h('span', { class: 'r-num' }, `${graph.edges.length} 分支`)),
+          renderStateTree(graph)
+        ));
+      } else if (SPEC.businessFlowMermaid) {
         flowCard.appendChild(h('pre', { class: 'spec-pre' }, SPEC.businessFlowMermaid));
       }
       for (const rule of SPEC.rules || []) {
         const m = /^(R\d+)\s*[:：]?\s*(.*)$/.exec(rule);
         flowCard.appendChild(h('div', { class: 'spec-rule-row' },
           h('span', { class: 'spec-rule-id' }, m ? m[1] : 'R'),
-          h('div', { class: 'spec-rule-txt' }, m ? m[2] : rule)
+          h('div', { class: 'spec-rule-txt' }, renderInlineCode(m ? m[2] : rule))
         ));
       }
       inner.appendChild(flowCard);
@@ -5093,7 +5311,7 @@
         scCard.appendChild(h('div', { class: 'spec-sc-tr' },
           h('span', { class: 'col' }, sc.id),
           h('span', { class: 'typ' }, sc.covers),
-          h('span', null, sc.then),
+          h('span', null, renderInlineCode(sc.then)),
           h('span', { class: 'ins-mono', style: 'color:var(--text-2)' }, sc.seam)
         ));
       }

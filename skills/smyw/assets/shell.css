@@ -882,8 +882,51 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
 
 /* ---- Spec Contract Read-Only View ---- */
 .spec-pre {
-  margin: 0; padding: 14px 16px; background: #FAFAFA; border-bottom: 1px solid var(--border-subtle);
-  font: 400 11.5px/1.6 var(--mono); color: var(--text); white-space: pre-wrap; overflow-x: auto;
+  margin: 0; padding: 12px 16px; background: #FAFAFA; border-bottom: 1px solid var(--border-subtle);
+  font: 400 11.5px/1.6 var(--mono); color: var(--text-2); white-space: pre-wrap; overflow-x: auto;
+}
+.spec-viz-sec {
+  padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); background: #FAFAFA;
+}
+.spec-viz-sec.white { background: var(--panel); }
+.spec-viz-hdr {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 10px; font: 600 11px/16px var(--font); color: var(--text-2);
+}
+.spec-svg-wrap { width: 100%; overflow-x: auto; }
+.spec-svg-wrap svg { display: block; margin: 0 auto; }
+.spec-tree { display: flex; flex-direction: column; gap: 10px; }
+.spec-tree-node {
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden;
+}
+.spec-tree-head {
+  display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+  background: #FAFAFA; border-bottom: 1px solid var(--border-subtle);
+}
+.spec-tree-label { font: 600 12px/16px var(--font); color: var(--text); }
+.spec-tree-id { font: 500 11px/16px var(--mono); color: var(--text-3); }
+.spec-tree-branches { padding: 4px 12px 6px 22px; display: flex; flex-direction: column; gap: 2px; }
+.spec-tree-branch {
+  position: relative; display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
+  padding: 5px 0 5px 14px; font: 400 12px/18px var(--font); color: var(--text);
+}
+.spec-tree-branch::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--border);
+}
+.spec-tree-branch::after {
+  content: ''; position: absolute; left: 0; top: 13px; width: 10px; height: 1px; background: var(--border);
+}
+.spec-tree-branch:last-child::before { bottom: auto; height: 14px; }
+.spec-tree-cond { font: 400 11.5px/16px var(--font); color: var(--text-2); }
+.spec-tree-tgt {
+  font: 500 11px/16px var(--font); padding: 1px 6px; border-radius: 4px;
+  background: var(--accent-bg); color: var(--accent); margin-left: auto;
+}
+.spec-tree-tgt.self { background: var(--mod-bg); color: #A66000; }
+.spec-tree-tgt.back { background: var(--del-bg); color: #C23111; }
+.spec-code {
+  font: 500 11px/16px var(--mono); background: var(--bg-2); color: var(--text);
+  padding: 1px 4px; border-radius: 3px;
 }
 .spec-rule-row {
   display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px;

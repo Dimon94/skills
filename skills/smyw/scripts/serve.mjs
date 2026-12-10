@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { loadPlan, stableKey } from './lib.mjs';
+import { loadPlan, projectSpecDraft, stableKey } from './lib.mjs';
 import { startDaemon } from './daemon.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -557,7 +557,7 @@ export async function startLiveServer(opts = {}) {
       // 1. smyw Review Shell & Internal Assets (/__smyw/*)
       if (p === '/__smyw' || p === '/__smyw/') {
         const tpl = readFileSync(join(assetsDir, 'shell.html'), 'utf8');
-        const boot = { plan: currentPlan, rev, token, key: planKey, savedEdits: loadSavedEdits(), driver };
+        const boot = { plan: currentPlan, spec: projectSpecDraft(planDir), rev, token, key: planKey, savedEdits: loadSavedEdits(), driver };
         const html = tpl
           .replace('__TITLE__', () => escapeHtml((currentPlan.title || 'smyw') + ' · 变更预览'))
           .replace('__BOOT__', () => escJson(boot));
@@ -607,6 +607,7 @@ export async function startLiveServer(opts = {}) {
             version: lastVersion,
             rev,
             pendingCount: pendingInbox.length,
+            spec: projectSpecDraft(planDir),
             messages
           });
         }

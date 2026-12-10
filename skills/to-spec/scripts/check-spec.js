@@ -19,7 +19,7 @@
 //   PARAM: 状态 id = Business Flow 里 `state "…" as <id>` 的 id 与 `a --> b` 两端，不含 [*]
 //   FAIL: 缺章节或顺序错 → sections
 //   FAIL: Dependencies 节缺 Blocked by: 或 Blocks: 行 → dependencies
-//   FAIL: 给了 --require-preview，Dependencies 缺合法的 Preview: v<N> sha256:<64 位小写十六进制> 行 → preview
+//   FAIL: 给了 --require-preview，Dependencies 缺合法的 Preview: v<N> sha256:<64 位小写十六进制> spec-sha256:<64 位小写十六进制> 行 → preview
 //   FAIL: Business Flow 既无 T/R 也无 N/A → business-flow
 //   FAIL: T/R 没有 owner 行或出现在多条 owner 行 → owner
 //   FAIL: 状态 id 没有 owner 行或出现在多条 owner 行 → state
@@ -44,7 +44,7 @@ const SECTIONS = [
   "Further Notes",
 ];
 const EDGE_LINE = /^[\s>*-]*`?\**(Blocked by|Blocks)\**`?\s*[:：]/;
-const PREVIEW_LINE = /^[ \t]*(?:[-*][ \t]+)?[`*]*Preview[`*]*:[`*]*[ \t]+[`*]*v([1-9]\d*)[ \t]+sha256:([a-f0-9]{64})[`*]*[ \t]*$/;
+const PREVIEW_LINE = /^[ \t]*(?:[-*][ \t]+)?[`*]*Preview[`*]*:[`*]*[ \t]+[`*]*v([1-9]\d*)[ \t]+sha256:([a-f0-9]{64})(?:[ \t]+spec-sha256:([a-f0-9]{64}))?[`*]*[ \t]*$/;
 const ID = /\b([TR])(\d+)\b/g;
 const RANGE = /\b([TR])(\d+)\s*[–-]\s*\1?(\d+)\b/g;
 const OWNER_LINE = /^[\s>*-]*\**(Owns|Owner|拥有)\**\s*[:：]\**(.*)$/;
@@ -149,12 +149,17 @@ function readPreviewLock(sections) {
   for (const line of lines) {
     const match = PREVIEW_LINE.exec(line);
     const version = Number(match?.[1]);
-    if (Number.isSafeInteger(version)) return { version, sha256: match[2] };
+    if (Number.isSafeInteger(version)) {
+      return match[3] ? { version, sha256: match[2], specSha256: match[3] } : { version, sha256: match[2] };
+    }
   }
 }
 
 function checkPreview(sections) {
-  return readPreviewLock(sections) ? [] : [["preview", "请在 Dependencies 节写入 confirm 输出的 Preview: v<N> sha256:<64 位小写十六进制> 行"]];
+  const lock = readPreviewLock(sections);
+  return lock?.specSha256
+    ? []
+    : [["preview", "请在 Dependencies 节写入 confirm 输出的双锁行 Preview: v<N> sha256:<64 位小写十六进制> spec-sha256:<64 位小写十六进制>"]];
 }
 
 function states(flow) {

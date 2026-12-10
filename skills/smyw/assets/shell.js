@@ -3,6 +3,7 @@
 
   const boot = JSON.parse(document.getElementById('smyw-boot').textContent);
   let PLAN = boot.plan;
+  let SPEC = boot.spec || { available: false, rawMarkdown: '', problem: '', solution: '', businessFlowMermaid: null, transitions: [], rules: [], scenarios: [], dependencies: [] };
   let REV = Number(boot.rev) || 1;
   const LIVE_TOKEN = boot.token || '';
   const LIVE_CHAT = LIVE_TOKEN && boot.driver !== 'manual';
@@ -77,7 +78,8 @@
     'server': '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
     'table': '<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
     'more': '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
-    'download': '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>'
+    'download': '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+    'file-text': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/>'
   };
 
   function injectIconSprite() {
@@ -2243,7 +2245,7 @@
       if (state.tab === t) return;
       state.tab = t;
       state.composer = null;
-      if (state.pickedTarget && ((t === 'flows' && state.pickedTarget.kind !== 'flow') || (t === 'backend' && state.pickedTarget.kind !== 'backend') || (t === 'feedback'))) {
+      if (state.pickedTarget && ((t === 'flows' && state.pickedTarget.kind !== 'flow') || (t === 'backend' && state.pickedTarget.kind !== 'backend') || t === 'spec' || t === 'feedback')) {
         state.pickedTarget = null;
       }
       render();
@@ -2260,6 +2262,9 @@
       ),
       h('button', { class: 'f-row' + (state.tab === 'backend' ? ' on' : ''), onclick: () => switchTab('backend') },
         ic('db', 14), h('span', { class: 'r-txt' }, '后端与数据'), h('span', { class: 'r-num' }, String(backend.length))
+      ),
+      h('button', { class: 'f-row' + (state.tab === 'spec' ? ' on' : ''), onclick: () => switchTab('spec') },
+        ic('file-text', 14), h('span', { class: 'r-txt' }, 'Spec 合同'), h('span', { class: 'r-tag' }, '只读')
       ),
       h('button', { class: 'f-row' + (state.tab === 'feedback' ? ' on' : ''), onclick: () => switchTab('feedback') },
         ic('inbox', 14), h('span', { class: 'r-txt' }, '反馈与决策'),
@@ -3059,6 +3064,22 @@
         ));
         secs.push(h('div', { class: 'p-sec', style: 'color:var(--text-3);font-size:11px;line-height:1.6' },
           '点击任意数据表字段或接口行可在此直接编辑定义与说明；首次修改原有条目会自动保留改动前对比。'
+        ));
+        return secs;
+      }
+      if (state.tab === 'spec') {
+        secs.push(h('div', { class: 'p-sec' },
+          h('div', { class: 'p-sec-h' }, h('span', null, 'Spec 合同状态')),
+          h('div', { class: 'f-row', style: 'cursor:default' },
+            h('span', { class: 's-dot ' + (SPEC.available ? 'done' : 'prototype') }),
+            h('span', { class: 'r-txt' }, SPEC.available ? '已从 spec-draft.md 只读投影' : '未找到 spec-draft.md')
+          ),
+          SPEC.available ? h('div', { class: 'f-row', style: 'cursor:default' },
+            h('span', { class: 'r-txt' }, `${(SPEC.transitions || []).length} 转移 · ${(SPEC.rules || []).length} 规则 · ${(SPEC.scenarios || []).length} 场景`)
+          ) : null
+        ));
+        secs.push(h('div', { class: 'p-sec', style: 'color:var(--text-3);font-size:11px;line-height:1.6' },
+          'spec-draft.md 是 Spec 唯一文本源，此视图只读不写回。审阅无误后请前往「反馈与决策」点击「确认方案」一次签发双锁。'
         ));
         return secs;
       }
@@ -5015,6 +5036,91 @@
     }
   }
 
+  function renderSpecTab() {
+    const inner = h('div', { class: 'doc-inner' });
+    inner.appendChild(h('div', { class: 'doc-hero' },
+      h('div', null,
+        h('h2', null, 'Spec 合同'),
+        h('p', null, '只读投影自 spec-draft.md（单一真相源），与界面方案同屏审阅，在「反馈与决策」点一次「确认方案」签发双锁。')
+      ),
+      SPEC.available ? h('div', { class: 'stat' },
+        h('span', null, `${(SPEC.transitions || []).length} 转移`), '·',
+        h('span', null, `${(SPEC.rules || []).length} 规则`), '·',
+        h('span', null, `${(SPEC.scenarios || []).length} 场景`)
+      ) : null
+    ));
+
+    if (!SPEC.available) {
+      inner.appendChild(h('section', { class: 'card' },
+        h('div', { class: 'card-h' }, h('span', { class: 't' }, '未找到 Spec 文本源'), h('span', { class: 'chg-tag removed' }, 'MissingEvidence')),
+        h('div', { class: 'card-empty' }, '当前预览目录缺少 spec-draft.md。请由 to-spec 写入草稿并执行 spec-preview build 后刷新。')
+      ));
+      return h('div', { class: 'doc-view', id: 'smyw-doc-scroll' }, inner);
+    }
+
+    if (SPEC.businessFlowMermaid || (SPEC.rules && SPEC.rules.length)) {
+      const flowCard = h('section', { class: 'card', 'data-spec-card': 'flow' },
+        h('div', { class: 'card-h' },
+          h('span', { class: 't' }, 'Business Flow'),
+          h('span', { class: 'chip' }, '只读投影'),
+          h('span', { class: 'n' }, `${(SPEC.transitions || []).length} 条转移 · ${(SPEC.rules || []).length} 条不变量`)
+        )
+      );
+      if (SPEC.businessFlowMermaid) {
+        flowCard.appendChild(h('pre', { class: 'spec-pre' }, SPEC.businessFlowMermaid));
+      }
+      for (const rule of SPEC.rules || []) {
+        const m = /^(R\d+)\s*[:：]?\s*(.*)$/.exec(rule);
+        flowCard.appendChild(h('div', { class: 'spec-rule-row' },
+          h('span', { class: 'spec-rule-id' }, m ? m[1] : 'R'),
+          h('div', { class: 'spec-rule-txt' }, m ? m[2] : rule)
+        ));
+      }
+      inner.appendChild(flowCard);
+    }
+
+    const scCard = h('section', { class: 'card', 'data-spec-card': 'scenarios' },
+      h('div', { class: 'card-h' },
+        h('span', { class: 't' }, 'Testing Decisions'),
+        h('span', { class: 'chip' }, `${(SPEC.scenarios || []).length} 场景`)
+      )
+    );
+    if (SPEC.scenarios && SPEC.scenarios.length) {
+      scCard.appendChild(h('div', { class: 'spec-sc-cols' },
+        h('span', null, 'id'), h('span', null, 'covers'), h('span', null, '可观察结果（then）'), h('span', null, '公开 Seam')
+      ));
+      for (const sc of SPEC.scenarios) {
+        scCard.appendChild(h('div', { class: 'spec-sc-tr' },
+          h('span', { class: 'col' }, sc.id),
+          h('span', { class: 'typ' }, sc.covers),
+          h('span', null, sc.then),
+          h('span', { class: 'ins-mono', style: 'color:var(--text-2)' }, sc.seam)
+        ));
+      }
+    } else {
+      scCard.appendChild(h('div', { class: 'card-empty' }, '暂无场景表记录。'));
+    }
+    inner.appendChild(scCard);
+
+    if (SPEC.dependencies && SPEC.dependencies.length) {
+      const depCard = h('section', { class: 'card', 'data-spec-card': 'deps' },
+        h('div', { class: 'card-h' }, h('span', { class: 't' }, 'Dependencies'))
+      );
+      for (const line of SPEC.dependencies) {
+        const idx = line.search(/[:：]/);
+        const k = idx > 0 ? line.slice(0, idx).trim() : '项';
+        const v = idx > 0 ? line.slice(idx + 1).trim() : line;
+        depCard.appendChild(h('div', { class: 'spec-meta-row' },
+          h('span', { class: 'spec-meta-k' }, k),
+          h('span', { class: 'spec-meta-v' }, v)
+        ));
+      }
+      inner.appendChild(depCard);
+    }
+
+    return h('div', { class: 'doc-view', id: 'smyw-doc-scroll' }, inner);
+  }
+
   function renderFeedbackTab() {
     const qs = Array.isArray(PLAN.questions) ? PLAN.questions : [];
     const answeredCnt = qs.filter((q) => state.answers[q.id] && String(state.answers[q.id]).trim()).length;
@@ -5327,6 +5433,7 @@
     if (state.tab === 'canvas' && state.mode === 'interact') docLayer.appendChild(renderInteractMode());
     else if (state.tab === 'flows') docLayer.appendChild(renderFlowsTab());
     else if (state.tab === 'backend') docLayer.appendChild(renderBackendTab());
+    else if (state.tab === 'spec') docLayer.appendChild(renderSpecTab());
     else docLayer.appendChild(renderFeedbackTab());
 
     if (!wasDocVisible || !forceDocRedraw) triggerLayerFade(docLayer);

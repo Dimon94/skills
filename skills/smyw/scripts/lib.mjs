@@ -236,8 +236,11 @@ export function validatePlan(plan, planDir, opts = {}) {
   if (!pages.length) errors.push('pages 不能为空，至少需要 1 个页面');
 
   const pageIds = new Set();
+  const pageChangeIds = new Map();
+  const pagePanelIds = new Map();
   const changeIds = new Set();
   let totalChanges = 0;
+  let totalPanels = 0;
 
   for (const p of pages) {
     if (!p || typeof p !== 'object') { errors.push('pages 里有非对象元素'); continue; }
@@ -261,30 +264,99 @@ export function validatePlan(plan, planDir, opts = {}) {
     if (p.changes !== undefined && !Array.isArray(p.changes)) {
       errors.push(`页面「${p.name || pid}」的 changes 必须是数组`);
     }
+    const localChangeIds = new Set();
     for (const c of Array.isArray(p.changes) ? p.changes : []) {
       if (!c || typeof c !== 'object') continue;
       const cid = String(c.id || '').trim();
       if (!cid) { errors.push(`页面「${p.name || pid}」的 changes 里有条目缺少 id`); continue; }
       if (changeIds.has(cid)) warnings.push(`重复的改动 id "${cid}"`);
       changeIds.add(cid);
+      localChangeIds.add(cid);
       totalChanges++;
       if (c.type && !CHANGES.has(c.type)) {
         errors.push(`改动 #${cid} 的 type 只能是 added / modified / removed / unchanged`);
       }
     }
+    pageChangeIds.set(pid, localChangeIds);
+
+    if (p.panels !== undefined && !Array.isArray(p.panels)) {
+      errors.push(`页面「${p.name || pid}」的 panels 必须是数组`);
+    }
+    const localPanels = Array.isArray(p.panels) ? p.panels : [];
+    const localPanelIds = new Set();
+    const panelParents = new Map();
+    for (const pn of localPanels) {
+      if (!pn || typeof pn !== 'object') { errors.push(`页面「${p.name || pid}」的 panels 里有非对象元素`); continue; }
+      const pnId = String(pn.id || '').trim();
+      if (!pnId) { errors.push(`页面「${p.name || pid}」的 panels 里有条目缺少 id`); continue; }
+      if (localPanelIds.has(pnId)) errors.push(`页面「${p.name || pid}」存在重复的 panel id "${pnId}"`);
+      localPanelIds.add(pnId);
+      totalPanels++;
+      if (pn.change && !CHANGES.has(pn.change)) {
+        errors.push(`弹层 #${pnId} 的 change 只能是 added / modified / removed / unchanged`);
+      }
+      const hasFrom = typeof pn.from === 'string' && pn.from.trim().length > 0;
+      const hasSelector = typeof pn.fromSelector === 'string' && pn.fromSelector.trim().length > 0;
+      const hasParent = typeof pn.parent === 'string' && pn.parent.trim().length > 0;
+      if (!hasFrom && !hasSelector && !hasParent) {
+        errors.push(`Wireflow 校验失败：弹层 #${pnId} 必须提供 from、fromSelector 或 parent 触发引用`);
+      }
+      if (hasFrom && !localChangeIds.has(pn.from.trim())) {
+        errors.push(`Wireflow 校验失败：弹层 #${pnId} 的 from "${pn.from}" 未在页面「${pid}」的 changes 中定义`);
+      }
+      if (hasParent) panelParents.set(pnId, pn.parent.trim());
+    }
+    for (const [pnId, parentId] of panelParents) {
+      if (!localPanelIds.has(parentId)) {
+        errors.push(`Wireflow 校验失败：弹层 #${pnId} 的 parent "${parentId}" 未在页面「${pid}」的 panels 中定义`);
+        continue;
+      }
+      const seen = new Set([pnId]);
+      let cur = parentId;
+      while (cur && panelParents.has(cur)) {
+        if (seen.has(cur)) {
+          errors.push(`Wireflow 校验失败：页面「${pid}」的弹层 parent 链存在循环（涉及 #${pnId}）`);
+          break;
+        }
+        seen.add(cur);
+        cur = panelParents.get(cur);
+      }
+      if (cur && seen.has(cur)) {
+        errors.push(`Wireflow 校验失败：页面「${pid}」的弹层 parent 链存在循环（涉及 #${pnId}）`);
+      }
+    }
+    pagePanelIds.set(pid, localPanelIds);
   }
 
   const flows = Array.isArray(plan.flows) ? plan.flows : [];
   let totalSteps = 0;
+  let linkedFlowSteps = 0;
   for (const f of flows) {
     if (!f || typeof f !== 'object') continue;
     if (!Array.isArray(f.steps)) { errors.push(`流程「${f.name || f.id || '?'}」缺少 steps 数组`); continue; }
     for (const s of f.steps) {
+      if (!s || typeof s !== 'object') continue;
       totalSteps++;
-      if (s && s.page && !pageIds.has(String(s.page))) {
-        warnings.push(`流程步骤「${s.text || s.id}」引用的 page "${s.page}" 不存在`);
+      if (s.page) {
+        const refPage = String(s.page);
+        if (!pageIds.has(refPage)) {
+          errors.push(`Wireflow 校验失败：流程步骤「${s.text || s.id}」引用的 page "${refPage}" 不存在`);
+        } else {
+          linkedFlowSteps++;
+          if (s.target) {
+            const refTarget = String(s.target);
+            const okTarget = pageChangeIds.get(refPage)?.has(refTarget) || pagePanelIds.get(refPage)?.has(refTarget);
+            if (!okTarget) {
+              errors.push(`Wireflow 校验失败：流程步骤「${s.text || s.id}」引用的 target "${refTarget}" 未在页面 "${refPage}" 定义`);
+            }
+          }
+        }
       }
     }
+  }
+
+  if ((pages.length > 1 || totalPanels > 0) && linkedFlowSteps === 0) {
+    errors.push('Wireflow 缺失：多页面或含弹层联动方案必须提供至少一条指向已定义 page 的 flows[] 连线步骤');
   }
 
   const backend = Array.isArray(plan.backend) ? plan.backend : [];
@@ -299,4 +371,102 @@ export function validatePlan(plan, planDir, opts = {}) {
 
   const summary = `· 页面 ${pages.length} · 界面改动 ${totalChanges} 处 · 流程 ${flows.length}（${totalSteps} 步） · 后端与数据 ${backend.length} 模块（${totalBeItems} 项）`;
   return { errors, warnings, summary };
+}
+
+// ---- Spec 合同只读投影（R1：spec-draft.md 单一真相源，只读不写回） --------
+function splitMarkdownSections(markdown) {
+  const out = new Map();
+  let current = null;
+  for (const line of String(markdown || '').split(/\r?\n/)) {
+    if (line.startsWith('## ')) {
+      current = line.slice(3).trim();
+      out.set(current, []);
+    } else if (current) {
+      out.get(current).push(line);
+    }
+  }
+  return new Map([...out].map(([k, v]) => [k, v.join('\n').trim()]));
+}
+
+function parseScenarioTable(testingText) {
+  const rows = [];
+  const tableMatch = /^(?:[ \t]*\|[^\n]*(?:\n|$))+/gm;
+  for (const [block] of String(testingText || '').matchAll(tableMatch)) {
+    const lines = block.trim().split(/\r?\n/).map((line) =>
+      line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'))
+    );
+    if (lines.length < 3) continue;
+    const [header, , ...data] = lines;
+    if (!header.includes('id') || !header.includes('covers')) continue;
+    const idx = Object.fromEntries(header.map((h, i) => [h, i]));
+    for (const r of data) {
+      if (!r[idx.id]) continue;
+      rows.push({
+        id: r[idx.id] || '',
+        covers: r[idx.covers] || '',
+        given: r[idx.given] || '',
+        when: r[idx.when] || '',
+        then: r[idx.then] || '',
+        source: r[idx.source] || '',
+        seam: r[idx.seam] || '',
+      });
+    }
+  }
+  return rows;
+}
+
+export function projectSpecDraft(planDir) {
+  const empty = {
+    available: false,
+    rawMarkdown: '',
+    problem: '',
+    solution: '',
+    businessFlowMermaid: null,
+    transitions: [],
+    rules: [],
+    scenarios: [],
+    dependencies: [],
+  };
+  if (!planDir) return empty;
+  const specPath = join(planDir, 'spec-draft.md');
+  if (!existsSync(specPath)) return empty;
+  let rawMarkdown;
+  try {
+    rawMarkdown = readFileSync(specPath, 'utf8');
+  } catch {
+    return empty;
+  }
+  const sections = splitMarkdownSections(rawMarkdown);
+  const flowSec = sections.get('Business Flow') || '';
+  const mermaidMatch = /```mermaid\s*\n([\s\S]*?)```/.exec(flowSec);
+  const businessFlowMermaid = mermaidMatch ? mermaidMatch[1].trim() : null;
+  const transitions = [];
+  if (businessFlowMermaid) {
+    for (const line of businessFlowMermaid.split(/\r?\n/)) {
+      const tm = /^\s*[^\s:]+\s*-->\s*[^\s:]+\s*:\s*(.+)$/.exec(line);
+      if (tm) transitions.push(tm[1].trim());
+    }
+  }
+  const rules = flowSec
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^[-*]\s*R\d+\b/.test(line))
+    .map((line) => line.replace(/^[-*]\s*/, ''));
+  const scenarios = parseScenarioTable(sections.get('Testing Decisions') || '');
+  const dependencies = (sections.get('Dependencies') || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^[-*]?\s*(?:Epic|MMF|Repo|Preview|Blocked by|Blocks)\s*[:：]/.test(line))
+    .map((line) => line.replace(/^[-*]\s*/, ''));
+  return {
+    available: true,
+    rawMarkdown,
+    problem: sections.get('Problem Statement') || '',
+    solution: sections.get('Solution') || '',
+    businessFlowMermaid,
+    transitions,
+    rules,
+    scenarios,
+    dependencies,
+  };
 }

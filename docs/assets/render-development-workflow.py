@@ -23,8 +23,7 @@ LARGE = [
     ('large-clarify', 'OPTIONAL', 'reframe · sharpen · prototype', 'reframe · sharpen · prototype', '缺术语先 reframe；可运行判定的分歧先用 prototype 实证', 'reframe missing terms; prove runnable tradeoffs with prototype'),
     ('to-epic', 'EPIC', 'to-epic', 'to-epic', 'Epic → 可独立上线的 MMF；共用使能归首个 MMF；排开工/上线边', 'Epic → shippable MMFs; enabling work in first MMF; blocking edges'),
     ('mmf', 'DELIVERY UNIT', 'MMF（1 Spec · 1 MR · N Tickets）', 'MMF (1 Spec · 1 MR · N Tickets)', '单 MMF 直进 to-spec；跨 session 迷雾按需用 wayfinder 建 Map', 'Single MMF enters to-spec; use wayfinder Map for cross-session fog'),
-    ('to-spec', 'SPEC', 'to-spec · architect · check-spec.js', 'to-spec · architect · check-spec.js', 'Business Flow · Module/Interface/Ensures · 场景表 · 状态唯一 owner', 'Business Flow · Module/Interface/Ensures · scenarios · unique owner'),
-    ('spec-preview', 'PREVIEW LOCK', 'spec-preview · smyw', 'spec-preview · smyw', 'build（GLOSSARY 校验）→ 实时反代确认 → Preview: vN sha256 锁定', 'build (GLOSSARY lint) → live smyw review → lock Preview: vN sha256'),
+    ('to-spec', 'SPEC × PREVIEW LOCK', 'to-spec · smyw · spec-preview', 'to-spec · smyw · spec-preview', 'DESIGN.md 基线 · smyw 同屏审 Spec 合同/Wireflow · 一次确认双锁', 'DESIGN.md baseline · unified smyw Spec/Wireflow · dual-lock'),
     ('to-spec-publish', 'SPEC PUBLISH', 'to-spec · publish', 'to-spec · publish', '原生挂父 Epic → rekey → check-spec --require-preview --parent', 'Attach native Epic parent → rekey → check-spec --require-preview'),
     ('to-tickets', 'SLICES', 'to-tickets · cut', 'to-tickets · cut', '分配锁定 Preview 改动项 · 合同票冻结 Interface → 行为票并发', 'Assign locked Preview items · contract ticket → concurrent behavior'),
     ('ticket-sizing', 'SIZING', 'ticket-sizing', 'ticket-sizing', '逐票拆分信号与 MMF 合计；超 100k 拆分线沿验收边界拆', 'Per-ticket signals + MMF total; split past the 100k line'),
@@ -252,7 +251,7 @@ def add_pipeline(root, original, language):
             root.append(edge(f'dp-gate-{idx}', prev_key, key, f'M{prev_x + 340} 2143 H{x}'))
 
     root.append(edge('quality-test-choice', 'quality', 'test-choice', 'M1540 2000 V2075 H470 V2100'))
-    root.append(edge('large-pipeline', 'to-tickets-publish', 'dp-input', 'M350 1736 V1790 H165 V1930'))
+    root.append(edge('large-pipeline', 'to-tickets-publish', 'dp-input', 'M350 1614 V1790 H165 V1930'))
     note(root, 785, 2050, '更多 ready 票：重算 frontier' if zh else 'More ready work: recompute frontier', 400)
     note(
         root,
@@ -420,7 +419,7 @@ def render(language):
     lane(root, LARGE, 100, language, 'control')
     lane(root, SMALL, 790, language, 'control')
     lane(root, BUG, 1480, language, 'bug')
-    root.append(edge('re-cut-mmf', 'ticket-decision', 'to-epic', 'M100 1571 H72 V595 H100', 'feedback'))
+    root.append(edge('re-cut-mmf', 'ticket-decision', 'to-epic', 'M100 1449 H72 V595 H100', 'feedback'))
     note(root, 790, 1664, '缺行为验收：create-verification-skill；漂移：maintain-verification-skill' if zh else 'No behavior checks: create-verification-skill; drift: maintain-verification-skill')
     note(root, 790, 1696, '状态流转：/statechart；形式验证缺口：create-formal-verification-skill' if zh else 'State transitions: /statechart; formal gap: create-formal-verification-skill')
     note(root, 790, 1728, 'scope:small 越界（第二结果 / 跨 Module Interface）→ 升 scope:mmf 转 /to-spec' if zh else 'scope:small out-of-bounds → escalate to scope:mmf & /to-spec')

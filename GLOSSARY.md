@@ -47,6 +47,8 @@
 - **Write-Set Disjointness**：同一波次多张并发 ticket 的写入目标互不相交，可无冲突并行开发。
 - **技术负责人**：分配合同、核收各片证据并组织 MMF 验收的人。
 - **开发者**：按派发合同实现并交回本片证据的人。
+- **As-Built UI Baseline**：目标项目以真实源码、组件与 Design Tokens 为唯一真相源的 UI 现状基线，落点为 `DESIGN.md`（多应用仓经仓根 `AGENTS.md` 的 `设计基线：` 指针索引）。
+- **Wireflow**：描述多页面、弹层（`panels[]`）与流程步骤（`flows[]`）之间触发与跳转关系的机械可校验交互连线。
 
 ## 词条详情
 
@@ -161,6 +163,14 @@
 **开发者**
 : 接收一份派发合同，按其范围实现、运行聚焦检查并交回提交、结果和缺口。worker 指宿主启动的执行者，lane 指一次运行通道。
 : _Avoid_: worker、lane（指人时）。
+
+**As-Built UI Baseline**
+: 目标项目以真实源码、组件与 Design Tokens 为唯一真相源的 UI 现状基线，记录在 `DESIGN.md`（单应用放仓根，多应用仓按应用目录放置并在仓根 `AGENTS.md` 以 `设计基线：repo://...` 单行指针索引）。其中引用的组件路径、Token 源文件与页面路由必须在目标仓库内可解析（零悬空引用）；改版预览以此取材，不在代码外维护脱离源码的高保真母稿。
+: _Avoid_: UI 母稿、Figma 母稿、静态设计稿、设计基线副本。
+
+**Wireflow**
+: 预览方案中描述页面、弹层（`panels[]` 的 `from` / `fromSelector` / `parent`）与流程步骤（`flows[].steps[]` 的 `page` / `target`）之间触发与联动关系的机械可校验交互连线。多页面或含弹层方案由 `smyw --check` 与 `spec-preview build` 强制校验无悬空、无环且不可省略。
+: _Avoid_: 线框图、页面跳转草图、手绘连线。
 
 ## 待确认词汇
 

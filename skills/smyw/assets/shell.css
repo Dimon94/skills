@@ -880,6 +880,40 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
 }
 .ins-mono { font-family: var(--mono); font-size: 11.5px; }
 
+/* ---- Spec Contract Read-Only View ---- */
+.spec-pre {
+  margin: 0; padding: 14px 16px; background: #FAFAFA; border-bottom: 1px solid var(--border-subtle);
+  font: 400 11.5px/1.6 var(--mono); color: var(--text); white-space: pre-wrap; overflow-x: auto;
+}
+.spec-rule-row {
+  display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px;
+  padding: 9px 16px; border-top: 1px solid var(--border-subtle); align-items: baseline;
+}
+.spec-rule-row:first-child { border-top: 0; }
+.spec-rule-id {
+  font: 600 10.5px/16px var(--mono); color: var(--accent); background: var(--accent-bg);
+  border-radius: 4px; text-align: center; padding: 1px 4px;
+}
+.spec-rule-txt { font: 400 12.5px/18px var(--font); color: var(--text); }
+.spec-sc-cols, .spec-sc-tr {
+  display: grid; grid-template-columns: 44px 78px minmax(0, 1fr) 168px; column-gap: 12px; padding: 0 16px;
+}
+.spec-sc-cols {
+  height: 28px; align-items: center; background: #FAFAFA;
+  border-bottom: 1px solid var(--border-subtle); font: 500 10.5px/14px var(--font); color: var(--text-3);
+}
+.spec-sc-tr {
+  padding-top: 9px; padding-bottom: 9px; border-bottom: 1px solid var(--border-subtle); align-items: baseline;
+}
+.spec-sc-tr:last-child { border-bottom: 0; }
+.spec-meta-row {
+  display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px;
+  padding: 8px 16px; border-top: 1px solid var(--border-subtle); font: 400 12px/18px var(--font);
+}
+.spec-meta-row:first-child { border-top: 0; }
+.spec-meta-k { color: var(--text-2); font-weight: 500; }
+.spec-meta-v { color: var(--text); min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 11.5px; }
+
 /* ---- Figma Toast (above bottom toolbar, with inline Undo!) ---- */
 .toast {
   position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%); z-index: 90;

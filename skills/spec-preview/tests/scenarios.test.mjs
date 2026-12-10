@@ -45,9 +45,12 @@ function rejectsWith(result, code) {
   assert.ok(result.stderr.startsWith(`${code}\t`), result.stderr);
 }
 
+const specFixture = Buffer.from('## Business Flow\nT1\n## Dependencies\n- Blocked by: 无\n- Blocks: 无\n');
+
 function buildV1({ directory, run }) {
   assert.equal(stdoutOf(run('init')), directory);
   writeFileSync(join(directory, 'plan.json'), fixture);
+  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
   assert.equal(stdoutOf(run('build')), join(directory, 'plan.json'));
 }
 
@@ -58,13 +61,13 @@ function writeV2(directory, title = '保存任务备注') {
   writeFileSync(join(directory, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
 }
 
-test('R7 公开 CLI 只列出声明的八个命令', (t) => {
+test('R7 公开 CLI 只列出声明的九个命令', (t) => {
   const { run } = previewSession(t);
   for (const command of ['unknown', 'apply', 'archive']) {
     const result = run(command);
     rejectsWith(result, 'BLOCKED');
     assert.equal(result.stderr.trimEnd(),
-      'BLOCKED\t可用命令：init、build、confirm、changes、compare、delta、rekey、restore');
+      'BLOCKED\t可用命令：init、init-design、build、confirm、changes、compare、delta、rekey、restore');
   }
 });
 
@@ -76,8 +79,10 @@ test('S1 缓存目录校验方案并拒绝仓库内目标', (t) => {
   assert.equal(stdoutOf(run('init')), directory);
   const source = join(directory, 'plan.json');
   writeFileSync(source, fixture);
+  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
   assert.equal(stdoutOf(run('build')), source);
   assert.deepEqual(readFileSync(join(directory, 'plan-v1.json')), fixture);
+  assert.deepEqual(readFileSync(join(directory, 'spec-draft-v1.md')), specFixture);
 
   const repoCache = join(repo, 'dd-656-test-cache');
   for (const command of ['init', 'build']) {
@@ -132,8 +137,9 @@ test('S2 修改与确认后返回新版本和锁，兼容实时与导出两种�
   rejectsWith(run('confirm', {}, feedback('confirm')), 'MissingEvidence');
   stdoutOf(run('build'));
   const frozen = readFileSync(join(directory, 'plan-v2.json'));
+  const frozenSpec = readFileSync(join(directory, 'spec-draft-v2.md'));
   assert.equal(JSON.parse(frozen).pages[0].changes[0].title, '保存任务备注');
-  const lock = `Preview: v2 sha256:${createHash('sha256').update(frozen).digest('hex')}`;
+  const lock = `Preview: v2 sha256:${createHash('sha256').update(frozen).digest('hex')} spec-sha256:${createHash('sha256').update(frozenSpec).digest('hex')}`;
   writeFileSync(join(directory, 'plan.json'), JSON.stringify(JSON.parse(frozen)));
   const files = readdirSync(directory).sort();
   assert.equal(stdoutOf(run('confirm', {}, feedback('confirm'))), lock);
@@ -225,22 +231,24 @@ test('S5 已确认预览变更后旧锁失效', (t) => {
   writeV2(directory);
   stdoutOf(run('build'));
   const lock = stdoutOf(run('confirm', {}, feedback('confirm')));
-  assert.match(lock, /^Preview: v2 sha256:[a-f0-9]{64}$/);
-  const sha256 = lock.split('sha256:')[1];
+  assert.match(lock, /^Preview: v2 sha256:[a-f0-9]{64} spec-sha256:[a-f0-9]{64}$/);
+  const [, sha256, specSha256] = /sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(lock);
   const frozen = join(directory, 'plan-v2.json');
   const frozenBytes = readFileSync(frozen);
-  assert.deepEqual(JSON.parse(stdoutOf(run('changes', {}, '2', sha256))), [
+  assert.deepEqual(JSON.parse(stdoutOf(run('changes', {}, '2', sha256, specSha256))), [
     { id: 'task-note', kind: 'page', change: 'added' },
     { id: 'submit-note', kind: 'step', change: 'added' },
     { id: 'persist-note', kind: 'backend', change: 'added' },
   ]);
   const wrongSha = (sha256[0] === '0' ? '1' : '0') + sha256.slice(1);
-  rejectsWith(run('changes', {}, '2', wrongSha), 'PreviewLockMismatch');
+  rejectsWith(run('changes', {}, '2', wrongSha, specSha256), 'PreviewLockMismatch');
+  const wrongSpecSha = (specSha256[0] === '0' ? '1' : '0') + specSha256.slice(1);
+  rejectsWith(run('changes', {}, '2', sha256, wrongSpecSha), 'PreviewLockMismatch');
 
   const v3 = { ...JSON.parse(frozenBytes), version: 3 };
   writeFileSync(join(directory, 'plan.json'), JSON.stringify(v3, null, 2) + '\n');
   assert.deepEqual(readFileSync(frozen), frozenBytes);
-  rejectsWith(run('changes', {}, '2', sha256), 'PreviewLockMismatch');
+  rejectsWith(run('changes', {}, '2', sha256, specSha256), 'PreviewLockMismatch');
   const check = checkPreviewTickets(session, join(directory, 'plan.json'), lock, ['extra-note']);
   const errors = ticketErrors(check, 1);
   assert.equal(errors.length, 1, errors.join('\n'));
@@ -361,9 +369,12 @@ function compareAttachments(t, previousCompare = false) {
   const frozen = JSON.stringify({ ...JSON.parse(fixture), version: 2, summary: '确认版' });
   writeFileSync(join(directory, 'plan-v2.json'), frozen);
   writeFileSync(join(directory, 'plan.json'), frozen);
+  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
+  writeFileSync(join(directory, 'spec-draft-v2.md'), specFixture);
   const lock = stdoutOf(run('confirm', {}, feedback('confirm')));
   const sha256 = createHash('sha256').update(frozen).digest('hex');
-  assert.equal(lock, `Preview: v2 sha256:${sha256}`);
+  const specSha256 = createHash('sha256').update(specFixture).digest('hex');
+  assert.equal(lock, `Preview: v2 sha256:${sha256} spec-sha256:${specSha256}`);
   const planPath = stdoutOf(run('compare', {}, '2', sha256, asBuilt, verdicts));
   const files = ['下载的实现版.json', '下载的确认版.json'].map(name => join(home, name));
   writeFileSync(files[0], readFileSync(join(directory, 'compare', 'plan.json')));
@@ -416,6 +427,7 @@ test('S10 真实 smyw v0.3.0 校验通过并保留各版本归档', (t) => {
   const overrides = { SMYW_DIR: realSmyw };
   assert.equal(stdoutOf(run('init', overrides)), directory);
   writeFileSync(join(directory, 'plan.json'), fixture);
+  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
   assert.equal(stdoutOf(run('build', overrides)), join(directory, 'plan.json'));
   writeV2(directory, '保存任务备注');
   assert.equal(stdoutOf(run('build', overrides)), join(directory, 'plan.json'));
@@ -435,6 +447,7 @@ test('S10 真实 smyw v0.3.0 校验通过并保留各版本归档', (t) => {
 test('S11 预览文案不合规时报告位置', (t) => {
   const { directory, run } = previewSession(t);
   assert.equal(stdoutOf(run('init')), directory);
+  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
   const source = join(directory, 'plan.json');
   const plan = JSON.parse(fixture);
   plan.pages[0].changes[0].title = '确认Spec 预览';
@@ -464,6 +477,7 @@ test('S11 预览文案不合规时报告位置', (t) => {
 test('R9 在所有可见文案检查术语，允许词汇表正文使用过的多义词', (t) => {
   const { directory, run } = previewSession(t);
   stdoutOf(run('init'));
+  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
   const source = join(directory, 'plan.json');
   const plan = JSON.parse(fixture);
   Object.assign(plan, {
@@ -501,6 +515,7 @@ test('R9 词汇只取目标项目，不读取 Skill 仓的被跟踪文本', (t) 
   execFileSync('git', ['init', '-q', target]);
   const { directory, run } = previewSession(t, target);
   stdoutOf(run('init'));
+  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
   const plan = JSON.parse(fixture);
   plan.flows[0].name = '打开 blast-radius 预览';
   writeFileSync(join(directory, 'plan.json'), JSON.stringify(plan));
@@ -517,6 +532,7 @@ test('R9 词汇查找忽略外部 Git 环境并处理大于 1 MiB 的匹配', (t
   execFileSync('git', ['-C', target, 'add', 'terms.txt']);
   const { directory, run } = previewSession(t, target);
   stdoutOf(run('init'));
+  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
   const plan = JSON.parse(fixture);
   plan.flows[0].name = '打开 RepoLexeme 预览';
   writeFileSync(join(directory, 'plan.json'), JSON.stringify(plan));

@@ -20,6 +20,7 @@
 //   CHAIN: 校验位置参数 → 调用唯一命令单元 → 编码返回值或报告错误。
 // ==========================================================================
 import { init } from './commands/init.mjs';
+import { runInitDesign } from './commands/init-design.mjs';
 import { build } from './commands/build.mjs';
 import { confirm } from './commands/confirm.mjs';
 import { changes } from './commands/changes.mjs';
@@ -30,25 +31,26 @@ import { restore } from './commands/restore.mjs';
 import { PreviewError } from './preview-error.mjs';
 
 /** @typedef {{ repo: string, issue: string }} PreviewRef */
-/** @typedef {{ version: number, sha256: string }} PreviewLock */
+/** @typedef {{ version: number, sha256: string, specSha256: string }} PreviewLock */
 /** @typedef {{ id: string, kind: 'page' | 'node' | 'step' | 'backend', change: 'added' | 'removed' | 'modified' }} ChangeItem */
 /** @typedef {{ id: string, verdict: 'match' | 'deviation' | 'missing' | 'extra', evidence: { screenshot?: string, code?: string[] }, accepted?: string }} ItemVerdict */
 /** @typedef {{ id: string, kind: ChangeItem['kind'], change: ChangeItem['change'], before: DeltaEvidence, after: DeltaEvidence }} DeltaItem */
 /** @typedef {{ screenshot?: string, code?: string[], check?: string }} DeltaEvidence */
 
 const signatures = {
-  init:    { run: init,    args: ['ref'],                              format: String },
-  build:   { run: build,   args: ['ref'],                              format: String },
-  confirm: { run: confirm, args: ['ref', 'feedback'],                  format: formatLock },
-  changes: { run: changes, args: ['ref', 'lock'],                      format: JSON.stringify },
-  compare: { run: compare, args: ['ref', 'lock', 'as-built', 'verdicts'], format: String },
-  delta:   { run: delta,   args: ['ref', 'items'],                     format: String },
-  rekey:   { run: rekey,   args: ['ref', 'ref'] },
-  restore: { run: restore, args: ['ref', 'files'],                     format: String },
+  init:          { run: init,          args: ['ref'],                              format: String },
+  'init-design': { run: runInitDesign, args: ['optional-app-dir'],                 format: String },
+  build:         { run: build,         args: ['ref'],                              format: String },
+  confirm:       { run: confirm,       args: ['ref', 'feedback'],                  format: formatLock },
+  changes:       { run: changes,       args: ['ref', 'dual-lock'],                 format: JSON.stringify },
+  compare:       { run: compare,       args: ['ref', 'lock', 'as-built', 'verdicts'], format: String },
+  delta:         { run: delta,         args: ['ref', 'items'],                     format: String },
+  rekey:         { run: rekey,         args: ['ref', 'ref'] },
+  restore:       { run: restore,       args: ['ref', 'files'],                     format: String },
 };
 
-function formatLock({ version, sha256 }) {
-  return `Preview: v${version} sha256:${sha256}`;
+function formatLock({ version, sha256, specSha256 }) {
+  return `Preview: v${version} sha256:${sha256} spec-sha256:${specSha256}`;
 }
 
 function readLock(rawVersion, sha256) {
@@ -57,6 +59,14 @@ function readLock(rawVersion, sha256) {
     throw new PreviewError('BLOCKED', 'lock 需要正整数版本和 64 位小写 SHA-256');
   }
   return { version, sha256 };
+}
+
+function readDualLock(rawVersion, sha256, specSha256) {
+  const base = readLock(rawVersion, sha256);
+  if (!/^[a-f0-9]{64}$/.test(specSha256)) {
+    throw new PreviewError('BLOCKED', 'dual-lock 需要 64 位小写 spec-sha256');
+  }
+  return { ...base, specSha256 };
 }
 
 function readArray(value, name) {
@@ -73,7 +83,9 @@ function readArray(value, name) {
 
 const parameters = {
   ref: { words: ['repo', 'issue'], read: (repo, issue) => ({ repo, issue }) },
+  'optional-app-dir': { words: ['[app-dir]'], optional: true, read: (appDir = '') => String(appDir) },
   lock: { words: ['version', 'sha256'], read: readLock },
+  'dual-lock': { words: ['version', 'sha256', 'spec-sha256'], read: readDualLock },
   feedback: { words: ['feedback'], read: String },
   'as-built': { words: ['as-built'], read: String },
   verdicts: { words: ['verdicts-json'], read: value => readArray(value, 'verdicts') },
@@ -84,11 +96,14 @@ const parameters = {
 function parseArgs(command, args, signature) {
   const fields = signature.args.map(name => parameters[name]);
   const words = fields.flatMap(field => field.words);
-  if (args.length !== words.length || args.some(arg => !arg.trim())) {
+  const minArgs = fields.filter(f => !f.optional).flatMap(f => f.words).length;
+  const maxArgs = words.length;
+  if (args.length < minArgs || args.length > maxArgs || args.some(arg => !arg.trim())) {
     throw new PreviewError('BLOCKED', `用法：spec-preview.mjs ${command} ${words.map(word => `<${word}>`).join(' ')}`);
   }
   let offset = 0;
-  return fields.map(({ words, read }) => {
+  return fields.map(({ words, optional, read }) => {
+    if (optional && offset >= args.length) return read();
     const raw = args.slice(offset, offset + words.length);
     offset += words.length;
     return read(...raw);

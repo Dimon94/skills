@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const cli = fileURLToPath(new URL('../spec-preview.mjs', import.meta.url));
+const realSmyw = fileURLToPath(new URL('../../smyw', import.meta.url));
+const planFixture = readFileSync(new URL('fixtures/plan.json', import.meta.url));
+const confirmFeedback = fileURLToPath(new URL('fixtures/feedback-confirm.md', import.meta.url));
+
+function runCli(cwd, env, ...args) {
+  return spawnSync(process.execPath, [cli, ...args], { cwd, env, encoding: 'utf8', timeout: 15_000 });
+}
+
+test('S3 DESIGN.md 初始化零悬空引用，悬空引用报 DesignBaselineError 阻断归档（含 Monorepo 指针）', (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'design-baseline-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const cache = join(work, 'cache');
+  const appRepo = join(work, 'repo');
+  mkdirSync(join(appRepo, 'apps/web/src'), { recursive: true });
+  writeFileSync(join(appRepo, 'AGENTS.md'), '# Repo\n');
+  writeFileSync(join(appRepo, 'apps/web/src/tokens.css'), ':root {}\n');
+  const env = { ...process.env, HOME: work, XDG_CACHE_HOME: cache, SMYW_DIR: realSmyw };
+
+  // 1. Monorepo init-design 创建 apps/web/DESIGN.md 并在 AGENTS.md 写入单行指针
+  const initDesignRes = runCli(appRepo, env, 'init-design', 'apps/web');
+  assert.equal(initDesignRes.status, 0, initDesignRes.stderr);
+  assert.equal(initDesignRes.stdout.trim(), realpathSync(join(appRepo, 'apps/web/DESIGN.md')));
+  assert.match(readFileSync(join(appRepo, 'AGENTS.md'), 'utf8'), /^设计基线：repo:\/\/apps\/web\/DESIGN\.md$/m);
+
+  // 2. 合法 DESIGN.md 下 build 通过并写出双归档
+  const initRes = runCli(appRepo, env, 'init', 'demo-app', 'DD-1');
+  assert.equal(initRes.status, 0, initRes.stderr);
+  const dir = initRes.stdout.trim();
+  writeFileSync(join(dir, 'plan.json'), planFixture);
+  writeFileSync(join(dir, 'spec-draft.md'), '## Business Flow\nT1\n');
+  const okBuild = runCli(appRepo, env, 'build', 'demo-app', 'DD-1');
+  assert.equal(okBuild.status, 0, okBuild.stderr);
+  assert.equal(existsSync(join(dir, 'plan-v1.json')), true);
+  assert.equal(existsSync(join(dir, 'spec-draft-v1.md')), true);
+
+  // 3. 写入悬空引用后，build 以 DesignBaselineError 失败且不写 v2 归档
+  writeFileSync(join(appRepo, 'apps/web/DESIGN.md'), '# DESIGN\n- repo://apps/web/src/non-existent.tsx\n');
+  const v2 = { ...JSON.parse(planFixture), version: 2 };
+  writeFileSync(join(dir, 'plan.json'), JSON.stringify(v2));
+  const badBuild = runCli(appRepo, env, 'build', 'demo-app', 'DD-1');
+  assert.equal(badBuild.status, 1);
+  assert.match(badBuild.stderr, /^DesignBaselineError\t/);
+  assert.equal(existsSync(join(dir, 'plan-v2.json')), false);
+  assert.equal(existsSync(join(dir, 'spec-draft-v2.md')), false);
+});
+
+test('S5 双锁漂移检测：篡改 spec-draft.md 后旧锁立即报 PreviewLockMismatch，重构后恢复', (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'dual-lock-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const cache = join(work, 'cache');
+  const env = { ...process.env, HOME: work, XDG_CACHE_HOME: cache, SMYW_DIR: realSmyw };
+  const dir = runCli(work, env, 'init', 'demo-app', 'DD-2').stdout.trim();
+  const v2 = { ...JSON.parse(planFixture), version: 2 };
+  writeFileSync(join(dir, 'plan.json'), JSON.stringify(v2));
+  writeFileSync(join(dir, 'spec-draft.md'), '## Business Flow\nT1\n');
+  assert.equal(runCli(work, env, 'build', 'demo-app', 'DD-2').status, 0);
+
+  const lock = runCli(work, env, 'confirm', 'demo-app', 'DD-2', confirmFeedback).stdout.trim();
+  const [, planSha, specSha] = /Preview: v2 sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(lock);
+  assert.equal(runCli(work, env, 'changes', 'demo-app', 'DD-2', '2', planSha, specSha).status, 0);
+
+  // 仅修改 spec-draft.md 原始字节 → 旧双锁立即失效
+  writeFileSync(join(dir, 'spec-draft.md'), '## Business Flow\nT1\n- R1：新增规则\n');
+  const drifted = runCli(work, env, 'changes', 'demo-app', 'DD-2', '2', planSha, specSha);
+  assert.equal(drifted.status, 1);
+  assert.match(drifted.stderr, /^PreviewLockMismatch\t/);
+
+  // 修正并重跑 build → confirm 产出新双锁通过校验
+  assert.equal(runCli(work, env, 'build', 'demo-app', 'DD-2').status, 0);
+  const newLock = runCli(work, env, 'confirm', 'demo-app', 'DD-2', confirmFeedback).stdout.trim();
+  const [, newPlanSha, newSpecSha] = /Preview: v2 sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(newLock);
+  assert.notEqual(newSpecSha, specSha);
+  assert.equal(runCli(work, env, 'changes', 'demo-app', 'DD-2', '2', newPlanSha, newSpecSha).status, 0);
+});

@@ -1,0 +1,74 @@
+'use strict';
+
+// L3-L6: Model Config 解析 work（含模型组）并校验 review 矩阵；本 Adapter 只生成 T3 参数。
+// model/plan 每次现读配置。缺项或缺少 T3 provider 映射时失败，不能生成继承父模型的调用。
+// TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
+
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const PROVIDERS = {
+  claude: { instance: 'claudeAgent', effortKey: 'effort', prefix: '/' },
+  codex: { instance: 'codex', effortKey: 'reasoningEffort', prefix: '$' },
+  antigravity: { instance: 'antigravity', effortKey: 'thought_level', prefix: '/' },
+  pi: { instance: 'pi', effortKey: 'thinking', prefix: '/' },
+};
+
+function runSetup(args) {
+  const script = path.join(os.homedir(), '.agents', 'skills', 'delivery-pipeline-setup', 'scripts', 'model_config.py');
+  const result = spawnSync('python3', [script, ...args], { encoding: 'utf8' });
+  if (result.status !== 0) {
+    const detail = result.error?.message || (result.stdout || result.stderr || '').trim();
+    throw new Error(`模型配置解析失败（${args[1]}）：${detail}；请运行 delivery-pipeline-setup 核对`);
+  }
+  return JSON.parse(result.stdout);
+}
+
+function resolveConfiguredRole(key, env) {
+  const config = env.T3CODE_AUTOPILOT_MODEL_ROLES || path.join(os.homedir(), '.config', 'delivery-pipeline', 'model-roles.json');
+  const [kind, task, axis] = key.split('.');
+  if (kind === 'work') {
+    return runSetup(['resolve', config, task]);
+  }
+  const snapshot = runSetup(['show', config]);
+  if (!snapshot.validation.valid) {
+    throw new Error(`模型配置 ${config}：${snapshot.file_state} ${snapshot.validation.errors.join('；')}；请运行 delivery-pipeline-setup 核对`);
+  }
+  return snapshot.config.review[task][axis];
+}
+
+function configKey(flags, taskDefault, reviewRequired = false) {
+  const { task, 'review-scope': scope, axis } = flags;
+  if (reviewRequired || scope || axis) {
+    if (task || !['implementation', 'whole-change'].includes(scope) || !['standards', 'spec'].includes(axis)) {
+      throw new Error('审查派发需要 --review-scope <implementation|whole-change> 和 --axis <standards|spec>');
+    }
+    return `review.${scope}.${axis}`;
+  }
+  const chosen = task || taskDefault;
+  if (typeof chosen !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(chosen)) {
+    throw new Error('模型路由需要显式 --task <任务类型>');
+  }
+  return `work.${chosen}`;
+}
+
+function dispatchModel(key, role, launch) {
+  if (!role) throw new Error(`模型配置缺少 ${key}`);
+  const { agent, model, effort } = role;
+  const provider = Object.hasOwn(PROVIDERS, agent) && PROVIDERS[agent];
+  if (!provider) throw new Error(`模型配置 ${key} 的 agent "${agent}" 没有 T3 provider 映射`);
+  const options = { [provider.effortKey]: effort };
+  const launch_args = launch === 'top'
+    ? { modelSelection: { provider: provider.instance, instanceId: provider.instance, model, options } }
+    : { target: { providerInstanceId: provider.instance, model, options } };
+  return { model_route: { key, agent, model, effort }, skill_prefix: provider.prefix, launch_args };
+}
+
+function assertDispatchedModel(route, child) {
+  const expected = `${PROVIDERS[route.agent].instance}/${route.model}`;
+  const actual = `${child.providerInstanceId || 'Unknown'}/${child.model || 'Unknown'}`;
+  if (actual !== expected) throw new Error(`${route.key} 预期 ${expected}，线程读回 ${actual}；请用计划的 launch_args 启动`);
+}
+
+module.exports = { resolveConfiguredRole, configKey, dispatchModel, assertDispatchedModel };

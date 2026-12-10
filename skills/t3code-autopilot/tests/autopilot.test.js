@@ -15,7 +15,16 @@ const ROLES = {
   work: {
     planning: { agent: 'claude', model: 'claude-opus-5-5', effort: 'medium' },
     backend: { agent: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh' },
+    testing: { agent: 'codex', model: 'gpt-6.2-sol', effort: 'low' },
+    research: { agent: 'codex', model: 'gpt-6.2-astra', effort: 'high' },
+    design: { agent: 'claude', model: 'claude-sonnet-5-5', effort: 'medium' },
     odd: { agent: 'mystery', model: 'x' },
+  },
+  review: {
+    'whole-change': {
+      standards: { agent: 'claude', model: 'claude-sonnet-5-5', effort: 'high' },
+      spec: { agent: 'antigravity', model: 'gemini-4-neon', effort: 'medium' },
+    },
   },
 };
 
@@ -27,7 +36,7 @@ function harness(threads = {}, owner = EPIC_OWNER) {
     showThread: (id) => threads[id] || null,
     syncIssue: (issue, target) => { calls.sync.push([issue, target]); return { issue, target }; },
     mapFrontier: () => ({ frontier: [] }),
-    modelRoles: () => ROLES,
+    resolveRole: (key) => key.split('.').reduce((object, part) => object?.[part], ROLES),
     ownedTree: (repo, worktree, base) => ({ repo, path: worktree, ref: 'refs/heads/t3/x', target: `refs/heads/${base}` }),
     retireTree: (tree) => { calls.retire.push(tree.path); },
     ensureSentinel: (opts) => { sentinelAlive = true; calls.sentinelEnsure.push(opts); return { label: `com.dverity.t3code-autopilot.t3code.${opts.threadId}`, log: '/tmp/s.log', already_running: false, pid: 42 }; },
@@ -44,11 +53,11 @@ function topThread(gid, title, extra = {}) {
   const firstUserText = Object.prototype.hasOwnProperty.call(extra, 'firstUserText')
     ? extra.firstUserText
     : `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "..." }) 汇报`;
-  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: null, worktreePath: '/wt/a', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, firstUserText, ...extra };
+  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: null, worktreePath: '/wt/a', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, firstUserText, providerInstanceId: 'claudeAgent', model: 'claude-opus-5-5', ...extra };
 }
 
 function subThread(parent, gid, title, extra = {}) {
-  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: parent, worktreePath: '/wt/sub', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, ...extra };
+  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: parent, worktreePath: '/wt/sub', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, providerInstanceId: 'codex', model: 'gpt-6.2-sol', ...extra };
 }
 
 function planAndRegisterMmf(h, { id = 'm2', issue = 'DD-778', threadId = 'mmf-2', seq = '2', extra = {}, readOnly = false } = {}) {
@@ -56,7 +65,7 @@ function planAndRegisterMmf(h, { id = 'm2', issue = 'DD-778', threadId = 'mmf-2'
   h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Coord] DD-725 经营MVP');
   h.threads[threadId] = topThread(plan.group.id, plan.title, extra);
   const where = readOnly ? ['--read-only'] : ['--repo', '/repo', '--base', 'main'];
-  h.run('register', '--id', id, '--task-id', 't1', '--child', threadId, '--issue', issue, '--epic', 'DD-725', '--stage', 'mmf', '--seq', seq, ...where);
+  h.run('register', '--plan-id', plan.plan_id, '--id', id, '--task-id', 't1', '--child', threadId, '--issue', issue, '--epic', 'DD-725', '--stage', 'mmf', '--seq', seq, ...where);
   return plan;
 }
 
@@ -85,16 +94,57 @@ test('Map 分组与 SubAgent 命名规则：Search 走 subagent，Grill/Proto �
   assert.equal(g.launch, 'top');
 });
 
-test('plan 按模型配置给出 target 与技能前缀；fix/dev/repair 要求显式 --task', () => {
+test('顶层 plan 给出原生 modelSelection 与技能前缀；fix 要求显式 --task', () => {
   const h = harness();
   const plan = h.run('plan', '--stage', 'fix', '--task', 'backend', '--issue', 'JB-3', '--label', '终态修复', '--group-label', '终态修复').output;
   assert.equal(plan.group.name, 'Fix JB-3 终态修复');
   assert.equal(plan.title, '[Fix] JB-3 终态修复');
   assert.equal(plan.launch, 'top');
-  assert.deepEqual(plan.target, { providerInstanceId: 'codex', model: 'gpt-6.2-sol', options: { reasoningEffort: 'xhigh' } });
+  assert.deepEqual(plan.launch_args, {
+    modelSelection: { instanceId: 'codex', provider: 'codex', model: 'gpt-6.2-sol', options: { reasoningEffort: 'xhigh' } },
+  });
   assert.equal(plan.skill_prefix, '$');
   assert.throws(() => h.run('plan', '--stage', 'fix', '--issue', 'JB-4', '--label', '终态修复', '--group-label', '终态修复'), /显式 --task/);
   assert.throws(() => h.run('plan', '--stage', 'fix', '--task', 'odd', '--issue', 'JB-4', '--label', '终态修复', '--group-label', '终态修复'), /没有 T3 provider/);
+});
+
+test('Spec 会话派测试与跨 Harness 开发时使用各自配置，拒绝继承 Spec 模型的线程', () => {
+  const h = harness();
+  const mmf = planAndRegisterMmf(h);
+  const plan = (stage, issue, ...args) => h.runAs('mmf-2', 'plan', '--stage', stage, '--issue', issue,
+    '--epic', 'DD-725', '--label', '验证行为', ...args).output;
+  const testing = plan('test', 'DD-785');
+  assert.deepEqual(testing.launch_args, {
+    target: { providerInstanceId: 'codex', model: 'gpt-6.2-sol', options: { reasoningEffort: 'low' } },
+  });
+  const dev = plan('dev', 'DD-786', '--task', 'backend');
+  const register = () => h.runAs('mmf-2', 'register', '--plan-id', dev.plan_id, '--id', 'dd-786', '--task-id', 't2', '--child', 'dev',
+    '--issue', 'DD-786', '--epic', 'DD-725', '--stage', 'dev', '--read-only');
+  h.threads.dev = subThread('mmf-2', mmf.group.id, dev.title, { providerInstanceId: 'claudeAgent', model: 'claude-opus-5-5' });
+  assert.throws(register, /work\.backend.*claudeAgent\/claude-opus-5-5/);
+  assert.deepEqual(h.calls.sync, [['DD-778', 'started']]);
+  Object.assign(h.threads.dev, { providerInstanceId: 'codex', model: 'gpt-6.2-sol' });
+  h.deps.resolveRole = () => { throw new Error('登记不得重选已启动线程的模型'); };
+  assert.equal(register().output.model_route.key, 'work.backend');
+});
+
+test('同票审查双轴各自冻结模型；临时跨 Harness task 使用同一配置项', () => {
+  const h = harness();
+  const mmf = planAndRegisterMmf(h);
+  const review = ['--review-scope', 'whole-change'];
+  const plan = (axis) => h.runAs('mmf-2', 'plan', '--stage', 'review', '--issue', 'DD-785', '--epic', 'DD-725',
+    '--label', '双轴审查', ...review, '--axis', axis).output;
+  const standards = plan('standards');
+  const spec = plan('spec');
+  const selection = h.run('model', '--launch', 'subagent', ...review, '--axis', 'spec').output;
+  assert.deepEqual(selection.launch_args, {
+    target: { providerInstanceId: 'antigravity', model: 'gemini-4-neon', options: { thought_level: 'medium' } },
+  });
+  assert.deepEqual(spec.launch_args, selection.launch_args);
+  h.threads.review = subThread('mmf-2', mmf.group.id, standards.title, { providerInstanceId: 'claudeAgent', model: 'claude-sonnet-5-5' });
+  const args = ['register', '--id', 'standards', '--task-id', 't2', '--child', 'review', '--issue', 'DD-785', '--epic', 'DD-725', '--stage', 'review', '--read-only'];
+  assert.throws(() => h.runAs('mmf-2', ...args), /缺少.*模型计划/);
+  assert.equal(h.runAs('mmf-2', ...args, '--plan-id', standards.plan_id).output.model_route.key, 'review.whole-change.standards');
 });
 
 test('[反例1] 拒绝 SubAgent 再派生 SubAgent（最大深度 1）', () => {
@@ -122,7 +172,7 @@ test('[反例2] 拒绝同一 Epic 出现第二个总控线程，但允许已登�
   assert.equal(devPlan.launch, 'subagent');
   assert.equal(devPlan.title, '[Dev] DD-785 路由总线');
   h.threads['dev-785'] = subThread('mmf-2', plan.group.id, devPlan.title);
-  h.runAs('mmf-2', 'register', '--id', 'dd-785', '--task-id', 't2', '--child', 'dev-785', '--issue', 'DD-785', '--epic', 'DD-725', '--stage', 'dev', '--repo', '/repo', '--base', 'main');
+  h.runAs('mmf-2', 'register', '--plan-id', devPlan.plan_id, '--id', 'dd-785', '--task-id', 't2', '--child', 'dev-785', '--issue', 'DD-785', '--epic', 'DD-725', '--stage', 'dev', '--repo', '/repo', '--base', 'main');
   assert.equal(h.runAs('mmf-2', 'poll').output.working, 1);
 });
 
@@ -138,7 +188,7 @@ test('[反例3] 拒绝总控自身未入组，或单总控混跑两个分组', (
   );
   // 历史反例：同一总控既跑 DD-725 又跑独立 Fix #166
   h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Coord] DD-725 经营MVP');
-  h.run('register', '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'DD-766', '--epic', 'DD-725', '--stage', 'mmf', '--seq', '1', '--read-only');
+  h.run('register', '--plan-id', plan.plan_id, '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'DD-766', '--epic', 'DD-725', '--stage', 'mmf', '--seq', '1', '--read-only');
   assert.throws(
     () => h.run('plan', '--stage', 'fix', '--task', 'backend', '--issue', 'https://github.com/Dimon94/keyveil/issues/166', '--label', '终态修复', '--group-label', '终态修复'),
     /已持有分组/,
@@ -166,7 +216,7 @@ test('[反例4] 拒绝错用启动方式（MMF 用 delegate_task / Dev 用 t3_th
 
   // 登记正常 MMF 后，Dev 错用顶层会话（parentThreadId 为 null）
   h.threads['mmf-2'] = topThread(plan.group.id, plan.title);
-  h.run('register', '--id', 'm2', '--task-id', 't1', '--child', 'mmf-2', '--issue', 'DD-778', '--epic', 'DD-725', '--stage', 'mmf', '--seq', '2', '--read-only');
+  h.run('register', '--plan-id', plan.plan_id, '--id', 'm2', '--task-id', 't1', '--child', 'mmf-2', '--issue', 'DD-778', '--epic', 'DD-725', '--stage', 'mmf', '--seq', '2', '--read-only');
   h.threads['dev-as-top'] = topThread(plan.group.id, '[Dev] DD-785 路由总线');
   assert.throws(
     () => h.runAs('mmf-2', 'register', '--id', 'bad-dev', '--task-id', 't2', '--child', 'dev-as-top', '--issue', 'DD-785', '--epic', 'DD-725', '--stage', 'dev', '--read-only'),
@@ -177,8 +227,9 @@ test('[反例4] 拒绝错用启动方式（MMF 用 delegate_task / Dev 用 t3_th
 test('[反例5] 禁止 set-stage 把子线程原地改成顶层阶段', () => {
   const h = harness();
   const plan = planAndRegisterMmf(h);
+  const devPlan = h.runAs('mmf-2', 'plan', '--stage', 'dev', '--task', 'backend', '--issue', 'DD-785', '--epic', 'DD-725', '--label', '路由总线').output;
   h.threads['dev-785'] = subThread('mmf-2', plan.group.id, '[Dev] DD-785 路由总线');
-  h.runAs('mmf-2', 'register', '--id', 'dd-785', '--task-id', 't2', '--child', 'dev-785', '--issue', 'DD-785', '--epic', 'DD-725', '--stage', 'dev', '--read-only');
+  h.runAs('mmf-2', 'register', '--plan-id', devPlan.plan_id, '--id', 'dd-785', '--task-id', 't2', '--child', 'dev-785', '--issue', 'DD-785', '--epic', 'DD-725', '--stage', 'dev', '--read-only');
   assert.throws(() => h.runAs('mmf-2', 'set-stage', '--id', 'dd-785', '--stage', 'mmf'), /不能跨拓扑/);
 });
 
@@ -251,7 +302,7 @@ test('[反例6] 顶层会话缺少 t3_thread_send 回报合同时 register 拒�
   h.threads['epic-ok'] = topThread(epicPlan.group.id, epicPlan.title, {
     firstUserText: `/to-epic ...\n${epicPlan.callback_prompt}`,
   });
-  const reg = h.run('register', '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-ok', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only').output;
+  const reg = h.run('register', '--plan-id', epicPlan.plan_id, '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-ok', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only').output;
   assert.equal(reg.sentinel.pid, 42);
   assert.equal(h.calls.sentinelEnsure.length, 1);
   assert.equal(h.calls.sentinelEnsure[0].namespace, 't3code-autopilot');
@@ -266,7 +317,7 @@ test('[反例7] 顶层会话 completed 且漏调 t3_thread_send 时，代码哨�
     status: 'completed',
     tail: '已完成 Epic 2 立项，NEXT: to-spec M2-CLI, M2-SSH',
   });
-  h.run('register', '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-ok', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only');
+  h.run('register', '--plan-id', epicPlan.plan_id, '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-ok', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only');
 
   // 哨兵掉线时 poll 报 sentinel_needed，watch 可恢复
   h.setSentinelAlive(false);
@@ -317,17 +368,17 @@ test('[反例8] 调度者发起调度前未按规范改名时 register 拒绝；
 
   // 本身已带 [Epic] 角色前缀的总控直接放行，无需强改成 [Coord]
   h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Epic] #182 M2并行替换');
-  h.run('register', '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '1', '--read-only');
+  h.run('register', '--plan-id', plan.plan_id, '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '1', '--read-only');
 
   // 纯调度会话改名为 [Coord] 后同样放行
   const plan2 = h.run('plan', '--stage', 'mmf', '--seq', '2', '--issue', 'https://github.com/Dimon94/keyveil/issues/189', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '远端引擎 M2-SSH').output;
   h.threads[EPIC_OWNER] = topThread(plan.group.id, plan2.owner_title);
   h.threads['mmf-2'] = topThread(plan.group.id, plan2.title);
-  h.run('register', '--id', 'm2', '--task-id', 't2', '--child', 'mmf-2', '--issue', 'https://github.com/Dimon94/keyveil/issues/189', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '2', '--read-only');
+  h.run('register', '--plan-id', plan2.plan_id, '--id', 'm2', '--task-id', 't2', '--child', 'mmf-2', '--issue', 'https://github.com/Dimon94/keyveil/issues/189', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '2', '--read-only');
 
   // 已登记的 MMF 顶层会话（[M1] ...）派生 Dev SubAgent 时，owner_title 为 null 且不要求改名为 [Epic]
   const devPlan = h.runAs('mmf-1', 'plan', '--stage', 'dev', '--task', 'backend', '--issue', 'https://github.com/Dimon94/keyveil/issues/183', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '命令解析').output;
   assert.equal(devPlan.owner_title, null);
   h.threads['dev-183'] = subThread('mmf-1', plan.group.id, devPlan.title);
-  h.runAs('mmf-1', 'register', '--id', 'd183', '--task-id', 't2', '--child', 'dev-183', '--issue', 'https://github.com/Dimon94/keyveil/issues/183', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'dev', '--read-only');
+  h.runAs('mmf-1', 'register', '--plan-id', devPlan.plan_id, '--id', 'd183', '--task-id', 't2', '--child', 'dev-183', '--issue', 'https://github.com/Dimon94/keyveil/issues/183', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'dev', '--read-only');
 });

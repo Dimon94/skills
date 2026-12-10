@@ -10,7 +10,7 @@
 //   schedule_task 由总控 agent 调用；本 CLI 给参数（plan，含调度者 owner_title 与顶层 callback_prompt）、事后核验
 //   （register 回读总控与目标线程分组、深度、标题前缀及顶层首条消息回报合同，并为顶层 lane 自动拉起哨兵），
 //   哨兵仅在活跃 lane 状态变化时经 `t3 thread send` 唤醒父总控。
-// - 命令：plan | register | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
+// - 命令：model | plan | register | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
 //   heartbeat | frontier | sync-issue | list。
 // - 账本：~/.config/t3code-autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
 // - 状态同步：register → started；set-stage awaiting_merge → review；set-stage done → 回收工作树后 done。
@@ -29,12 +29,13 @@ const { ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeou
 const { syncIssueState, readMapFrontier, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
 const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv } = require('../../herdr-autopilot/scripts/watch.js');
 const lanes = require('./lanes.js');
+const { resolveConfiguredRole, configKey, dispatchModel } = require('./model-routing.js');
 
 const SESSION = 't3code';
 const NAMESPACE = 't3code-autopilot';
 const WAKE_HINT = '按 t3code-autopilot 主循环第 3 步分诊处理。';
 const TAIL_CHARS = 600;
-const UNLOCKED = new Set(['--help', '-h', 'list', 'sync-issue', 'frontier', 'sentinel']);
+const UNLOCKED = new Set(['--help', '-h', 'list', 'sync-issue', 'frontier', 'sentinel', 'model']);
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -51,12 +52,6 @@ function parseArgs(argv) {
 
 function defaultLedgerPath() {
   return path.join(os.homedir(), '.config', 't3code-autopilot', 'ledger.json');
-}
-
-function defaultModelRoles() {
-  const file = process.env.T3CODE_AUTOPILOT_MODEL_ROLES ||
-    path.join(os.homedir(), '.config', 'delivery-pipeline', 'model-roles.json');
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
 // t3 thread show 的线程字段 + 最后一条消息尾部 + 首条用户消息；线程不存在时返回 null。
@@ -77,7 +72,7 @@ function defaultShowThread(threadId, env = process.env, messageLimit = 1) {
 function defaultDeps() {
   return {
     showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier,
-    modelRoles: defaultModelRoles, ownedTree, retireTree,
+    resolveRole: resolveConfiguredRole, ownedTree, retireTree,
     ensureSentinel, sentinelRegistered, retireSentinel,
   };
 }
@@ -177,7 +172,7 @@ function frontier(ledger, flags, deps) {
 }
 
 const COMMANDS = {
-  plan: (ledger, flags, env, deps) => lanes.planLane(ledger, deps.modelRoles(), flags, herdrLedger.callerThread(flags, env)),
+  plan: (ledger, flags, env, deps) => lanes.planLane(ledger, (key) => deps.resolveRole(key, env), flags, herdrLedger.callerThread(flags, env)),
   register,
   poll,
   watch,
@@ -191,8 +186,14 @@ const COMMANDS = {
 
 function runCli(argv, env = process.env, deps = defaultDeps()) {
   const { command, flags } = parseArgs(argv);
-  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: { commands: [...Object.keys(COMMANDS), 'sentinel', 'frontier', 'sync-issue', 'list'] } };
+  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: { commands: [...Object.keys(COMMANDS), 'model', 'sentinel', 'frontier', 'sync-issue', 'list'] } };
   if (command === 'sync-issue') return { exitCode: 0, output: deps.syncIssue(String(flags.issue || '').trim(), String(flags.target || '').trim()) };
+  if (command === 'model') {
+    const launch = flags.launch;
+    if (!['top', 'subagent'].includes(launch)) throw new Error('model 需要 --launch <top|subagent>');
+    const key = configKey(flags);
+    return { exitCode: 0, output: dispatchModel(key, deps.resolveRole(key, env), launch) };
+  }
   const ledgerPath = flags.ledger || defaultLedgerPath();
   if (command === 'sentinel') {
     const threadId = herdrLedger.callerThread(flags, env);

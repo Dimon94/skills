@@ -23,7 +23,7 @@ disable-model-invocation: true
 - 本地可逆交付自动收尾：在任务工作树验证通过后，若项目允许本地集成（未规定 `main` 仅经 PR/MR 前进），自动执行 `git-commit` + `git-rebase-main` 合回 `main`（含 `worktree.sh gc --apply` 回收任务树），无需人手触发；推送、建 PR、合并 PR（`git-push-pr`、`gh-merge-pr`）等远端动作仍只在用户明确要求时执行；用户说“推送远程”时按[推送远程](#推送远程)选路线。
 - 调度或实施带 tracker Issue 的任务时，开工同步置为 `In Progress`（并推升未开始的父 Spec/Epic）、待合入置为 `In Review`、验收合入后关闭直接 Issue 为 `Done` 并回读确认（`herdr-autopilot` 由脚本门禁自动执行；存在外部上线验收门时显式保留并说明原因）。
 - 已确认、可复用的失败教训：用 `postmortem` 记录。要从失败链路改进 agent 环境：用 `retro`。同一类错误在仓库里被纠正第二次：建议用户运行 `/correct`。
-- 拉子代理或委派任何 agent 前：按[选模型](#选模型)现读模型配置再分配。
+- 拉子代理、启动新会话或委派其他 Harness 前，按[选模型](#选模型)为本次工作选配置。
 - 任务中途发现某个 skill 坏了：单独报告位置和原因，不悄悄绕过。
 
 ## 推送远程
@@ -111,7 +111,7 @@ disable-model-invocation: true
 
 ### 选模型
 
-每次拉子代理或委派 agent（原生子代理、跨 provider 委派、lane、审查 worker）前，现读（Claude 装了 `scripts/install-hooks.cjs` 后，派发调用会自动带上映射） `/delivery-pipeline-setup` 维护的 `~/.config/delivery-pipeline/model-roles.json`，按它分配：
+在 T3 Code 内，按 [t3code-autopilot 的模型路由](../t3code-autopilot/SKILL.md#模型路由)生成当次 `launch_args`。已由 delivery-pipeline transport 管理的 lane 使用该 transport 的启动入口。其他宿主每次派发前现读 `delivery-pipeline-setup` 维护的 `~/.config/delivery-pipeline/model-roles.json`。Claude 的 `scripts/install-hooks.cjs` 只提供配置提示，调用方仍需传模型。
 
 1. 归类：按 `delivery-pipeline` 的 `references/frontier-lanes.md` Task Binding 表把任务对到 `work.<类型>`；只读调研对 `work.research`；审查对 `review.<implementation|whole-change>.<standards|spec>`。
 2. 启动：照该项的 `{agent, model, effort}` 起。`agent` 与当前会话同一 harness 时用原生子代理工具并传 `model`；不同时走宿主的跨 provider 委派。

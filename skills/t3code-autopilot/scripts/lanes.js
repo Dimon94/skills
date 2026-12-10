@@ -16,12 +16,14 @@
 //      owner_title（"[Coord] <Key> <简写>"），登记时放行本分组角色前缀或 [Coord]；
 //   5. 顶层回报合同受门禁保护：plan 为所有 launch==="top" 输出 callback_prompt，
 //      register 校验目标顶层会话首条用户消息包含 t3_thread_send 与父总控 threadId。
+//   6. plan 冻结每条待启动 lane 的模型路由；register 核对线程的 provider/model 后消费计划。
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
 // ============================================================================
 
 const crypto = require('node:crypto');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { displayWidth, extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
+const { configKey, dispatchModel, assertDispatchedModel } = require('./model-routing.js');
 
 const { ISSUE_RE } = herdrLedger;
 const MAX_GROUP_COLS = 24;
@@ -38,24 +40,17 @@ const COORD_TAG = 'Coord';
 // ----------------------------------------------------------------------------
 const STAGE_SPEC = {
   map:    { launch: 'top',      groupKind: 'map',  tag: 'Map',    task: 'planning' },
-  grill:  { launch: 'top',      groupKind: 'map',  tag: 'Grill',  task: 'planning' },
-  proto:  { launch: 'top',      groupKind: 'map',  tag: 'Proto',  task: 'planning' },
-  search: { launch: 'subagent', groupKind: 'map',  tag: 'Search', task: 'planning' },
+  grill:  { launch: 'top',      groupKind: 'map',  tag: 'Grill',  task: 'design' },
+  proto:  { launch: 'top',      groupKind: 'map',  tag: 'Proto',  task: 'design' },
+  search: { launch: 'subagent', groupKind: 'map',  tag: 'Search', task: 'research' },
   epic:   { launch: 'top',      groupKind: 'epic', tag: 'Epic',   task: 'planning' },
   mmf:    { launch: 'top',      groupKind: 'epic', tag: 'MMF',    task: 'planning' },
   dev:    { launch: 'subagent', groupKind: 'epic', tag: 'Dev',    task: null },
   merge:  { launch: 'subagent', groupKind: 'epic', tag: 'Merge',  task: 'backend' },
-  test:   { launch: 'subagent', groupKind: 'epic', tag: 'Test',   task: 'backend' },
-  review: { launch: 'subagent', groupKind: 'epic', tag: 'Review', task: 'planning' },
+  test:   { launch: 'subagent', groupKind: 'epic', tag: 'Test',   task: 'testing' },
+  review: { launch: 'subagent', groupKind: 'epic', tag: 'Review', task: null },
   repair: { launch: 'subagent', groupKind: 'epic', tag: 'Repair', task: null },
   fix:    { launch: 'top',      groupKind: 'fix',  tag: 'Fix',    task: null },
-};
-
-const PROVIDERS = {
-  claude:      { providerInstanceId: 'claudeAgent', effortKey: 'effort',          skillPrefix: '/' },
-  codex:       { providerInstanceId: 'codex',       effortKey: 'reasoningEffort', skillPrefix: '$' },
-  antigravity: { providerInstanceId: 'antigravity', effortKey: 'thought_level',   skillPrefix: '/' },
-  pi:          { providerInstanceId: 'pi',          effortKey: 'thinking',        skillPrefix: '/' },
 };
 
 function requireStage(raw) {
@@ -162,27 +157,13 @@ function ensureGroup(ledger, ref, groupLabel, caller, spec) {
   return group;
 }
 
-function resolveTarget(roles, stage, spec, task) {
-  const chosen = String(task || spec.task || '').trim();
-  if (!chosen) throw new Error(`stage "${stage}" 没有默认任务类型，需要显式 --task`);
-  const role = roles?.work?.[chosen];
-  if (!role) throw new Error(`模型配置缺少 work.${chosen}`);
-  const provider = PROVIDERS[role.agent];
-  if (!provider) throw new Error(`模型配置 work.${chosen} 的 agent "${role.agent}" 没有 T3 provider 映射`);
-  const options = role.effort ? { [provider.effortKey]: role.effort } : {};
-  return {
-    task: chosen,
-    skill_prefix: provider.skillPrefix,
-    target: { providerInstanceId: provider.providerInstanceId, model: role.model, options },
-  };
-}
-
 function topCallbackPrompt(owner, stage) {
   const base = `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
+  const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base} 本 MMF 按无人值守自动调度执行（planning_mode: auto、spec_review: auto）：Spec 审核与预览确认、拆票、实施与推远程 PR 全程自动推进，无需停下等人工审 Spec，仅在最终 PR 合入前（awaiting_merge）回报总控由人确认合并。`;
+    return `${base}${routing} 本 MMF 按无人值守自动调度执行（planning_mode: auto、spec_review: auto）：Spec 审核与预览确认、拆票、实施与推远程 PR 全程自动推进，无需停下等人工审 Spec，仅在最终 PR 合入前（awaiting_merge）回报总控由人确认合并。`;
   }
-  return base;
+  return base + routing;
 }
 
 function ownerTitleForGroup(group) {
@@ -193,7 +174,7 @@ function ownerTitleForGroup(group) {
   return `[${COORD_TAG}] ${rest}`;
 }
 
-function planLane(ledger, roles, flags, caller) {
+function planLane(ledger, resolveRole, flags, caller) {
   const { stage, spec } = requireStage(flags.stage);
   const issue = requireIssue(flags.issue, '--issue');
   const ref = resolveGroupRef(stage, spec, flags, issue);
@@ -203,7 +184,19 @@ function planLane(ledger, roles, flags, caller) {
   const isMmfCaller = spec.groupKind === 'epic' && spec.launch === 'subagent' && isRegisteredMmf(ledger, group.group_key, caller);
   const owner_title = isMmfCaller ? null : ownerTitleForGroup(group);
   const callback_prompt = spec.launch === 'top' ? topCallbackPrompt(caller, stage) : null;
-  return { issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, title, owner_title, group, callback_prompt, ...resolveTarget(roles, stage, spec, flags.task) };
+  const key = configKey(flags, spec.task, stage === 'review');
+  const selection = dispatchModel(key, resolveRole(key, flags), spec.launch);
+  const plan_id = crypto.randomUUID();
+  const plans = ledger.model_plans ??= {};
+  plans[plan_id] = { caller, group: group.id, stage, tag, issue, route: selection.model_route };
+  return { plan_id, issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, title, owner_title, group, callback_prompt, ...selection };
+}
+
+function registrationRoute(plan, { owner, group, stage, tag, issue }) {
+  if (!plan || plan.caller !== owner || plan.group !== group.id || plan.stage !== stage || plan.tag !== tag || plan.issue !== issue) {
+    throw new Error(`缺少 ${issue} ${stage} 的匹配模型计划；先跑 ap plan，用 launch_args 启动并传 --plan-id`);
+  }
+  return plan.route;
 }
 
 function assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, isMmfCaller }) {
@@ -255,9 +248,12 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
   const isMmfCaller = spec.groupKind === 'epic' && spec.launch === 'subagent' && isRegisteredMmf(ledger, group.group_key, owner);
   assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, isMmfCaller });
   assertGroupCaller(ledger, group, spec, owner);
+  const planId = flags['plan-id'];
+  const model_route = registrationRoute(ledger.model_plans?.[planId], { owner, group, stage, tag, issue });
+  assertDispatchedModel(model_route, childSnap);
   const now = new Date().toISOString();
   const lane = {
-    id, issue, group_key: ref.groupKey, stage, launch: spec.launch, tag,
+    id, issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, model_route,
     task_id: requireText(flags['task-id'], '--task-id'),
     thread_id: childSnap.threadId,
     owner_thread: owner,
@@ -271,6 +267,7 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
     updated_at: now,
   };
   ledger.lanes[id] = lane;
+  delete ledger.model_plans[planId];
   return lane;
 }
 
@@ -344,6 +341,6 @@ function activeOwned(ledger, owner) {
 }
 
 module.exports = {
-  STAGE_SPEC, PROVIDERS, DEFAULT_STALL_MINUTES,
-  groupId, resolveTarget, planLane, registerLane, setLaneStage, adoptLaneWithGroup, classify, pollLanes, activeOwned,
+  STAGE_SPEC, DEFAULT_STALL_MINUTES,
+  groupId, planLane, registerLane, setLaneStage, adoptLaneWithGroup, classify, pollLanes, activeOwned,
 };

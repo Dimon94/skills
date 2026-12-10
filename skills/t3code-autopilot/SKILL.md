@@ -8,6 +8,15 @@ disable-model-invocation: true
 
 脚本：`node scripts/autopilot.js <命令>`，下文简写为 `ap <命令>`。输出为 JSON；失败非零退出，账本不前进。多 PR 门禁、主干判定与停机零写入以 [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) 为主（只验证不合并走 [`autopilot-stack.md`](../dimon-mode/playbooks/autopilot-stack.md)）。
 
+## 模型路由
+
+每次启动顶层会话、叶子 SubAgent 或跨 Harness task，先按该次工作的职责选配置项。Spec 会话切到拆票、实施、测试或审查时，为每次派发重新选。配置由 `delivery-pipeline-setup` 维护，读取入口位于 `scripts/model-routing.js`。
+
+- **登记 lane**用 `ap plan`，启动调用原样展开 `...plan.launch_args`，登记传回 `plan.plan_id`。`ap register` 核对目标线程读回的 provider 和 model，匹配后才推进 Issue。已登记 lane 按原账本接续。
+- **临时 task 或跨项目总控**用 `ap model --launch <top|subagent> --task <类型>`。审查将 `--task` 换成 `--review-scope <implementation|whole-change> --axis <standards|spec>`。把输出的 `launch_args` 原样展开到对应工具。独立换 Harness 用 `delegate_task` 的 `target`。
+- `top` 调 `t3_thread_launch`，使用 `modelSelection`。`subagent` 调 `delegate_task`，使用 `target`。工具只支持继承时停止该次派发。T3 provider、精确 model 或 effort 不可用时报告配置项和工具错误。
+- `model_route` 给出配置项、Harness、model 和 effort。`skill_prefix` 给出 `<P>`（Codex 为 `$`，其余为 `/`）。
+
 ## 拓扑与命名合同
 
 每个 **Map**、**Epic**、独立 **Fix** 各占一个独立会话分组，只绑定一个顶层总控线程；全局最大深度为 **1**（顶层会话 → 叶子 SubAgent）。分组名与标题全部取 `ap plan` 输出，登记时脚本回读校验。
@@ -23,8 +32,7 @@ disable-model-invocation: true
 | 独立 Bugfix | `fix`（带 `--task`） | 顶层 `t3_thread_launch` | `Fix <Key> <简写>` | `[Fix] <Key> <简写>` | `<P>dimon-mode` 按 `bug-fix.md` / `small-change.md` |
 
 - **顶层先入组并改名**：总控线程发起调度前先对自己执行 `t3_thread_group` 进入本分组；若自身标题已有 `[Map] ` / `[Epic] ` / `[Fix] `（或已登记 MMF 的 `[M<N>] `）前缀则保留原名，其余纯调度会话调 `t3_thread_update({ action: "rename", title: plan.owner_title })` 改名为 `[Coord] <Key> <简写>`；叶子 SubAgent 自动继承分组。
-- **跨项目路由**：目标仓不是当前 T3 项目时，用 `t3_thread_launch({ projectId })` 在目标仓启动该分组的顶层总控，归入分组并回复其 `link` 后结束本轮（`delegate_task` 不做本机跨项目派发）。
-- **模型按配置**：`target` 与技能前缀 `<P>`（Codex 为 `$`，其余为 `/`）只取 `ap plan` 输出（来源 `~/.config/delivery-pipeline/model-roles.json`）；provider 不可用时停下报给用户。
+- **跨项目路由**：目标仓不是当前 T3 项目时，按模型路由取 `ap model --launch top --task planning`，用 `t3_thread_launch({ projectId, ...selection.launch_args, title, message })` 在目标仓启动该分组的顶层总控，归入分组并回复其 `link` 后结束本轮（`delegate_task` 不做本机跨项目派发）。
 - **总控边界**：总控只写账本与调度，不改产品代码、不代输确认门、只操作账本白名单内归属本线程的 lane。
 
 ## 主循环
@@ -53,20 +61,22 @@ Map 地图先跑 `ap frontier --map <地图>`，仅派 `frontier` 中未派发�
 1. **计划**：
    ```bash
    ap plan --stage <stage> --issue <issue> [--map <Map> | --epic <Epic>] [--seq <N>] \
-     --label "<中文简写>" [--group-label "<分组简写>"] [--task <backend|frontend|…>]
+     --label "<中文简写>" [--group-label "<分组简写>"] \
+     [--task <任务类型> | --review-scope <implementation|whole-change> --axis <standards|spec>]
    ```
+   `dev`、`repair`、`fix` 显式传票面任务类型。`review` 显式传审查范围和轴。`test` 默认 `testing`，`search` 默认 `research`，`grill` / `proto` 默认 `design`。
 2. **总控入组并改名**：若本线程尚未在 `plan.group` 内，先调 `t3_thread_group({ action: "group", group: plan.group })`；若 `plan.owner_title` 非空且本线程标题既不以本分组角色前缀（`[Map] ` / `[Epic] ` / `[Fix] `）开头、也不以 `[Coord] ` 开头，同步调 `t3_thread_update({ action: "rename", title: plan.owner_title })`。
 3. **启动并入组**：
-   - `plan.launch === "top"`：调 `t3_thread_launch({ title: plan.title, modelSelection: plan.target, workspaceStrategy, message })`，再对返回的新线程调 `t3_thread_group({ action: "group", threadId, group: plan.group })`。
-   - `plan.launch === "subagent"`：调 `delegate_task({ title: plan.title, target: plan.target, isolation, role, task })`（自动继承分组）。
+   - `plan.launch === "top"`：调 `t3_thread_launch({ title: plan.title, ...plan.launch_args, workspaceStrategy, message })`，再对返回的新线程调 `t3_thread_group({ action: "group", threadId, group: plan.group })`。
+   - `plan.launch === "subagent"`：调 `delegate_task({ title: plan.title, ...plan.launch_args, isolation, role, task })`（自动继承分组）。
    - `message` / `task` 必须自足，包含：① 首条命令与 issue 坐标；② 写任务声明「已在独立工作树里就地工作，不另建工作树或分支」；③ 叶子 SubAgent 声明「你是叶子执行者，在当前线程独立完成，不再派生 SubAgent」；④ 所有顶层会话（`plan.launch === "top"`，含 Map / Epic / MMF / Grill / Proto / Fix）原样贴入 `plan.callback_prompt`（显式要求调 `t3_thread_send` 向父总控回报）。
 4. **登记**：
    ```bash
-   ap register --id <lane_id> --task-id <taskId 或 launchId> --child <threadId> \
+   ap register --id <lane_id> --plan-id <plan.plan_id> --task-id <taskId 或 launchId> --child <threadId> \
      --issue <issue> [--map <Map> | --epic <Epic>] --stage <stage> [--seq <N>] \
      --repo <主仓路径> --base <合入分支>   # 只读用 --read-only
    ```
-   `register` 回读总控与目标线程的分组、顶层/子线程拓扑、调度者与子线程标题前缀及顶层首条消息回报合同，将 issue 同步为 In Progress，并为顶层 lane 自动拉起 15 秒代码哨兵。失败时清理失败线程（`task_cancel` 或 `t3_thread_organize(archive)`）再重试。
+   `register` 回读计划模型、总控与目标线程的分组、拓扑、标题前缀和顶层回报合同。匹配后将 issue 同步为 In Progress，并为顶层 lane 拉起 15 秒代码哨兵。失败时清理失败线程（`task_cancel` 或 `t3_thread_organize(archive)`）再重试。
 
 完成条件：`ap register` 退出码 `0` 且 issue 回读为 In Progress。
 

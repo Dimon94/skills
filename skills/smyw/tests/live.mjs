@@ -7,11 +7,11 @@
 // 5. Framework-agnostic static CSS dead-class audit & zero framework hardcoding check
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { startLiveServer } from '../scripts/serve.mjs';
 
@@ -358,8 +358,91 @@ try {
     const injectSrc = readFileSync(join(root, 'assets/inject.js'), 'utf8');
     assert.doesNotMatch(injectSrc, /ant-btn|el-button|ant-card|el-card|ant-tag|el-tag|ant-input|el-input/);
   });
+
+  // 6. Symlink CLI invocation executes instead of silently exiting 0
+  await test('Symlinked serve.mjs CLI runs --check without requiring realpath', async () => {
+    const linkDir = join(work, 'smyw-link');
+    symlinkSync(root, linkDir);
+    const linkedServe = join(linkDir, 'scripts/serve.mjs');
+    const { stdout } = await execFileAsync('node', [linkedServe, planPath, '--check']);
+    assert.match(stdout, /校验通过/);
+  });
+
+  // 7. --daemon detaches from caller process group, recovers stale .live.json, probes HTTP, and reuses idempotently
+  await test('CLI --daemon survives caller exit, recovers stale .live.json, and reuses idempotently', async () => {
+    const daemonDir = join(work, 'daemon-test');
+    cpSync(exampleDir, daemonDir, { recursive: true });
+    const daemonPlan = join(daemonDir, 'plan.json');
+    const liveFile = join(daemonDir, '.live.json');
+
+    // Seed stale .live.json pointing to an unreachable port
+    writeFileSync(liveFile, JSON.stringify({
+      url: 'http://127.0.0.1:1',
+      reviewUrl: 'http://127.0.0.1:1/__smyw/',
+      port: 1,
+      host: '127.0.0.1',
+      token: 'stale-token',
+      planPath: daemonPlan,
+      pid: 999999,
+      target: '',
+      driver: 'manual'
+    }, null, 2) + '\n');
+
+    let daemonPid = null;
+    try {
+      // Run --daemon from a disposable child process group, then terminate that group
+      const runInDisposableGroup = (extraArgs = []) => new Promise((res, rej) => {
+        const child = spawn(process.execPath, [serveCli, daemonPlan, '--daemon', ...extraArgs], {
+          detached: true,
+          stdio: ['ignore', 'pipe', 'pipe']
+        });
+        let stdout = '';
+        let stderr = '';
+        const timer = setTimeout(() => {
+          try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+          rej(new Error(`--daemon timed out (still blocking foreground): ${stdout || stderr}`));
+        }, 8000);
+        child.stdout.on('data', (c) => { stdout += c; });
+        child.stderr.on('data', (c) => { stderr += c; });
+        child.on('error', (err) => { clearTimeout(timer); rej(err); });
+        child.on('close', (code) => {
+          clearTimeout(timer);
+          try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+          if (code !== 0) rej(new Error(`exit ${code}: ${stderr || stdout}`));
+          else res({ stdout, stderr });
+        });
+      });
+
+      const first = await runInDisposableGroup();
+      const urlMatch = first.stdout.match(/评审地址:\s*(http:\/\/127\.0\.0\.1:\d+\/__smyw\/)/);
+      assert.ok(urlMatch, `expected review URL in stdout, got:\n${first.stdout}`);
+      const reviewUrl = urlMatch[1];
+
+      const live1 = JSON.parse(readFileSync(liveFile, 'utf8'));
+      daemonPid = live1.pid;
+      assert.equal(live1.reviewUrl, reviewUrl);
+
+      // Immediately reachable after caller process group was killed
+      const shellRes = await fetch(reviewUrl);
+      assert.equal(shellRes.status, 200);
+
+      // Idempotent second call reuses the same live daemon
+      const second = await runInDisposableGroup();
+      const urlMatch2 = second.stdout.match(/评审地址:\s*(http:\/\/127\.0\.0\.1:\d+\/__smyw\/)/);
+      assert.equal(urlMatch2?.[1], reviewUrl);
+      const live2 = JSON.parse(readFileSync(liveFile, 'utf8'));
+      assert.equal(live2.pid, daemonPid);
+
+      // Clean stop via bridge.mjs
+      const { stdout: stopOut } = await execFileAsync('node', [bridgeCli, 'stop', daemonPlan]);
+      assert.equal(JSON.parse(stopOut).ok, true);
+      daemonPid = null;
+    } finally {
+      if (daemonPid) { try { process.kill(daemonPid, 'SIGTERM'); } catch {} }
+    }
+  });
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log(`\nPassed ${passed}/5 integration tests.`);
+console.log(`\nPassed ${passed}/7 integration tests.`);

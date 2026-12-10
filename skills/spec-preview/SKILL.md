@@ -9,7 +9,7 @@ description: 通过同一契约脚本接入 Spec 预览校验、归档锁定、�
 
 `build` 读取目标项目 `GLOSSARY.md` 正文与 Git 跟踪的非测试文本检查 `plan.json` 文案，再通过 smyw 的 `serve.mjs --check` 校验方案并归档 `plan-v<N>.json`，成功后输出 `plan.json` 绝对路径。Avoid 词在词汇表正文中未出现时按禁词处理；收到 `CopyLint` 时按字段路径和 canonical term 修正文案。
 
-实时反向代理预览和反馈入口归 [smyw](../smyw/SKILL.md)。开发工作流安装器将本仓分叉链接到 agent 运行时。按需用 `SMYW_DIR` 指定可读的 smyw 目录。命令行直接运行 `serve.mjs` 时先经 `realpath` 解析软链，避免入口守卫静默退出。
+实时反向代理预览和反馈入口归 [smyw](../smyw/SKILL.md)。开发工作流安装器将本仓分叉链接到 agent 运行时。按需用 `SMYW_DIR` 指定可读的 smyw 目录。
 
 `confirm` 校验当前版本的 smyw 实时确认文件（`approved-v<N>.md`）或导出反馈头与批注节（拒绝未落实的「必须改」），返回 `plan-v<N>.json` 原字节的 `Preview: v<N> sha256:<hex>` 锁定行。
 

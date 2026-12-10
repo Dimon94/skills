@@ -5,15 +5,16 @@
 // on all other paths without modifying project source code.
 //
 // Usage:
-//   node serve.mjs <plan.json|dir> [--target http://localhost:3000|./app] [--port 0] [--host 127.0.0.1] [--open] [--check]
+//   node serve.mjs <plan.json|dir> [--target http://localhost:3000|./app] [--port 0] [--host 127.0.0.1] [--daemon] [--open] [--check]
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { loadPlan, stableKey } from './lib.mjs';
+import { startDaemon } from './daemon.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const assetsDir = join(here, '..', 'assets');
@@ -876,7 +877,7 @@ export async function startLiveServer(opts = {}) {
   boundPort = server.address().port;
   const baseUrl = `http://${host}:${boundPort}`;
   const reviewUrl = `${baseUrl}/__smyw/`;
-  const info = { url: baseUrl, reviewUrl, port: boundPort, host, token, planPath, pid: process.pid, startedAt: new Date().toISOString() };
+  const info = { url: baseUrl, reviewUrl, port: boundPort, host, token, planPath, target: opts.target || '', driver, pid: process.pid, startedAt: new Date().toISOString() };
   writeFileSync(liveFile, JSON.stringify(info, null, 2) + '\n');
 
   let closed = false;
@@ -893,17 +894,30 @@ export async function startLiveServer(opts = {}) {
       const w = waiters.shift();
       if (!w.done) { w.done = true; if (w.timer) clearTimeout(w.timer); try { sendJson(w.res, 200, { ok: false, closed: true }); } catch {} }
     }
-    try { if (existsSync(liveFile)) unlinkSync(liveFile); } catch {}
+    try {
+      if (existsSync(liveFile)) {
+        const cur = JSON.parse(readFileSync(liveFile, 'utf8'));
+        if (cur.pid === process.pid) unlinkSync(liveFile);
+      }
+    } catch {}
     return new Promise((res) => server.close(() => res()));
   }
 
   return { server, url: reviewUrl, baseUrl, port: boundPort, host, token, liveFile, inboxDir, logFile, info, close, reloadFromDisk };
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
-if (isMain) {
+function isEntrypoint(metaUrl) {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return resolve(process.argv[1]) === resolve(fileURLToPath(metaUrl));
+  }
+}
+
+if (isEntrypoint(import.meta.url)) {
   const args = process.argv.slice(2);
-  let planPath = null, target = null, port = 0, host = '127.0.0.1', doOpen = false, checkOnly = false;
+  let planPath = null, target = null, port = 0, host = '127.0.0.1', doOpen = false, checkOnly = false, daemon = false;
   let driver = 'manual', resume = null, noFork = false, claudeBin = 'claude', cwd = null;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -915,10 +929,11 @@ if (isMain) {
     else if (a === '--no-fork') noFork = true;
     else if (a === '--claude-bin') claudeBin = args[++i];
     else if (a === '--cwd') cwd = args[++i];
+    else if (a === '--daemon' || a === '-d') daemon = true;
     else if (a === '--open') doOpen = true;
     else if (a === '--check') checkOnly = true;
     else if (a === '-h' || a === '--help') {
-      console.log('用法: node serve.mjs <plan.json|dir> [--target <url|dir>] [--port 0] [--host 127.0.0.1] [--driver manual|queue|claude] [--resume <sid>] [--no-fork] [--open] [--check]');
+      console.log('用法: node serve.mjs <plan.json|dir> [--target <url|dir>] [--port 0] [--host 127.0.0.1] [--driver manual|queue|claude] [--resume <sid>] [--no-fork] [--daemon] [--open] [--check]');
       process.exit(0);
     } else if (!planPath) planPath = a;
   }
@@ -934,6 +949,24 @@ if (isMain) {
       console.log(res.summary);
       if (res.errors.length) process.exit(1);
       console.log('✔ 校验通过');
+      process.exit(0);
+    } catch (e) {
+      console.error('✖ ' + e.message);
+      process.exit(1);
+    }
+  }
+  if (daemon) {
+    try {
+      const scriptPath = realpathSync(fileURLToPath(import.meta.url));
+      const { info, reused, liveFile, daemonLog } = await startDaemon({
+        scriptPath, planPath, target, port, driver, rawArgs: args
+      });
+      console.log(reused ? '✔ 已复用运行中的 smyw 实时评审服务（已探活）' : '✔ smyw 实时评审服务已启动（后台守护，已探活）');
+      console.log('  评审地址: ' + info.reviewUrl);
+      console.log('  进程 PID: ' + info.pid);
+      console.log('  会话文件: ' + liveFile);
+      console.log('  日志文件: ' + daemonLog);
+      if (doOpen) openBrowser(info.reviewUrl);
       process.exit(0);
     } catch (e) {
       console.error('✖ ' + e.message);

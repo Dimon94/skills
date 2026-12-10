@@ -28,11 +28,11 @@ metadata:
      ```bash
      node <skill_dir>/scripts/serve.mjs .smyw/<feature>/plan.json --check
      ```
-3. **启动实时反向代理评审服务**（后台常驻，零依赖）：
+3. **启动实时反向代理评审服务**（后台守护，脱离当前进程组，重复调用幂等复用）：
    ```bash
-   node <skill_dir>/scripts/serve.mjs .smyw/<feature>/plan.json --target http://localhost:3000 --open
+   node <skill_dir>/scripts/serve.mjs .smyw/<feature>/plan.json --target http://localhost:3000 --daemon --open
    ```
-   - 终端会输出评审地址 `http://127.0.0.1:<port>/__smyw/`，把它发给用户。
+   - 完成条件：命令退出 0 并输出已探活的评审地址 `http://127.0.0.1:<port>/__smyw/`，将该地址发给用户。
 4. **处理当前版本反馈**。
    - 请用户在「反馈与决策」点「复制 Markdown」后贴回当前会话，也可下载 `.md` 发送。导出包含当前版本批注和结构化画布编辑 `smyw-edit@1`。
    - 处理反馈时更新 `patches/<page>.js` 和 `plan.json`，递增 `version` 并校验。页面会热更新，每版单独保存批注。同版问答直接在当前会话回复。

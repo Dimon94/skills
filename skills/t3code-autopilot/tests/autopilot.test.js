@@ -245,8 +245,33 @@ test('poll 每个状态只报一次，长时间无更新判 stalled，且提示�
   assert.equal(h.run('poll').output.heartbeat_needed, false);
   h.threads['mmf-2'] = { ...h.threads['mmf-2'], status: 'running', updatedAt: new Date(Date.now() - 30 * 60000).toISOString() };
   assert.equal(h.run('poll').output.stalled[0].lane_id, 'm2');
+});
+
+test('MMF 待合入时继续巡检并可派合入子任务，独立 Fix 继续等待人工确认', () => {
+  const h = harness();
+  planAndRegisterMmf(h, { extra: { status: 'completed' } });
+  h.run('poll');
   h.run('set-stage', '--id', 'm2', '--stage', 'awaiting_merge');
-  assert.equal(h.run('poll').output.heartbeat_idle, true);
+  const pendingMmf = h.run('poll').output;
+  assert.equal(pendingMmf.watching, 1);
+  assert.equal(pendingMmf.needs_attention[0].stage, 'awaiting_merge');
+  assert.equal(h.run('poll').output.status, 'quiet');
+  assert.equal(h.runAs('mmf-2', 'plan', '--stage', 'merge', '--issue', 'DD-778',
+    '--epic', 'DD-725', '--label', '合入验证').output.launch, 'subagent');
+  assert.deepEqual(h.calls.sync, [['DD-778', 'started'], ['DD-778', 'review']]);
+
+  const fix = harness();
+  const plan = fix.run('plan', '--stage', 'fix', '--task', 'backend', '--issue', 'DD-780',
+    '--label', '终态修复', '--group-label', '终态修复').output;
+  fix.threads[EPIC_OWNER] = topThread(plan.group.id, '[Coord] DD-780 终态修复');
+  fix.threads['fix-780'] = topThread(plan.group.id, plan.title, { providerInstanceId: 'codex', model: 'gpt-6.2-sol', status: 'completed' });
+  fix.run('register', '--plan-id', plan.plan_id, '--id', 'fix', '--task-id', 't1',
+    '--child', 'fix-780', '--issue', 'DD-780', '--stage', 'fix', '--read-only');
+  fix.run('set-stage', '--id', 'fix', '--stage', 'awaiting_merge');
+  const pendingFix = fix.run('poll').output;
+  assert.equal(pendingFix.watching, 0);
+  assert.equal(pendingFix.awaiting_merge[0].lane_id, 'fix');
+  assert.deepEqual(pendingFix.needs_attention, []);
 });
 
 test('set-stage done 先回收工作树再关 Issue；回收失败进 escalated 且 Issue 不前进', () => {
@@ -357,6 +382,7 @@ test('[反例8] 调度者发起调度前未按规范改名时 register 拒绝；
   assert.equal(plan.owner_title, '[Coord] #182 M2并行替换');
   assert.match(plan.callback_prompt, /spec_review:\s*auto/);
   assert.match(plan.callback_prompt, /awaiting_merge/);
+  assert.match(plan.callback_prompt, /自动合入/);
 
   // 真实旧错误重放：总控入组但仍保留默认标题 "Resolve Wayfinder Issue 182..."
   h.threads[EPIC_OWNER] = topThread(plan.group.id, 'Resolve Wayfinder Issue 182');

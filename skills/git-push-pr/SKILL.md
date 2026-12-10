@@ -19,7 +19,6 @@ checks below read-only and report what would happen.
 - The smallest verification for the diff has run. Unverified work does not
   get pushed.
 - 推送前执行[预览门](../git-rebase-main/references/closeout.md#预览门)。
-  按有无 `Preview:` 锁定行选择对比页或变更预览，等用户明确确认当前预览后再推送。
 
 ## 2. Check existing PRs
 

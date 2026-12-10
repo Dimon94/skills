@@ -17,6 +17,7 @@
 //   5. 顶层回报合同受门禁保护：plan 为所有 launch==="top" 输出 callback_prompt，
 //      register 校验目标顶层会话首条用户消息包含 t3_thread_send 与父总控 threadId。
 //   6. plan 冻结每条待启动 lane 的模型路由；register 核对线程的 provider/model 后消费计划。
+// - CHAIN: MMF 进入 awaiting_merge 后继续巡检和派发同组叶子任务；独立 Fix 在该状态暂停巡检。
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
 // ============================================================================
 
@@ -115,9 +116,13 @@ function resolveGroupRef(stage, spec, flags, issue) {
   return { kind: spec.groupKind, raw, key, groupKey: `${spec.groupKind}:${key}` };
 }
 
+function isMmf(lane) {
+  return /^(MMF|M[1-9]\d*)$/.test(lane.tag);
+}
+
 function isRegisteredMmf(ledger, groupKey, caller) {
   return Object.values(ledger.lanes).some(
-    (l) => l.stage === 'mmf' && l.status !== 'done' && l.group_key === groupKey && l.thread_id === caller,
+    (l) => isMmf(l) && l.status !== 'done' && l.group_key === groupKey && l.thread_id === caller,
   );
 }
 
@@ -161,7 +166,7 @@ function topCallbackPrompt(owner, stage) {
   const base = `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} 本 MMF 按无人值守自动调度执行（planning_mode: auto、spec_review: auto）：Spec 审核与预览确认、拆票、实施与推远程 PR 全程自动推进，无需停下等人工审 Spec，仅在最终 PR 合入前（awaiting_merge）回报总控由人确认合并。`;
+    return `${base}${routing} 本 MMF 按无人值守自动调度执行（planning_mode: auto、spec_review: auto）。PR/MR 就绪时回报总控登记 awaiting_merge；依赖和合入门禁通过后自动合入，回报落地证据并收尾。人类确认归 Epic 最终 Review。按 t3code-autopilot 的「分诊」与「Epic 最终 Review」执行。`;
   }
   return base + routing;
 }
@@ -280,6 +285,7 @@ function setLaneStage(ledger, id, stage) {
       throw new Error(`lane "${id}"（${lane.launch}）不能跨拓扑切换到 "${next}"（${spec.launch}）`);
     }
   }
+  if (lane.stage !== next) lane.seen = null;
   lane.stage = next;
   lane.consecutive_replies = 0;
   lane.escalated_reason = null;
@@ -318,8 +324,9 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
   for (const lane of Object.values(ledger.lanes)) {
     if (lane.status === 'done') continue;
     if (lane.owner_thread !== owner) { out.other_threads += 1; continue; }
-    if (lane.status === 'awaiting_merge') { out.awaiting_merge.push(brief(lane)); continue; }
+    if (lane.status === 'awaiting_merge') out.awaiting_merge.push(brief(lane));
     if (lane.status === 'escalated') { out.escalated.push({ ...brief(lane), reason: lane.escalated_reason }); continue; }
+    if (!isWatched(lane)) continue;
     const snap = snapshots[lane.thread_id];
     const kind = classify(lane, snap, now, stallMinutes);
     if (kind === 'working') { out.working += 1; continue; }
@@ -336,8 +343,12 @@ function brief(lane) {
   return { lane_id: lane.id, issue: lane.issue, stage: lane.stage, launch: lane.launch || null, thread_id: lane.thread_id };
 }
 
+function isWatched(lane) {
+  return lane.status !== 'done' && (lane.status !== 'awaiting_merge' || isMmf(lane));
+}
+
 function activeOwned(ledger, owner) {
-  return Object.values(ledger.lanes).filter((l) => l.owner_thread === owner && !['done', 'awaiting_merge'].includes(l.status));
+  return Object.values(ledger.lanes).filter((l) => l.owner_thread === owner && isWatched(l));
 }
 
 module.exports = {

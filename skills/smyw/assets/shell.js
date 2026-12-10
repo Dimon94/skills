@@ -5202,43 +5202,116 @@
   }
 
   function renderStateTree(graph) {
+    if (!graph.states.length) return h('div', { class: 'card-empty' }, '暂无状态分支。');
     const byFrom = new Map();
     const labelOf = new Map(graph.states.map((s) => [s.id, s.label]));
-    const idxOf = new Map(graph.states.map((s, i) => [s.id, i]));
     for (const e of graph.edges) {
       if (!byFrom.has(e.from)) byFrom.set(e.from, []);
       byFrom.get(e.from).push(e);
     }
-    const tree = h('div', { class: 'spec-tree' });
-    for (const st of graph.states) {
-      const outs = byFrom.get(st.id) || [];
-      const card = h('div', { class: 'spec-tree-node' },
-        h('div', { class: 'spec-tree-head' },
-          h('span', { class: 'spec-tree-label' }, st.label),
-          h('span', { class: 'spec-tree-id' }, st.id),
-          graph.initial === st.id ? h('span', { class: 'chip' }, '初始态') : null,
-          h('span', { class: 'spacer' }),
-          h('span', { class: 'r-num' }, `${outs.length} 条分支`)
-        )
-      );
-      if (outs.length) {
-        const list = h('div', { class: 'spec-tree-branches' });
-        for (const e of outs) {
-          const isSelf = e.from === e.to;
-          const isBack = (idxOf.get(e.to) ?? 0) < (idxOf.get(e.from) ?? 0);
-          const tgtCls = 'spec-tree-tgt' + (isSelf ? ' self' : isBack ? ' back' : '');
-          list.appendChild(h('div', { class: 'spec-tree-branch' },
-            e.id ? h('span', { class: 'spec-rule-id' }, e.id) : null,
-            h('span', null, e.label || '转移'),
-            e.cond ? h('span', { class: 'spec-tree-cond' }, `[${e.cond}]`) : null,
-            h('span', { class: tgtCls }, `→ ${labelOf.get(e.to) || e.to}`)
-          ));
+
+    // Build spanning tree from initial state (cycles become terminal ↻ / ↩ ref leaves)
+    const rootId = graph.initial || graph.states[0].id;
+    const expanded = new Set();
+    function buildNode(stateId, edge, kind) {
+      const node = { stateId, label: labelOf.get(stateId) || stateId, edge, kind, children: [] };
+      if (kind !== 'node') return node;
+      expanded.add(stateId);
+      for (const e of byFrom.get(stateId) || []) {
+        if (e.to === stateId) {
+          node.children.push(buildNode(e.to, e, 'self'));
+        } else if (expanded.has(e.to)) {
+          node.children.push(buildNode(e.to, e, 'back'));
+        } else {
+          node.children.push(buildNode(e.to, e, 'node'));
         }
-        card.appendChild(list);
       }
-      tree.appendChild(card);
+      return node;
     }
-    return tree;
+    const root = buildNode(rootId, null, 'node');
+
+    // Compute leaf-count y layout (tidy left-to-right tree)
+    const nodeW = 132, nodeH = 42, colGap = 152, rowH = 58, padX = 20, padY = 20;
+    let leafCursor = 0;
+    let maxDepth = 0;
+    function layout(node, depth) {
+      maxDepth = Math.max(maxDepth, depth);
+      node.depth = depth;
+      node.x = padX + depth * (nodeW + colGap);
+      if (!node.children.length) {
+        node.y = padY + leafCursor * rowH;
+        leafCursor++;
+        return node.y;
+      }
+      const ys = node.children.map((ch) => layout(ch, depth + 1));
+      node.y = (ys[0] + ys[ys.length - 1]) / 2;
+      return node.y;
+    }
+    layout(root, 0);
+
+    const width = Math.max(680, padX * 2 + (maxDepth + 1) * nodeW + maxDepth * colGap + 24);
+    const height = Math.max(120, padY * 2 + Math.max(1, leafCursor) * rowH - 12);
+    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, width: String(width), height: String(height), role: 'img', 'aria-label': '状态分支树状图' });
+
+    const nodePalette = (n) => {
+      if (n.kind === 'self') return { fill: '#FFF7E8', stroke: '#FFA629', fg: '#A66000', dash: '4 3' };
+      if (n.kind === 'back') return { fill: '#FDE8E3', stroke: '#F24822', fg: '#C23111', dash: '4 3' };
+      if (/invalid|fail|err/i.test(n.stateId)) return { fill: '#FDE8E3', stroke: '#F24822', fg: '#C23111' };
+      if (/lock|done|ok|approv/i.test(n.stateId)) return { fill: '#E3F6EC', stroke: '#14AE5C', fg: '#0B7A41' };
+      if (n.depth === 0) return { fill: '#FFFFFF', stroke: '#1E1E1E', fg: 'rgba(0,0,0,.9)' };
+      return { fill: '#E5F4FF', stroke: '#0D99FF', fg: '#0B6BCB' };
+    };
+
+    function draw(node) {
+      const x1 = node.x + nodeW;
+      const y1 = node.y + nodeH / 2;
+      for (const ch of node.children) {
+        const x2 = ch.x;
+        const y2 = ch.y + nodeH / 2;
+        const mx = (x1 + x2) / 2;
+        const stroke = ch.kind === 'self' ? '#E08A00' : ch.kind === 'back' ? '#F24822' : '#94A3B8';
+        const gEdge = svgEl('g');
+        const e = ch.edge;
+        if (e) {
+          gEdge.appendChild(svgEl('title', {}, `${e.id ? e.id + ' ' : ''}${e.label}${e.cond ? ' [' + e.cond + ']' : ''}`));
+        }
+        gEdge.appendChild(svgEl('path', {
+          d: `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`,
+          fill: 'none', stroke, 'stroke-width': 1.5,
+          ...(ch.kind !== 'node' ? { 'stroke-dasharray': '4 3' } : {})
+        }));
+        if (e) {
+          const short = (e.id ? e.id + ' ' : '') + (e.label.length > 10 ? e.label.slice(0, 9) + '…' : e.label);
+          const lx = x1 + (x2 - x1) * 0.5;
+          const ly = y2 - 6;
+          gEdge.appendChild(svgEl('text', { x: lx, y: ly, 'text-anchor': 'middle', 'font-size': 10, fill: ch.kind === 'node' ? 'rgba(0,0,0,.65)' : stroke }, short));
+        }
+        svg.appendChild(gEdge);
+        draw(ch);
+      }
+
+      const pal = nodePalette(node);
+      const gNode = svgEl('g');
+      gNode.appendChild(svgEl('rect', {
+        x: node.x, y: node.y, width: nodeW, height: nodeH, rx: 8,
+        fill: pal.fill, stroke: pal.stroke, 'stroke-width': 1.4,
+        ...(pal.dash ? { 'stroke-dasharray': pal.dash } : {})
+      }));
+      const titleTxt = node.kind === 'self' ? `↻ 停留 ${node.label}` : node.kind === 'back' ? `↩ 回到 ${node.label}` : node.label;
+      gNode.appendChild(svgEl('text', {
+        x: node.x + nodeW / 2, y: node.y + (node.kind === 'node' ? 18 : 25),
+        'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 600, fill: pal.fg
+      }, titleTxt));
+      if (node.kind === 'node') {
+        gNode.appendChild(svgEl('text', {
+          x: node.x + nodeW / 2, y: node.y + 33,
+          'text-anchor': 'middle', 'font-size': 10, 'font-family': 'monospace', fill: 'rgba(0,0,0,.45)'
+        }, node.stateId));
+      }
+      svg.appendChild(gNode);
+    }
+    draw(root);
+    return h('div', { class: 'spec-svg-wrap' }, svg);
   }
 
   function renderSpecTab() {

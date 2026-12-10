@@ -12,8 +12,8 @@
 //   3. 一分组一总控：Map/Epic/Fix 分组只绑定唯一 owner_thread（已登记的 MMF
 //      顶层会话可在所属 Epic 分组内派生自身 ticket SubAgent）；
 //   4. 命名受门禁保护：分组为 "<Map|Epic|Fix> <Key> <简写>"（≤24列），
-//      线程标题为 "[<Tag>] <Key> <简写>"（≤28列），plan 同时给出纯调度者标题
-//      owner_title（"[Coord] <Key> <简写>"），登记时回读总控与目标标题前缀；
+//      线程标题为 "[<Tag>] <Key> <简写>"（≤28列），plan 同时给出纯调度者兜底标题
+//      owner_title（"[Coord] <Key> <简写>"），登记时放行本分组角色前缀或 [Coord]；
 //   5. 顶层回报合同受门禁保护：plan 为所有 launch==="top" 输出 callback_prompt，
 //      register 校验目标顶层会话首条用户消息包含 t3_thread_send 与父总控 threadId。
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
@@ -213,10 +213,12 @@ function assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, 
     throw new Error(`总控线程 ${owner} 不在分组 ${group.name}（${group.id}）；先对本线程调 t3_thread_group`);
   }
   if (!isMmfCaller) {
-    const expectedOwnerPrefix = `[${COORD_TAG}] `;
-    if (!String(ownerSnap.title || '').startsWith(expectedOwnerPrefix)) {
+    const rolePrefix = `[${GROUP_PREFIX[group.kind]}] `;
+    const coordPrefix = `[${COORD_TAG}] `;
+    const ownerTitle = String(ownerSnap.title || '');
+    if (!ownerTitle.startsWith(rolePrefix) && !ownerTitle.startsWith(coordPrefix)) {
       const expectedOwnerTitle = ownerTitleForGroup(group);
-      throw new Error(`总控线程标题 "${ownerSnap.title || ''}" 未按调度者规范命名，应以 "${expectedOwnerPrefix}" 开头；先对本线程调 t3_thread_update({ action: "rename", title: "${expectedOwnerTitle}" })`);
+      throw new Error(`总控线程标题 "${ownerTitle}" 未按调度者规范命名，应以 "${rolePrefix}" 或 "${coordPrefix}" 开头；纯调度会话先对本线程调 t3_thread_update({ action: "rename", title: "${expectedOwnerTitle}" })`);
     }
   }
   if (childSnap.group?.id !== group.id) {

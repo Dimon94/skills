@@ -315,9 +315,15 @@ test('[反例8] 调度者发起调度前未按规范改名时 register 拒绝；
     /t3_thread_update/,
   );
 
-  // 总控按 plan.owner_title 改名后登记通过
-  h.threads[EPIC_OWNER] = topThread(plan.group.id, plan.owner_title);
+  // 本身已带 [Epic] 角色前缀的总控直接放行，无需强改成 [Coord]
+  h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Epic] #182 M2并行替换');
   h.run('register', '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '1', '--read-only');
+
+  // 纯调度会话改名为 [Coord] 后同样放行
+  const plan2 = h.run('plan', '--stage', 'mmf', '--seq', '2', '--issue', 'https://github.com/Dimon94/keyveil/issues/189', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '远端引擎 M2-SSH').output;
+  h.threads[EPIC_OWNER] = topThread(plan.group.id, plan2.owner_title);
+  h.threads['mmf-2'] = topThread(plan.group.id, plan2.title);
+  h.run('register', '--id', 'm2', '--task-id', 't2', '--child', 'mmf-2', '--issue', 'https://github.com/Dimon94/keyveil/issues/189', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '2', '--read-only');
 
   // 已登记的 MMF 顶层会话（[M1] ...）派生 Dev SubAgent 时，owner_title 为 null 且不要求改名为 [Epic]
   const devPlan = h.runAs('mmf-1', 'plan', '--stage', 'dev', '--task', 'backend', '--issue', 'https://github.com/Dimon94/keyveil/issues/183', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '命令解析').output;

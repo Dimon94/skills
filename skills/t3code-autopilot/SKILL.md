@@ -22,7 +22,7 @@ disable-model-invocation: true
 | MMF 内子票 | `dev` / `merge` / `test` / `review` / `repair` | 叶子 `delegate_task` | 同 Epic 分组 | `[Dev\|Merge\|Test\|Review\|Repair] <Key> <简写>` | 按票面合同执行单一职责 |
 | 独立 Bugfix | `fix`（带 `--task`） | 顶层 `t3_thread_launch` | `Fix <Key> <简写>` | `[Fix] <Key> <简写>` | `<P>dimon-mode` 按 `bug-fix.md` / `small-change.md` |
 
-- **顶层先入组并改名**：纯调度总控线程发起调度前，先对自己执行 `t3_thread_group` 进入本分组，并调 `t3_thread_update({ action: "rename", title: plan.owner_title })` 把自身标题改为 `[Coord] <Key> <简写>` 以标明调度者身份（已登记的 MMF 顶层会话派生子票时 `plan.owner_title` 为 `null`，保持 `[M<N>]` 原标题）；叶子 SubAgent 自动继承分组。
+- **顶层先入组并改名**：总控线程发起调度前先对自己执行 `t3_thread_group` 进入本分组；若自身标题已有 `[Map] ` / `[Epic] ` / `[Fix] `（或已登记 MMF 的 `[M<N>] `）前缀则保留原名，其余纯调度会话调 `t3_thread_update({ action: "rename", title: plan.owner_title })` 改名为 `[Coord] <Key> <简写>`；叶子 SubAgent 自动继承分组。
 - **跨项目路由**：目标仓不是当前 T3 项目时，用 `t3_thread_launch({ projectId })` 在目标仓启动该分组的顶层总控，归入分组并回复其 `link` 后结束本轮（`delegate_task` 不做本机跨项目派发）。
 - **模型按配置**：`target` 与技能前缀 `<P>`（Codex 为 `$`，其余为 `/`）只取 `ap plan` 输出（来源 `~/.config/delivery-pipeline/model-roles.json`）；provider 不可用时停下报给用户。
 - **总控边界**：总控只写账本与调度，不改产品代码、不代输确认门、只操作账本白名单内归属本线程的 lane。
@@ -55,7 +55,7 @@ Map 地图先跑 `ap frontier --map <地图>`，仅派 `frontier` 中未派发�
    ap plan --stage <stage> --issue <issue> [--map <Map> | --epic <Epic>] [--seq <N>] \
      --label "<中文简写>" [--group-label "<分组简写>"] [--task <backend|frontend|…>]
    ```
-2. **总控入组并改名**：若本线程尚未在 `plan.group` 内，先调 `t3_thread_group({ action: "group", group: plan.group })`；若 `plan.owner_title` 非空且本线程标题尚未以 `[Coord] ` 开头，同步调 `t3_thread_update({ action: "rename", title: plan.owner_title })`。
+2. **总控入组并改名**：若本线程尚未在 `plan.group` 内，先调 `t3_thread_group({ action: "group", group: plan.group })`；若 `plan.owner_title` 非空且本线程标题既不以本分组角色前缀（`[Map] ` / `[Epic] ` / `[Fix] `）开头、也不以 `[Coord] ` 开头，同步调 `t3_thread_update({ action: "rename", title: plan.owner_title })`。
 3. **启动并入组**：
    - `plan.launch === "top"`：调 `t3_thread_launch({ title: plan.title, modelSelection: plan.target, workspaceStrategy, message })`，再对返回的新线程调 `t3_thread_group({ action: "group", threadId, group: plan.group })`。
    - `plan.launch === "subagent"`：调 `delegate_task({ title: plan.title, target: plan.target, isolation, role, task })`（自动继承分组）。

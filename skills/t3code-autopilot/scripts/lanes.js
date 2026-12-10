@@ -12,7 +12,9 @@
 //   3. 一分组一总控：Map/Epic/Fix 分组只绑定唯一 owner_thread（已登记的 MMF
 //      顶层会话可在所属 Epic 分组内派生自身 ticket SubAgent）；
 //   4. 命名受门禁保护：分组为 "<Map|Epic|Fix> <Key> <简写>"（≤24列），
-//      线程标题为 "[<Tag>] <Key> <简写>"（≤28列），登记时回读前缀。
+//      线程标题为 "[<Tag>] <Key> <简写>"（≤28列），登记时回读前缀；
+//   5. 顶层回报合同受门禁保护：plan 为所有 launch==="top" 输出 callback_prompt，
+//      register 校验目标顶层会话首条用户消息包含 t3_thread_send 与父总控 threadId。
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
 // ============================================================================
 
@@ -173,6 +175,10 @@ function resolveTarget(roles, stage, spec, task) {
   };
 }
 
+function topCallbackPrompt(owner) {
+  return `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
+}
+
 function planLane(ledger, roles, flags, caller) {
   const { stage, spec } = requireStage(flags.stage);
   const issue = requireIssue(flags.issue, '--issue');
@@ -180,7 +186,8 @@ function planLane(ledger, roles, flags, caller) {
   const group = ensureGroup(ledger, ref, flags['group-label'], caller, spec);
   const tag = stageTag(stage, flags.seq);
   const title = formatPrefixedLabel({ prefix: `[${tag}]`, issue, label: flags.label, maxCols: MAX_TITLE_COLS, kind: '会话标题' });
-  return { issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, title, group, ...resolveTarget(roles, stage, spec, flags.task) };
+  const callback_prompt = spec.launch === 'top' ? topCallbackPrompt(caller) : null;
+  return { issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, title, group, callback_prompt, ...resolveTarget(roles, stage, spec, flags.task) };
 }
 
 function assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag }) {
@@ -194,6 +201,12 @@ function assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag }
   }
   if (spec.launch === 'top' && childSnap.parentThreadId) {
     throw new Error(`stage "${stage}" 必须用 t3_thread_launch 起顶层会话，不能用 delegate_task`);
+  }
+  if (spec.launch === 'top') {
+    const prompt = String(childSnap.firstUserText || '');
+    if (!prompt.includes('t3_thread_send') || !prompt.includes(owner)) {
+      throw new Error(`顶层会话首条消息缺少回报合同：必须包含 t3_thread_send 与父总控 threadId "${owner}"（直接贴入 plan.callback_prompt）`);
+    }
   }
   if (spec.launch === 'subagent' && childSnap.parentThreadId !== owner) {
     throw new Error(`stage "${stage}" 必须由本线程经 delegate_task 派出（实际父线程：${childSnap.parentThreadId || '无'}）`);

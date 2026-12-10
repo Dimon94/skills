@@ -27,8 +27,8 @@ function labelPart(value) {
   return encodeURIComponent(value).replaceAll('.', '%2E');
 }
 
-function sentinelLabel(session, threadId) {
-  return `com.dverity.herdr-autopilot.${labelPart(session)}.${labelPart(threadId)}`;
+function sentinelLabel(session, threadId, namespace = 'herdr-autopilot') {
+  return `com.dverity.${namespace}.${labelPart(session)}.${labelPart(threadId)}`;
 }
 
 function sentinelLog(ledgerPath, session, threadId) {
@@ -54,8 +54,8 @@ function registeredJob(label, launchctl) {
   return { pid: pid ? Number(pid) : null };
 }
 
-function sentinelRegistered(session, threadId, launchctl = defaultLaunchctl) {
-  return registeredJob(sentinelLabel(session, threadId), launchctl) !== null;
+function sentinelRegistered(session, threadId, launchctl = defaultLaunchctl, namespace = 'herdr-autopilot') {
+  return registeredJob(sentinelLabel(session, threadId, namespace), launchctl) !== null;
 }
 
 // 唤醒通道的全部前提：T3 Code 给线程 shell 注入的 t3 CLI。订阅时和真正唤醒时读同一份，缺了就在订阅时失败。
@@ -86,8 +86,8 @@ function defaultT3Waker({ threadId, message }, env = process.env) {
 }
 
 // 调用方持账本锁，所以同一线程不会并发起两个哨兵。
-function ensureSentinel({ ledgerPath, session, threadId, scriptPath, env, launchctl = defaultLaunchctl }) {
-  const label = sentinelLabel(session, threadId);
+function ensureSentinel({ ledgerPath, session, threadId, scriptPath, env, launchctl = defaultLaunchctl, namespace = 'herdr-autopilot' }) {
+  const label = sentinelLabel(session, threadId, namespace);
   const log = sentinelLog(ledgerPath, session, threadId);
   const existing = registeredJob(label, launchctl);
   if (existing) return { label, log, already_running: true, ...existing };
@@ -105,8 +105,8 @@ function ensureSentinel({ ledgerPath, session, threadId, scriptPath, env, launch
 }
 
 // remove 会终止该任务的进程组。先把原因写入日志，再在持锁的空巡检内注销。
-function retireSentinel({ ledgerPath, session, threadId, launchctl = defaultLaunchctl }) {
-  const label = sentinelLabel(session, threadId);
+function retireSentinel({ ledgerPath, session, threadId, launchctl = defaultLaunchctl, namespace = 'herdr-autopilot' }) {
+  const label = sentinelLabel(session, threadId, namespace);
   fs.appendFileSync(sentinelLog(ledgerPath, session, threadId),
     `${JSON.stringify({ exit: 0, reason: 'nothing_watched' })}\n`);
   checkLaunchctl(launchctl(['remove', label]), 'remove', label);
@@ -123,10 +123,10 @@ async function lockedPoll({ ledgerPath, session, threadId, scriptPath, managed }
   }
 }
 
-function notifyHuman(text) {
+function notifyHuman(text, title = 'herdr-autopilot') {
   process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), notify: text })}\n`);
   try {
-    const script = `display notification ${JSON.stringify(text)} with title "herdr-autopilot"`;
+    const script = `display notification ${JSON.stringify(text)} with title ${JSON.stringify(title)}`;
     execFileSync('osascript', ['-e', script], { stdio: 'ignore' });
   } catch { /* 没有 osascript 的机器只留日志 */ }
 }
@@ -148,7 +148,7 @@ function wakeChanges(snapshot, previous) {
   const changed = {};
   for (const bucket of ['needs_attention', 'missing', 'stalled']) {
     const fresh = (snapshot[bucket] || []).filter((lane) => {
-      const key = `${bucket}:${lane.id}`;
+      const key = `${bucket}:${lane.id || lane.lane_id}`;
       current.set(key, lane);
       return !isDeepStrictEqual(previous.get(key), lane);
     });
@@ -161,9 +161,9 @@ function wakeCount(changed) {
   return Object.values(changed).reduce((sum, lanes) => sum + lanes.length, 0);
 }
 
-function wakeMessage(changed) {
+function wakeMessage(changed, { tag = 'herdr-autopilot', hint = '按暂停分诊处理。', stallMinutes = 10 } = {}) {
   const stalled = changed.stalled
-    ? `其中 ${changed.stalled.length} 条 lane 现场静止超过 10 分钟（stalled），按暂停分诊「无进展」一行直接推进，不等用户。`
+    ? `其中 ${changed.stalled.length} 条 lane 现场静止超过 ${stallMinutes} 分钟（stalled），按暂停分诊「无进展」一行直接推进，不等用户。`
     : '';
   // T3 在正文中识别技能前缀，JSON 转义保留原始尾部并避开命令解析。
   const snapshot = JSON.stringify(changed, null, 1).replace(
@@ -171,13 +171,17 @@ function wakeMessage(changed) {
     (_, boundary, prefix) => boundary + (prefix === '/' ? '\\u002f' : '\\u0024'),
   );
   return [
-    `[herdr-autopilot WAKE] ${wakeCount(changed)} 条 lane 需要处理。下面就是这次巡检结果，不用再跑 poll；按暂停分诊处理。${stalled}`,
+    `[${tag} WAKE] ${wakeCount(changed)} 条 lane 需要处理。下面就是这次巡检结果，不用再跑 poll；${hint}${stalled}`,
     snapshot,
   ].join('\n');
 }
 
 // 一拍 = 一次持锁巡检。只有巡检报出变化才碰模型。
-async function runSentinel({ threadId, poll, wake = defaultT3Waker, notify = notifyHuman, sleep = () => delay(TICK_MS) }) {
+async function runSentinel({
+  threadId, poll, wake = defaultT3Waker, notify, sleep = () => delay(TICK_MS),
+  tag = 'herdr-autopilot', hint = '按暂停分诊处理。', stallMinutes = 10,
+}) {
+  const alert = notify || ((text) => notifyHuman(text, tag));
   let previous = new Map();
   for (let failures = 0; ; await sleep()) {
     let snapshot;
@@ -187,7 +191,7 @@ async function runSentinel({ threadId, poll, wake = defaultT3Waker, notify = not
     } catch (err) {
       failures += 1;
       if (failures < MAX_POLL_FAILURES) continue;
-      notify(`哨兵连续 ${failures} 次巡检失败，已退出（线程 ${threadId}）：${err.message}`);
+      alert(`哨兵连续 ${failures} 次巡检失败，已退出（线程 ${threadId}）：${err.message}`);
       return { exit: 1, reason: 'poll_failed' };
     }
     if (snapshot.watching === 0) return { exit: 0, reason: 'nothing_watched' };
@@ -199,9 +203,9 @@ async function runSentinel({ threadId, poll, wake = defaultT3Waker, notify = not
     previous = current;
     if (wakeCount(changed) === 0) continue;
     try {
-      await wake({ threadId, message: wakeMessage(changed) });
+      await wake({ threadId, message: wakeMessage(changed, { tag, hint, stallMinutes }) });
     } catch (err) {
-      notify(`lane 状态变了但叫不醒线程 ${threadId}：${err.message}。回到总控线程跑 poll --full。`);
+      alert(`lane 状态变了但叫不醒线程 ${threadId}：${err.message}。回到总控线程跑 poll --full。`);
     }
   }
 }

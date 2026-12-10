@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { runCli } = require('../scripts/autopilot.js');
 const { groupId } = require('../scripts/lanes.js');
+const { runSentinel } = require('../../herdr-autopilot/scripts/watch.js');
 
 const EPIC_OWNER = 'epic-controller';
 const MAP_OWNER = 'map-controller';
@@ -20,7 +21,8 @@ const ROLES = {
 
 function harness(threads = {}, owner = EPIC_OWNER) {
   const ledger = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 't3ap-')), 'ledger.json');
-  const calls = { sync: [], retire: [] };
+  const calls = { sync: [], retire: [], sentinelEnsure: [], sentinelRetire: [] };
+  let sentinelAlive = false;
   const deps = {
     showThread: (id) => threads[id] || null,
     syncIssue: (issue, target) => { calls.sync.push([issue, target]); return { issue, target }; },
@@ -28,14 +30,21 @@ function harness(threads = {}, owner = EPIC_OWNER) {
     modelRoles: () => ROLES,
     ownedTree: (repo, worktree, base) => ({ repo, path: worktree, ref: 'refs/heads/t3/x', target: `refs/heads/${base}` }),
     retireTree: (tree) => { calls.retire.push(tree.path); },
+    ensureSentinel: (opts) => { sentinelAlive = true; calls.sentinelEnsure.push(opts); return { label: `com.dverity.t3code-autopilot.t3code.${opts.threadId}`, log: '/tmp/s.log', already_running: false, pid: 42 }; },
+    sentinelRegistered: () => sentinelAlive,
+    retireSentinel: (opts) => { sentinelAlive = false; calls.sentinelRetire.push(opts); },
   };
-  const runAs = (asOwner, ...argv) => runCli([...argv, '--ledger', ledger], { T3CODE_THREAD_ID: asOwner }, deps);
+  const runAs = (asOwner, ...argv) => runCli([...argv, '--ledger', ledger], { T3CODE_THREAD_ID: asOwner, T3CODE_CLI_PATH: '/bin/sh' }, deps);
   const run = (...argv) => runAs(owner, ...argv);
-  return { run, runAs, calls, deps, threads, ledger };
+  return { run, runAs, calls, deps, threads, ledger, setSentinelAlive: (v) => { sentinelAlive = v; } };
 }
 
 function topThread(gid, title, extra = {}) {
-  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: null, worktreePath: '/wt/a', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, ...extra };
+  const owner = extra._owner || EPIC_OWNER;
+  const firstUserText = Object.prototype.hasOwnProperty.call(extra, 'firstUserText')
+    ? extra.firstUserText
+    : `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "..." }) 汇报`;
+  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: null, worktreePath: '/wt/a', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, firstUserText, ...extra };
 }
 
 function subThread(parent, gid, title, extra = {}) {
@@ -219,4 +228,74 @@ test('连续自动回复第 4 次熔断，别的总控线程的 lane 只计数�
 
   h.runAs('new-owner', 'adopt', '--id', 'm2', '--from', EPIC_OWNER);
   assert.equal(h.runAs('new-owner', 'plan', '--stage', 'mmf', '--seq', '3', '--issue', 'DD-800', '--epic', 'DD-725', '--label', '后续切片').output.group.owner_thread, 'new-owner');
+});
+
+test('[反例6] 顶层会话缺少 t3_thread_send 回报合同时 register 拒绝；plan 为顶层 stage 输出 callback_prompt 并自动确保哨兵', () => {
+  const h = harness();
+  const epicPlan = h.run('plan', '--stage', 'epic', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--label', 'M2并行替换', '--group-label', 'M2并行替换').output;
+  assert.equal(epicPlan.launch, 'top');
+  assert.match(epicPlan.callback_prompt, /t3_thread_send/);
+  assert.match(epicPlan.callback_prompt, new RegExp(EPIC_OWNER));
+
+  h.threads[EPIC_OWNER] = topThread(epicPlan.group.id, '[Epic] #157 M2并行替换');
+  // 真实旧错误重放（mcp:1cf12d2a）：只写“向父总控汇报，最后一条消息写…”，没写 t3_thread_send
+  h.threads['epic-bad'] = topThread(epicPlan.group.id, epicPlan.title, {
+    firstUserText: `/to-epic 完成后向父总控线程 ${EPIC_OWNER} 汇报，最后一条消息写：结果、Epic issue URL`,
+  });
+  assert.throws(
+    () => h.run('register', '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-bad', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only'),
+    /t3_thread_send/,
+  );
+
+  // 贴入 callback_prompt 后登记成功，并自动启动 15s 哨兵
+  h.threads['epic-ok'] = topThread(epicPlan.group.id, epicPlan.title, {
+    firstUserText: `/to-epic ...\n${epicPlan.callback_prompt}`,
+  });
+  const reg = h.run('register', '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-ok', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only').output;
+  assert.equal(reg.sentinel.pid, 42);
+  assert.equal(h.calls.sentinelEnsure.length, 1);
+  assert.equal(h.calls.sentinelEnsure[0].namespace, 't3code-autopilot');
+});
+
+test('[反例7] 顶层会话 completed 且漏调 t3_thread_send 时，代码哨兵唤醒父总控；归零后 --managed 自动注销', async () => {
+  const h = harness();
+  const epicPlan = h.run('plan', '--stage', 'epic', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--label', 'M2并行替换', '--group-label', 'M2并行替换').output;
+  h.threads[EPIC_OWNER] = topThread(epicPlan.group.id, '[Epic] #157 M2并行替换');
+  h.threads['epic-ok'] = topThread(epicPlan.group.id, epicPlan.title, {
+    firstUserText: epicPlan.callback_prompt,
+    status: 'completed',
+    tail: '已完成 Epic 2 立项，NEXT: to-spec M2-CLI, M2-SSH',
+  });
+  h.run('register', '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-ok', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only');
+
+  // 哨兵掉线时 poll 报 sentinel_needed，watch 可恢复
+  h.setSentinelAlive(false);
+  const need = h.run('poll', '--full').output;
+  assert.equal(need.watching, 1);
+  assert.equal(need.sentinel_needed, true);
+  assert.equal(h.run('watch').output.watching, 1);
+
+  // 模拟哨兵跑两拍：第 1 拍发现 completed 并唤醒父总控；第 2 拍 lane done 后 watching=0 自动退出并注销
+  const wakes = [];
+  let tick = 0;
+  const exit = await runSentinel({
+    threadId: EPIC_OWNER,
+    tag: 't3code-autopilot',
+    hint: '按 t3code-autopilot 主循环第 3 步分诊处理。',
+    stallMinutes: 20,
+    poll: async () => {
+      tick += 1;
+      if (tick === 2) h.run('set-stage', '--id', 'epic-m2', '--stage', 'done');
+      return h.run('poll', '--full', '--managed').output;
+    },
+    wake: async (payload) => { wakes.push(payload); },
+    sleep: async () => {},
+  });
+  assert.equal(exit.reason, 'nothing_watched');
+  assert.equal(wakes.length, 1);
+  assert.equal(wakes[0].threadId, EPIC_OWNER);
+  assert.match(wakes[0].message, /^\[t3code-autopilot WAKE\]/);
+  assert.match(wakes[0].message, /epic-m2/);
+  assert.match(wakes[0].message, /NEXT: to-spec M2-CLI/);
+  assert.equal(h.calls.sentinelRetire.length, 1);
 });

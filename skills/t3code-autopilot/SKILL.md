@@ -29,18 +29,19 @@ disable-model-invocation: true
 
 ## 主循环
 
-每次被唤醒（子任务完成、心跳、用户发话、顶层会话回报）按序执行：
+每次被唤醒（子任务完成、哨兵 `[t3code-autopilot WAKE]`、心跳、用户发话、顶层会话回报）按序执行：
 
 ### 1. 巡检
 
 ```bash
-ap poll            # 用户发话、新线程、交接后的首次用 ap poll --full
+ap poll            # 用户发话、新线程、交接后的首次用 ap poll --full；收到 [t3code-autopilot WAKE] 可直接用消息内快照进第 3 步
 ```
 
 - `quiet` 且无新任务：汇报一行活跃计数，结束本轮。
 - `needs_attention`：看 `tail`；不够判断时 `t3_thread_read` 读最近 3 条，进第 3 步。
 - `stalled`（20 分钟无更新仍在跑）：催该线程核查卡点并继续；连续两次无根因即升级。
-- `heartbeat_needed: true`：`schedule_task({ title: "autopilot 心跳", schedule: { type: "interval", everyMs: 1200000 }, bindToCurrentThread: true, prompt: "[t3code-autopilot HEARTBEAT] 按 t3code-autopilot 主循环跑 ap poll" })`，再 `ap heartbeat --set <id>`。
+- `sentinel_needed: true`：跑 `ap watch` 拉起或恢复 15 秒零 token 代码哨兵（`register` 登记顶层会话时已自动拉起；活跃 lane 归零后由 `--managed` 自动注销）。
+- `heartbeat_needed: true`（可选兜底）：`schedule_task({ title: "autopilot 心跳", schedule: { type: "interval", everyMs: 1200000 }, bindToCurrentThread: true, prompt: "[t3code-autopilot HEARTBEAT] 按 t3code-autopilot 主循环跑 ap poll" })`，再 `ap heartbeat --set <id>`。
 - `heartbeat_idle: true`：`delete_scheduled_task` 删掉旧心跳，再 `ap heartbeat --clear`。
 
 完成条件：本轮巡检状态与心跳状态均已落账。
@@ -58,14 +59,14 @@ Map 地图先跑 `ap frontier --map <地图>`，仅派 `frontier` 中未派发�
 3. **启动并入组**：
    - `plan.launch === "top"`：调 `t3_thread_launch({ title: plan.title, modelSelection: plan.target, workspaceStrategy, message })`，再对返回的新线程调 `t3_thread_group({ action: "group", threadId, group: plan.group })`。
    - `plan.launch === "subagent"`：调 `delegate_task({ title: plan.title, target: plan.target, isolation, role, task })`（自动继承分组）。
-   - `message` / `task` 必须自足，包含：① 首条命令与 issue 坐标；② 写任务声明「已在独立工作树里就地工作，不另建工作树或分支」；③ 叶子 SubAgent 声明「你是叶子执行者，在当前线程独立完成，不再派生 SubAgent」；④ 顶层 MMF / Grill / Proto 声明收口回报的父总控 `threadId`。
+   - `message` / `task` 必须自足，包含：① 首条命令与 issue 坐标；② 写任务声明「已在独立工作树里就地工作，不另建工作树或分支」；③ 叶子 SubAgent 声明「你是叶子执行者，在当前线程独立完成，不再派生 SubAgent」；④ 所有顶层会话（`plan.launch === "top"`，含 Map / Epic / MMF / Grill / Proto / Fix）原样贴入 `plan.callback_prompt`（显式要求调 `t3_thread_send` 向父总控回报）。
 4. **登记**：
    ```bash
    ap register --id <lane_id> --task-id <taskId 或 launchId> --child <threadId> \
      --issue <issue> [--map <Map> | --epic <Epic>] --stage <stage> [--seq <N>] \
      --repo <主仓路径> --base <合入分支>   # 只读用 --read-only
    ```
-   `register` 回读总控与目标线程的分组、顶层/子线程拓扑和标题前缀，再将 issue 同步为 In Progress。失败时清理失败线程（`task_cancel` 或 `t3_thread_organize(archive)`）再重试。
+   `register` 回读总控与目标线程的分组、顶层/子线程拓扑、标题前缀及顶层首条消息回报合同，将 issue 同步为 In Progress，并为顶层 lane 自动拉起 15 秒代码哨兵。失败时清理失败线程（`task_cancel` 或 `t3_thread_organize(archive)`）再重试。
 
 完成条件：`ap register` 退出码 `0` 且 issue 回读为 In Progress。
 
@@ -79,7 +80,7 @@ Map 地图先跑 `ap frontier --map <地图>`，仅派 `frontier` 中未派发�
 ### 4. MMF / 非搜索顶层会话收口与归档
 
 1. **MMF 自清理**：PR/MR 合入 `main` 后，MMF 会话在本地 `main` 跟进远端，清理本 MMF 的工作树与本地分支，关闭直接 Spec issue（`ap set-stage --id <lane_id> --stage done`），然后用 `t3_thread_send` 回复所属 `[Epic]` 总控线程报告「已合入 + 已清理 + 请求归档」。
-2. **Epic / Map 总控归档**：收到下属顶层会话（MMF / Grill / Proto）的收口回报后，核对账本与 issue 为 Done，调 `t3_thread_organize({ action: "archive", threadId })` 关闭该顶层会话，随即派出下一个解锁的 MMF 或 `frontier` 票。
+2. **Epic / Map 总控归档与续推**：收到下属顶层会话（Epic / MMF / Grill / Proto）的回报或哨兵唤醒后，核对账本与 issue 状态，归档已收口顶层会话（`t3_thread_organize({ action: "archive", threadId })`），随即派出下一个解锁的 MMF 或 `frontier` 票；在已获持续推进授权的路线图下，上一个 Epic 全部收口关闭且下一个解锁 Epic 无待人类拍板事项时，直接为下一 Epic 起新分组的 `/to-epic` 顶层会话，不停下等催。
 3. **保留例外**：需暂缓关 issue 或留树作证据时，分别加 `--keep-issue-open --reason "<原因>"` 或 `--keep-tree --reason "<原因>"`。
 
 完成条件：已合入的工作树/分支已回收，已收口会话已归档，后续解锁工作已派出或全部收口。

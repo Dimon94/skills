@@ -4,16 +4,19 @@
 // ============================================================================
 // L3-L6 Contract: t3code-autopilot 账本 CLI
 // - COORD: skills/t3code-autopilot/scripts/autopilot.js
-// - Owns: 账本读写与加锁、T3 线程快照读取（t3 thread show）、Issue 状态同步触发、工作树回收触发。
+// - Owns: 账本读写与加锁、T3 线程快照读取（t3 thread show）、15s 代码哨兵注册与自动注销、
+//   Issue 状态同步触发、工作树回收触发。
 // - 不调用 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_send、t3_thread_organize、
-//   schedule_task 由总控 agent 调用；本 CLI 给参数（plan）并事后核验（register 回读总控与目标线程分组、深度与标题前缀）。
-// - 命令：plan | register | poll | record-reply | set-stage | escalate | resolve | adopt |
+//   schedule_task 由总控 agent 调用；本 CLI 给参数（plan，含顶层 callback_prompt）、事后核验
+//   （register 回读总控与目标线程分组、深度、标题前缀及顶层首条消息回报合同，并为顶层 lane 自动拉起哨兵），
+//   哨兵仅在活跃 lane 状态变化时经 `t3 thread send` 唤醒父总控。
+// - 命令：plan | register | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
 //   heartbeat | frontier | sync-issue | list。
 // - 账本：~/.config/t3code-autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
 // - 状态同步：register → started；set-stage awaiting_merge → review；set-stage done → 回收工作树后 done。
 //   每次写都回读，回读不符即失败，账本不前进。
 // - Stdout: 严格 JSON；错误：stderr 结构化 JSON + 非零退出码；熔断退出码 2。
-// - Depends on: herdr-autopilot/scripts/{ledger,closeout,issue-sync,layout}.js、t3 CLI、git。
+// - Depends on: herdr-autopilot/scripts/{ledger,closeout,issue-sync,layout,watch}.js、t3 CLI、launchctl、git。
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
 // ============================================================================
 
@@ -24,11 +27,14 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeout.js');
 const { syncIssueState, readMapFrontier, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
+const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv } = require('../../herdr-autopilot/scripts/watch.js');
 const lanes = require('./lanes.js');
 
 const SESSION = 't3code';
+const NAMESPACE = 't3code-autopilot';
+const WAKE_HINT = '按 t3code-autopilot 主循环第 3 步分诊处理。';
 const TAIL_CHARS = 600;
-const UNLOCKED = new Set(['--help', '-h', 'list', 'sync-issue', 'frontier']);
+const UNLOCKED = new Set(['--help', '-h', 'list', 'sync-issue', 'frontier', 'sentinel']);
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -53,22 +59,27 @@ function defaultModelRoles() {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-// t3 thread show 的线程字段 + 最后一条消息尾部；线程不存在时返回 null。
-function defaultShowThread(threadId, env = process.env) {
+// t3 thread show 的线程字段 + 最后一条消息尾部 + 首条用户消息；线程不存在时返回 null。
+function defaultShowThread(threadId, env = process.env, messageLimit = 1) {
   const cli = env.T3CODE_CLI_PATH || 't3';
   let raw;
   try {
-    raw = execFileSync(cli, ['thread', 'show', '--json', '--messages', '1', threadId], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    raw = execFileSync(cli, ['thread', 'show', '--json', '--messages', String(messageLimit), threadId], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   } catch {
     return null;
   }
   const { thread, messages } = JSON.parse(raw);
   const last = (messages || []).at(-1)?.text || null;
-  return { ...thread, tail: last && last.slice(-TAIL_CHARS) };
+  const firstUserText = (messages || []).find((m) => m.role === 'user')?.text ?? null;
+  return { ...thread, tail: last && last.slice(-TAIL_CHARS), firstUserText };
 }
 
 function defaultDeps() {
-  return { showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, modelRoles: defaultModelRoles, ownedTree, retireTree };
+  return {
+    showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier,
+    modelRoles: defaultModelRoles, ownedTree, retireTree,
+    ensureSentinel, sentinelRegistered, retireSentinel,
+  };
 }
 
 function owned(ledger, flags, env) {
@@ -76,16 +87,24 @@ function owned(ledger, flags, env) {
   return { thread, lane: flags.id ? herdrLedger.requireOwnedLane(ledger, flags.id, thread) : null };
 }
 
-function register(ledger, flags, env, deps) {
+function startSentinel(ledgerPath, owner, env, deps) {
+  if (deps.ensureSentinel === ensureSentinel) t3WakeEnv(env);
+  return deps.ensureSentinel({ ledgerPath, session: SESSION, threadId: owner, scriptPath: __filename, env, launchctl: deps.launchctl, namespace: NAMESPACE });
+}
+
+function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
-  const ownerSnap = deps.showThread(owner, env);
+  const ownerSnap = deps.showThread(owner, env, 1);
   const threadId = String(flags.child || '').trim();
-  const snap = threadId && deps.showThread(threadId, env);
+  const snap = threadId && deps.showThread(threadId, env, 5);
   if (!snap) throw new Error(`读不到目标线程 "${threadId}"；--child 填 t3_thread_launch 或 delegate_task 返回的 threadId`);
   const readOnly = flags['read-only'] === true;
   const tree = readOnly ? null : deps.ownedTree(flags.repo, snap.worktreePath, flags.base);
   const lane = lanes.registerLane(ledger, { ...flags, tree }, { owner, ownerSnap, childSnap: { ...snap, threadId } });
   lane.issue_sync = deps.syncIssue(lane.issue, 'started');
+  if (lane.launch === 'top' && (process.platform === 'darwin' || deps.ensureSentinel !== ensureSentinel)) {
+    return { ...lane, sentinel: startSentinel(ledgerPath, owner, env, deps) };
+  }
   return lane;
 }
 
@@ -116,15 +135,30 @@ function finish(lane, flags, deps, checkpoint) {
   lane.issue_sync = deps.syncIssue(lane.issue, keepIssue ? 'review' : 'done');
 }
 
-function poll(ledger, flags, env, deps) {
+function poll(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
   const snapshots = {};
-  for (const lane of lanes.activeOwned(ledger, owner)) snapshots[lane.thread_id] = deps.showThread(lane.thread_id, env);
+  const activeLanes = lanes.activeOwned(ledger, owner);
+  for (const lane of activeLanes) snapshots[lane.thread_id] = deps.showThread(lane.thread_id, env, 1);
   const stallMinutes = flags['stall-minutes'] ? Number(flags['stall-minutes']) : undefined;
   const result = lanes.pollLanes(ledger, owner, snapshots, { full: flags.full === true, stallMinutes });
   const heartbeat = ledger.heartbeats?.[owner] || null;
-  const active = lanes.activeOwned(ledger, owner).length;
-  return { ...result, heartbeat, heartbeat_needed: active > 0 && !heartbeat, heartbeat_idle: active === 0 && !!heartbeat };
+  const watching = activeLanes.length;
+  const sentinelAlive = deps.sentinelRegistered(SESSION, owner, deps.launchctl, NAMESPACE);
+  if (flags.managed === true && watching === 0 && sentinelAlive) {
+    deps.retireSentinel({ ledgerPath, session: SESSION, threadId: owner, launchctl: deps.launchctl, namespace: NAMESPACE });
+  }
+  return {
+    ...result, watching, sentinel_needed: watching > 0 && !sentinelAlive,
+    heartbeat, heartbeat_needed: watching > 0 && !heartbeat, heartbeat_idle: watching === 0 && !!heartbeat,
+  };
+}
+
+function watch(ledger, flags, env, deps, _checkpoint, ledgerPath) {
+  const owner = herdrLedger.callerThread(flags, env);
+  const watching = lanes.activeOwned(ledger, owner).length;
+  if (watching === 0) throw new Error('当前线程没有活跃 lane，无需启动哨兵');
+  return { thread: owner, watching, sentinel: startSentinel(ledgerPath, owner, env, deps) };
 }
 
 function heartbeat(ledger, flags, env) {
@@ -146,6 +180,7 @@ const COMMANDS = {
   plan: (ledger, flags, env, deps) => lanes.planLane(ledger, deps.modelRoles(), flags, herdrLedger.callerThread(flags, env)),
   register,
   poll,
+  watch,
   'set-stage': setStage,
   heartbeat,
   'record-reply': (ledger, flags, env) => herdrLedger.recordReply(ledger, owned(ledger, flags, env).lane.id, flags.note),
@@ -156,9 +191,19 @@ const COMMANDS = {
 
 function runCli(argv, env = process.env, deps = defaultDeps()) {
   const { command, flags } = parseArgs(argv);
-  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: { commands: [...Object.keys(COMMANDS), 'frontier', 'sync-issue', 'list'] } };
+  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: { commands: [...Object.keys(COMMANDS), 'sentinel', 'frontier', 'sync-issue', 'list'] } };
   if (command === 'sync-issue') return { exitCode: 0, output: deps.syncIssue(String(flags.issue || '').trim(), String(flags.target || '').trim()) };
   const ledgerPath = flags.ledger || defaultLedgerPath();
+  if (command === 'sentinel') {
+    const threadId = herdrLedger.callerThread(flags, env);
+    return runSentinel({
+      threadId,
+      tag: NAMESPACE,
+      hint: WAKE_HINT,
+      stallMinutes: lanes.DEFAULT_STALL_MINUTES,
+      poll: () => lockedPoll({ ledgerPath, session: SESSION, threadId, scriptPath: __filename, managed: flags.managed === true }),
+    }).then((output) => ({ exitCode: output.exit, output }));
+  }
   const ledger = herdrLedger.loadLedger(ledgerPath, SESSION);
   if (command === 'list') return { exitCode: 0, output: { ledger: ledgerPath, groups: ledger.groups || {}, lanes: Object.values(ledger.lanes) } };
   if (command === 'frontier') return { exitCode: 0, output: frontier(ledger, flags, deps) };
@@ -166,7 +211,7 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
   if (!handler) throw new Error(`unknown command "${command}"`);
   const checkpoint = () => herdrLedger.saveLedger(ledgerPath, ledger);
   try {
-    const output = handler(ledger, flags, env, deps, checkpoint);
+    const output = handler(ledger, flags, env, deps, checkpoint, ledgerPath);
     checkpoint();
     const tripped = command === 'record-reply' && output.allowed === false;
     return { exitCode: tripped ? 2 : 0, output };
@@ -192,9 +237,10 @@ function lockedCli(argv) {
   process.exit(child.status ?? 1);
 }
 
-function main(argv) {
+async function main(argv) {
   try {
-    const { exitCode, output } = argv[0] === '--locked' ? runCli(argv.slice(1)) : lockedCli(argv);
+    if (argv[0] === 'sentinel') logSentinelSignals();
+    const { exitCode, output } = await (argv[0] === '--locked' ? runCli(argv.slice(1)) : lockedCli(argv));
     process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
     process.exit(exitCode);
   } catch (err) {

@@ -33,6 +33,7 @@ A02/A03 的安装目标为 `~/.agents/skills/{bdd,delegate-ticket}` 和 `~/.clau
 
 | Module | Owns | Does not own | Public interface | Depends on | Verification |
 | --- | --- | --- | --- | --- | --- |
+| skills/brand-logo | 承接 Brand Brief 或仓库上下文的统一产品 Logo 与图标系统：按品牌定位路由四大视觉风格（Corner IP、Liquid Glass、Graphic Glyph、Tactile Craft）、探索图与 1:1 全出血母图生产、程序化裁切/多尺寸导出及双底视觉 QA（取代已退役的 `liquid-glass-logo`） | 不拥有项目命名策略与 Brand Brief 生产（归调用方如 `project-template` 的 `new-project-from-idea`） | SKILL.md + references/style-{corner-ip,liquid-glass,graphic-glyph,tactile-craft}.md | 宿主图像生成能力（如 `image-generator`）；Apple 项目可选 `xcrun actool` | `node scripts/check-skills.js` 与人工审查 |
 | skills/best-practice-scout | 技术决策调研编排：本地语境、行业主流方案与盲点识别、针对盲点的跨学科垂直深挖、分场景推荐 | 不拥有代码变更、最终决策或通用调研机制 | SKILL.md | investigate；调用环境的 research 与后台 agent（可用时） | `node scripts/check-skills.js`与人工审查 |
 | skills/do-not-repeat-yourself | 复用判定与重复审计 | 不拥有具体实现选择 | SKILL.md | repo://docs/agents/coding-standards.md | 无独立测试，经人工审查 |
 | skills/automate-me | 从跨会话证据创建或增量更新独立的 `<handle>-mode`；本仓自有生成器，产物归目标项目与目标使用者 | 不拥有目标使用者的偏好正文、项目规则、任务或项目 Skill、retro/correct 的职责或远程发布 | SKILL.md + agents/openai.yaml + references/verification.md | writing-for-agents；宿主支持的只读跨会话工具；目标项目的规则与 Skill | `node scripts/check-skills.js` + references/verification.md 的隔离场景 |

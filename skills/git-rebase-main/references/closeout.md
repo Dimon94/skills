@@ -27,6 +27,7 @@
   等用户明确确认当前预览后再合入或推送。用户退回时继续实现，更新预览并重新提交确认。
   合入后在第 2 步关闭直接 Issue 前，把 `plan-v1.json` 附到该 Issue，下载附件并核对
   字节一致，再删除本地预览目录。附件上传或读回失败时记 `BLOCKED`，保留本地预览目录。
+- **合入后刷新 As-Built UI Baseline**：代码合入主干后、在第 2 步关闭直接 Issue 前，若目标仓库存在 `DESIGN.md`（单应用仓根，或仓根 `AGENTS.md` 的 `设计基线：` 指针），运行 [`spec-preview`](../../spec-preview/SKILL.md) 的 `refresh-design [app-dir]` 刷新现状坐标区块并逐字节保留「视觉与交互约束」节，随后通过 `checkDesignBaseline` 零悬空引用校验。刷新或校验报 `DesignBaselineError` 时记 `BLOCKED`，保留现场并停止后续关闭动作。
 
 ## 1. 固定收尾范围
 

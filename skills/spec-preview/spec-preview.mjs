@@ -3,9 +3,9 @@
 //   COORD: skills/spec-preview/spec-preview.mjs
 //   POS: spec-preview 的契约脚本，解析 CLI 后调用 commands/<command>.mjs。
 //   INPUT: 目标项目根目录与下列位置参数。smyw 校验与桥接入口由 smyw.mjs 解析。
-//   TEST: node skills/spec-preview/tests/check-skeleton.mjs；node --test skills/spec-preview/tests/{scenarios,change-items}.test.mjs
+//   TEST: node skills/spec-preview/tests/check-skeleton.mjs；node --test skills/spec-preview/tests/*.test.mjs
 // L4
-//   OUT: 成功退出 0，路径用绝对路径（plan.json），锁定行用 Preview: v<N> sha256:<hex>，改动项用 JSON 数组。
+//   OUT: 成功退出 0，路径用绝对路径（plan.json），锁定行用 Preview: v<N> sha256:<hex> spec-sha256:<hex>，改动项、语料与基线刷新结果用 JSON。
 //   FAIL: PreviewError 输出 <错误码>\t<说明> 到 stderr，退出 1。
 //   INVARIANT: 写入目标限于用户缓存。恢复在附件校验失败时保留原状。
 // L5
@@ -21,8 +21,10 @@
 // ==========================================================================
 import { init } from './commands/init.mjs';
 import { runInitDesign } from './commands/init-design.mjs';
+import { runRefreshDesign } from './commands/refresh-design.mjs';
 import { build } from './commands/build.mjs';
 import { confirm } from './commands/confirm.mjs';
+import { corpus } from './commands/corpus.mjs';
 import { changes } from './commands/changes.mjs';
 import { compare } from './commands/compare.mjs';
 import { delta } from './commands/delta.mjs';
@@ -38,11 +40,13 @@ import { PreviewError } from './preview-error.mjs';
 /** @typedef {{ screenshot?: string, code?: string[], check?: string }} DeltaEvidence */
 
 const signatures = {
-  init:          { run: init,          args: ['ref'],                              format: String },
-  'init-design': { run: runInitDesign, args: ['optional-app-dir'],                 format: String },
-  build:         { run: build,         args: ['ref'],                              format: String },
-  confirm:       { run: confirm,       args: ['ref', 'feedback'],                  format: formatLock },
-  changes:       { run: changes,       args: ['ref', 'dual-lock'],                 format: JSON.stringify },
+  init:             { run: init,             args: ['ref'],                              format: String },
+  'init-design':    { run: runInitDesign,    args: ['optional-app-dir'],                 format: String },
+  'refresh-design': { run: runRefreshDesign, args: ['optional-app-dir'],                 format: JSON.stringify },
+  build:            { run: build,            args: ['ref'],                              format: String },
+  confirm:          { run: confirm,          args: ['ref', 'feedback'],                  format: formatLock },
+  corpus:           { run: corpus,           args: ['ref'],                              format: JSON.stringify },
+  changes:          { run: changes,          args: ['ref', 'dual-lock'],                 format: JSON.stringify },
   compare:       { run: compare,       args: ['ref', 'lock', 'as-built', 'verdicts'], format: String },
   delta:         { run: delta,         args: ['ref', 'items'],                     format: String },
   rekey:         { run: rekey,         args: ['ref', 'ref'] },

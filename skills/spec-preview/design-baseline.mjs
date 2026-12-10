@@ -1,10 +1,11 @@
 // ==========================================================================
-// L3: As-Built UI Baseline（DESIGN.md）初始化与零悬空引用校验唯一 owner。
+// L3: As-Built UI Baseline（DESIGN.md）初始化、合入后刷新与零悬空引用校验唯一 owner。
 // L4: resolveDesignFiles 定位仓根 DESIGN.md 或 AGENTS.md「设计基线：」指针；
 //     checkDesignBaseline 逐条核验引用的组件、Token 与路由路径在仓库内存在；
-//     initDesign 在缺失时生成零悬空模板。
-// L5: 任一越界或不存在的路径抛出 PreviewError('DesignBaselineError', detail)。
-// L6: 解析指针 → 扫描本地引用路径 → 核验仓内边界与存在性。
+//     initDesign 在缺失时生成零悬空模板；
+//     refreshDesign 仅刷新现状坐标区块并逐字节保留「视觉与交互约束」节，先检后写。
+// L5: 任一越界或不存在的路径抛出 PreviewError('DesignBaselineError', detail)，不破坏原文件。
+// L6: 解析指针 → 扫描真实仓内坐标 → 合并保留约束节 → 写前零悬空校验 → 落盘并复检。
 // ==========================================================================
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -64,19 +65,23 @@ function extractDeclaredPaths(markdown) {
   return [...refs];
 }
 
+function validateDesignMarkdown(repoRoot, file, text) {
+  const root = resolve(repoRoot);
+  const baseDir = dirname(file);
+  const label = relative(root, file) || 'DESIGN.md';
+  for (const ref of extractDeclaredPaths(text)) {
+    const candidate = ref.fromRoot
+      ? join(root, ref.rel)
+      : (existsSync(join(baseDir, ref.rel)) ? join(baseDir, ref.rel) : join(root, ref.rel));
+    assertInsideRepo(root, candidate, ref.raw, label);
+  }
+}
+
 export function checkDesignBaseline(repoRoot) {
   const root = resolve(repoRoot);
   const designFiles = resolveDesignFiles(root);
   for (const file of designFiles) {
-    const text = readFileSync(file, 'utf8');
-    const baseDir = dirname(file);
-    const label = relative(root, file) || 'DESIGN.md';
-    for (const ref of extractDeclaredPaths(text)) {
-      const candidate = ref.fromRoot
-        ? join(root, ref.rel)
-        : (existsSync(join(baseDir, ref.rel)) ? join(baseDir, ref.rel) : join(root, ref.rel));
-      assertInsideRepo(root, candidate, ref.raw, label);
-    }
+    validateDesignMarkdown(root, file, readFileSync(file, 'utf8'));
   }
   return { repoRoot: root, designFiles };
 }
@@ -153,4 +158,125 @@ export function initDesign(repoRoot, appDir = '') {
   // 生成后立即自检零悬空引用
   checkDesignBaseline(root);
   return targetFile;
+}
+
+const MANAGED_HEADINGS = new Set(['UI 技术栈与源码坐标', 'Design Tokens', '页面与路由清单']);
+const SOURCE_DIR_NAMES = new Set(['src', 'app', 'pages', 'components', 'styles', 'assets', 'skills', 'views', 'layouts']);
+const TOKEN_FILE_RE = /(?:tokens?\.(?:json|ts|js|css|scss)|theme\.(?:json|ts|js|css|scss)|tailwind\.config\.(?:js|cjs|mjs|ts)|\.(?:css|scss|less))$/i;
+const ROUTE_FILE_RE = /(?:^|\/)(?:pages|routes|app)\/[^/]+\.(?:tsx?|jsx?|vue|svelte|html)$|^index\.html$/i;
+
+function scanBaselineBuckets(dir, root) {
+  const sources = [];
+  const tokens = [];
+  const routes = [];
+  function walk(current, depth) {
+    if (!existsSync(current) || depth > 2) return;
+    for (const ent of readdirSync(current, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (ent.name.startsWith('.') || ent.name === 'node_modules' || ent.name === 'dist' || ent.name === 'build') continue;
+      const full = join(current, ent.name);
+      const rel = relative(root, full).replace(/\\/g, '/');
+      const localRel = relative(dir, full).replace(/\\/g, '/');
+      if (ent.isDirectory()) {
+        if (depth === 0 && SOURCE_DIR_NAMES.has(ent.name) && sources.length < 12) sources.push(`repo://${rel}`);
+        walk(full, depth + 1);
+      } else if (ent.isFile()) {
+        if (TOKEN_FILE_RE.test(ent.name) && tokens.length < 12) tokens.push(`repo://${rel}`);
+        if (ROUTE_FILE_RE.test(localRel) && routes.length < 12) routes.push(`repo://${rel}`);
+      }
+    }
+  }
+  walk(dir, 0);
+  return { sources, tokens, routes };
+}
+
+function splitDesignSections(markdown) {
+  const lines = String(markdown || '').split(/\r?\n/);
+  const preserved = [];
+  let current = null;
+  for (const line of lines) {
+    if (line.startsWith('## ')) {
+      const heading = line.slice(3).trim();
+      current = { heading, lines: [line] };
+      if (!MANAGED_HEADINGS.has(heading)) preserved.push(current);
+    } else if (current && !MANAGED_HEADINGS.has(current.heading)) {
+      current.lines.push(line);
+    }
+  }
+  return preserved.map(sec => ({
+    heading: sec.heading,
+    block: sec.lines.join('\n').trimEnd(),
+  }));
+}
+
+function formatBucket(items, fallback) {
+  return items.length ? items.map(item => `- ${item}`).join('\n') : `- ${fallback}`;
+}
+
+function renderRefreshedDesign(buckets, preservedSections) {
+  const hasConstraintSection = preservedSections.some(s => s.heading === '视觉与交互约束');
+  const tailBlocks = preservedSections.map(s => s.block);
+  if (!hasConstraintSection) {
+    tailBlocks.push([
+      '## 视觉与交互约束',
+      '',
+      '- 改版预览优先复用现有源码 DOM 结构与 CSS 类名，不凭空重画设计系统。',
+    ].join('\n'));
+  }
+  return [
+    '# As-Built UI Baseline（DESIGN.md）',
+    '',
+    '> 本文件只记录仓库内真实存在的 UI 源码坐标、Design Tokens 与页面路由；所有路径必须可在仓库内解析（零悬空引用）。',
+    '',
+    '## UI 技术栈与源码坐标',
+    '',
+    formatBucket(buckets.sources, '暂未检测到前端源码目录（非 Web 项目可沿用独立 HTML 预览，新增真实组件后补录坐标）'),
+    '',
+    '## Design Tokens',
+    '',
+    formatBucket(buckets.tokens, '待补充真实 Token 源文件坐标（如 CSS 变量表或主题配置文件）'),
+    '',
+    '## 页面与路由清单',
+    '',
+    formatBucket(buckets.routes, '待补充真实页面入口坐标与路由映射'),
+    '',
+    ...tailBlocks.flatMap(block => [block, '']),
+  ].join('\n');
+}
+
+export function refreshDesign(repoRoot, appDir = '') {
+  const root = resolve(repoRoot);
+  const sub = String(appDir || '').trim();
+  let targets;
+  if (sub) {
+    const candidate = resolve(root, sub, 'DESIGN.md');
+    targets = [assertInsideRepo(root, candidate, sub, 'refresh-design')];
+  } else {
+    targets = resolveDesignFiles(root);
+    if (!targets.length) {
+      throw new PreviewError('DesignBaselineError', '未找到目标仓库的 DESIGN.md（请先运行 init-design 初始化）。');
+    }
+  }
+
+  // 先在内存中生成并校验所有目标文件，任一悬空或越界引用直接失败且不覆写原文件
+  const staged = [];
+  let preservedConstraintSections = 0;
+  for (const file of targets) {
+    const original = readFileSync(file, 'utf8');
+    const preserved = splitDesignSections(original);
+    if (preserved.some(s => s.heading === '视觉与交互约束')) preservedConstraintSections++;
+    const buckets = scanBaselineBuckets(dirname(file), root);
+    const nextContent = renderRefreshedDesign(buckets, preserved);
+    validateDesignMarkdown(root, file, nextContent);
+    staged.push({ file, nextContent });
+  }
+
+  for (const { file, nextContent } of staged) {
+    writeFileSync(file, nextContent, 'utf8');
+  }
+  checkDesignBaseline(root);
+  return {
+    repoRoot: root,
+    updatedFiles: staged.map(item => item.file),
+    preservedConstraintSections,
+  };
 }

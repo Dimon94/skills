@@ -61,13 +61,13 @@ function writeV2(directory, title = '保存任务备注') {
   writeFileSync(join(directory, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
 }
 
-test('R7 公开 CLI 只列出声明的九个命令', (t) => {
+test('R7 公开 CLI 只列出声明的十一个命令', (t) => {
   const { run } = previewSession(t);
   for (const command of ['unknown', 'apply', 'archive']) {
     const result = run(command);
     rejectsWith(result, 'BLOCKED');
     assert.equal(result.stderr.trimEnd(),
-      'BLOCKED\t可用命令：init、init-design、build、confirm、changes、compare、delta、rekey、restore');
+      'BLOCKED\t可用命令：init、init-design、refresh-design、build、confirm、corpus、changes、compare、delta、rekey、restore');
   }
 });
 

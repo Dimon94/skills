@@ -5,8 +5,8 @@
 // L3-L6 Contract: t3code-autopilot 账本 CLI
 // - COORD: skills/t3code-autopilot/scripts/autopilot.js
 // - Owns: 账本读写与加锁、T3 线程快照读取（t3 thread show）、Issue 状态同步触发、工作树回收触发。
-// - 不调用 MCP：delegate_task、t3_thread_group、t3_thread_send、t3_thread_organize、schedule_task
-//   由总控 agent 调用；本 CLI 只给参数（plan）和事后核验（register 回读分组与父线程）。
+// - 不调用 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_send、t3_thread_organize、
+//   schedule_task 由总控 agent 调用；本 CLI 给参数（plan）并事后核验（register 回读总控与目标线程分组、深度与标题前缀）。
 // - 命令：plan | register | poll | record-reply | set-stage | escalate | resolve | adopt |
 //   heartbeat | frontier | sync-issue | list。
 // - 账本：~/.config/t3code-autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
@@ -78,12 +78,13 @@ function owned(ledger, flags, env) {
 
 function register(ledger, flags, env, deps) {
   const owner = herdrLedger.callerThread(flags, env);
+  const ownerSnap = deps.showThread(owner, env);
   const threadId = String(flags.child || '').trim();
   const snap = threadId && deps.showThread(threadId, env);
-  if (!snap) throw new Error(`读不到子线程 "${threadId}"；--child 填 delegate_task 返回的 childThreadId`);
+  if (!snap) throw new Error(`读不到目标线程 "${threadId}"；--child 填 t3_thread_launch 或 delegate_task 返回的 threadId`);
   const readOnly = flags['read-only'] === true;
   const tree = readOnly ? null : deps.ownedTree(flags.repo, snap.worktreePath, flags.base);
-  const lane = lanes.registerLane(ledger, { ...flags, tree }, { ...snap, threadId }, owner);
+  const lane = lanes.registerLane(ledger, { ...flags, tree }, { owner, ownerSnap, childSnap: { ...snap, threadId } });
   lane.issue_sync = deps.syncIssue(lane.issue, 'started');
   return lane;
 }
@@ -93,7 +94,7 @@ function setStage(ledger, flags, env, deps, checkpoint) {
   const stage = String(flags.stage || '').trim();
   if (stage === 'awaiting_merge') lane.issue_sync = deps.syncIssue(lane.issue, 'review');
   if (stage === 'done') finish(lane, flags, deps, checkpoint);
-  return herdrLedger.setStage(ledger, lane.id, stage);
+  return lanes.setLaneStage(ledger, lane.id, stage);
 }
 
 function keepReason(flags, key) {
@@ -142,7 +143,7 @@ function frontier(ledger, flags, deps) {
 }
 
 const COMMANDS = {
-  plan: (ledger, flags, env, deps) => lanes.planLane(ledger, deps.modelRoles(), flags),
+  plan: (ledger, flags, env, deps) => lanes.planLane(ledger, deps.modelRoles(), flags, herdrLedger.callerThread(flags, env)),
   register,
   poll,
   'set-stage': setStage,
@@ -150,7 +151,7 @@ const COMMANDS = {
   'record-reply': (ledger, flags, env) => herdrLedger.recordReply(ledger, owned(ledger, flags, env).lane.id, flags.note),
   escalate: (ledger, flags, env) => herdrLedger.escalateLane(ledger, owned(ledger, flags, env).lane.id, flags.reason),
   resolve: (ledger, flags, env) => herdrLedger.resolveLane(ledger, owned(ledger, flags, env).lane.id),
-  adopt: (ledger, flags, env) => herdrLedger.adoptLane(ledger, flags.id, flags.from, herdrLedger.callerThread(flags, env)),
+  adopt: (ledger, flags, env) => lanes.adoptLaneWithGroup(ledger, flags.id, flags.from, herdrLedger.callerThread(flags, env)),
 };
 
 function runCli(argv, env = process.env, deps = defaultDeps()) {

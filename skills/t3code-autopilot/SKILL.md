@@ -27,7 +27,7 @@ disable-model-invocation: true
 | Map 搜索/调研 | `search` | 叶子 `delegate_task` | 同 Map 分组 | `[Search] <Key> <简写>` | `<P>wayfinder <地图 URL> <票 URL>` |
 | Map 非搜索票 | `grill` / `proto` | 顶层 `t3_thread_launch` | 同 Map 分组 | `[Grill\|Proto] <Key> <简写>` | `<P>wayfinder <地图 URL> <票 URL>` |
 | Epic 总控 | `epic` | 顶层 `t3_thread_launch` | `Epic <Key> <简写>` | `[Epic] <Key> <简写>` | `<P>to-epic <目标与坐标>` |
-| Epic 下 MMF | `mmf`（带 `--seq N`） | 顶层 `t3_thread_launch` | 同 Epic 分组 | `[M<N>] <SpecKey> <简写>` | `<P>to-spec` → `<P>to-tickets` → 实施 → `<P>dimon-mode` 推远程 PR |
+| Epic 下 MMF | `mmf`（带 `--seq N`） | 顶层 `t3_thread_launch` | 同 Epic 分组 | `[M<N>] <SpecKey> <简写>` | `<P>to-spec` → `<P>to-tickets` → 按波次派发开发者 → `<P>dimon-mode` 推远程 PR |
 | MMF 内子票 | `dev` / `merge` / `test` / `review` / `repair` | 叶子 `delegate_task` | 同 Epic 分组 | `[Dev\|Merge\|Test\|Review\|Repair] <Key> <简写>` | 按票面合同执行单一职责 |
 | 独立 Bugfix | `fix`（带 `--task`） | 顶层 `t3_thread_launch` | `Fix <Key> <简写>` | `[Fix] <Key> <简写>` | `<P>dimon-mode` 按 `bug-fix.md` / `small-change.md` |
 
@@ -46,6 +46,8 @@ ap poll            # 用户发话、新线程、交接后的首次用 ap poll --
 ```
 
 - `quiet` 且无新任务：汇报一行活跃计数，结束本轮。
+- `dispatch_needed` 表示 MMF 尚未交接开发。规划中继续规划；已到实施或待合入时，由原 MMF 执行下节的 `ap dispatch`。
+- `missing_dev` 列出当前波次缺开发者的票。通知原 MMF 接续派发，回报票号及已登记线程的 link。
 - `needs_attention`：看 `tail`；不够判断时 `t3_thread_read` 读最近 3 条，进第 3 步。
 - `stalled`（20 分钟无更新仍在跑）：催该线程核查卡点并继续；连续两次无根因即升级。
 - `sentinel_needed: true`：跑 `ap watch` 拉起或恢复 15 秒零 token 代码哨兵（`register` 登记顶层会话时已自动拉起；活跃 lane 归零后由 `--managed` 自动注销）。
@@ -57,6 +59,12 @@ ap poll            # 用户发话、新线程、交接后的首次用 ap poll --
 ### 2. 入队（四步顺序，任一步失败即停在当前步）
 
 Map 地图先跑 `ap frontier --map <地图>`，仅派 `frontier` 中未派发的票：`research` 走 `search`（SubAgent），其余票走 `grill` / `proto`（顶层新会话），产出的新 Epic 走独立 `Epic` 分组。
+
+MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品代码、测试夹具和审查修复。按以下步骤从拆票交给开发：
+
+1. 原生子票发布并读回后，在已登记的 MMF 线程执行 `ap dispatch --spec <直接 Spec> --waves '[["DD-101"],["DD-102","DD-103"]]'`。波次取 `to-tickets` 发布结果。GitHub 用完整 issue URL。整份 Spec 不拆票时传 `[[Spec坐标]]`。按当前依赖与授权派发返回的 `missing_dev`。
+2. 对当前波次每个可开工 ticket 走下方四步，使用 `--stage dev`、票面任务类型、`isolation: "worktree"` 和 `role: "implementation"`。叶子基于 MMF 已提交的集成基线，登记时 `--base` 指向 MMF 集成分支。单张票也执行此步。派发完成向 Epic 回报每张票和对应开发线程的 link。
+3. 开发者交回提交与聚焦验证。MMF 集成后将该 Dev lane 调到 `done`，继续下一波。审查发现交原开发者或独立 `repair` 叶子。恢复时先对照账本与原生线程，已有写者先核实归属；历史自写的提交保留，派发缺口如实上报。
 
 1. **计划**：
    ```bash
@@ -83,8 +91,8 @@ Map 地图先跑 `ap frontier --map <地图>`，仅派 `frontier` 中未派发�
 ### 3. 分诊
 
 - **自动推进**：用户调用本 Skill 推进指定 Epic 的交付，授权该 Epic 已确认范围内的 MMF 推远程、建 PR/MR 和常规合入。执行前核对账本、目标仓库和分支。沿依赖顺序自动推进规划、Spec 审核（`spec_review: auto`）、拆票、实施、合入与收尾。自动回复前跑 `ap record-reply --id <lane_id> --note "<摘要>"`，退出码 `0` 再发 `t3_thread_send`（待回答提问用 `t3_pending_request`）。退出码 `2` 时上报卡点。
-- **阶段边界**：阶段切换只能在同拓扑内进行；Spec 完成后进入多票实施属于顶层 MMF 会话自身职责，不在子线程里嵌套协调器。
-- **PR/MR 待合入**：建 PR/MR 后，由总控登记 `ap set-stage --id <lane_id> --stage awaiting_merge`（同步为 In Review）。按依赖顺序处理 MMF 的 `awaiting_merge`，含旧账本中待合入的 MMF。按 `autopilot-full.md` 核对独立审查、最新目标分支、当前 head 的验证和平台必过门禁。按[预览门](../git-rebase-main/references/closeout.md#预览门)核验、保全该 head 的预览证据。合入门禁通过后由 MMF owner 自动合入并读回落地结果。独立 Fix 的 `awaiting_merge` 继续等用户确认。
+- **阶段边界**：阶段切换只能在同拓扑内进行；Spec 进入实施后，由原 MMF 会话按登记的波次派出叶子。
+- **PR/MR 待合入**：建 PR/MR 后，由总控登记 `ap set-stage --id <lane_id> --stage awaiting_merge`。该命令先核对当前原生票和各票已收口的 Dev lane，再同步 In Review。接续旧账本中待合入的 MMF 时，合入前重跑此命令。缺派或读取失败时停在此步。按 `autopilot-full.md` 核对独立审查、最新目标分支、当前 head 的验证和平台必过门禁。按[预览门](../git-rebase-main/references/closeout.md#预览门)核验、保全该 head 的预览证据。合入门禁通过后由 MMF owner 自动合入并读回落地结果。独立 Fix 的 `awaiting_merge` 继续等用户确认。
 - **人工节点**：Epic 交付的常规确认点是[最终 Review](#epic-最终-review)。Map 决策票与异常（缺权限或密钥、超出已批范围、强推共享分支、删除数据、发布、熔断、同类失败连续两次无根因）走 `ap escalate --id <lane_id> --reason "<一句话>"`。收到用户批复后把原文 `t3_thread_send` 给目标线程，再 `ap resolve --id <lane_id>`。
 
 ### 4. MMF / 非搜索顶层会话收口与归档

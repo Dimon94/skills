@@ -11,7 +11,8 @@
 //   （register 回读总控与目标线程分组、深度、标题前缀及顶层首条消息回报合同，并为顶层 lane 自动拉起哨兵），
 //   哨兵仅在活跃 lane 状态变化时经 `t3 thread send` 唤醒父总控。
 // - 命令：model | plan | register | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
-//   heartbeat | frontier | sync-issue | list。
+//   heartbeat | frontier | dispatch | sync-issue | list。
+// - dispatch --spec <Spec> --waves <二维 JSON> 由 MMF 自身登记；派发及收口均核对 tracker 原生子票。
 // - 账本：~/.config/t3code-autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
 // - 状态同步：register → started；set-stage awaiting_merge → review；set-stage done → 回收工作树后 done。
 //   每次写都回读，回读不符即失败，账本不前进。
@@ -26,9 +27,10 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeout.js');
-const { syncIssueState, readMapFrontier, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
+const { syncIssueState, readMapFrontier, readChildIssues, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
 const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv } = require('../../herdr-autopilot/scripts/watch.js');
 const lanes = require('./lanes.js');
+const dispatch = require('./dev-dispatch.js');
 const { resolveConfiguredRole, configKey, dispatchModel } = require('./model-routing.js');
 
 const SESSION = 't3code';
@@ -71,7 +73,7 @@ function defaultShowThread(threadId, env = process.env, messageLimit = 1) {
 
 function defaultDeps() {
   return {
-    showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier,
+    showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues,
     resolveRole: resolveConfiguredRole, ownedTree, retireTree,
     ensureSentinel, sentinelRegistered, retireSentinel,
   };
@@ -106,8 +108,18 @@ function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
 function setStage(ledger, flags, env, deps, checkpoint) {
   const { lane } = owned(ledger, flags, env);
   const stage = String(flags.stage || '').trim();
-  if (stage === 'awaiting_merge') lane.issue_sync = deps.syncIssue(lane.issue, 'review');
-  if (stage === 'done') finish(lane, flags, deps, checkpoint);
+  if (!['awaiting_merge', 'done'].includes(stage)) return lanes.setLaneStage(ledger, lane.id, stage);
+  if (lanes.isMmf(lane)) dispatch.requireDelivery(ledger, lane, deps.childIssues);
+  const keepsSpec = lane.tag === 'Dev' && Object.values(ledger.lanes).some(mmf =>
+    mmf.thread_id === lane.owner_thread && mmf.dispatch?.spec === dispatch.issueKey(lane.issue));
+  try {
+    if (stage === 'done') finish(lane, flags, deps, checkpoint, keepsSpec);
+    else if (!keepsSpec) lane.issue_sync = deps.syncIssue(lane.dispatch?.spec || lane.issue, 'review');
+  } catch (err) {
+    herdrLedger.escalateLane(ledger, lane.id, `set-stage ${stage} 失败：${err.message}`);
+    checkpoint();
+    throw err;
+  }
   return lanes.setLaneStage(ledger, lane.id, stage);
 }
 
@@ -118,7 +130,7 @@ function keepReason(flags, key) {
   return reason;
 }
 
-function finish(lane, flags, deps, checkpoint) {
+function finish(lane, flags, deps, checkpoint, keepsSpec) {
   const keepTree = keepReason(flags, 'keep-tree');
   const keepIssue = keepReason(flags, 'keep-issue-open');
   if (lane.tree && !keepTree && !lane.tree.retired) {
@@ -126,8 +138,8 @@ function finish(lane, flags, deps, checkpoint) {
     lane.tree.retired = true;
     checkpoint();
   }
-  lane.kept = { tree: keepTree, issue: keepIssue };
-  lane.issue_sync = deps.syncIssue(lane.issue, keepIssue ? 'review' : 'done');
+  lane.kept = { tree: keepTree, issue: keepIssue || keepsSpec };
+  if (!keepsSpec) lane.issue_sync = deps.syncIssue(lane.dispatch?.spec || lane.issue, keepIssue ? 'review' : 'done');
 }
 
 function poll(ledger, flags, env, deps, _checkpoint, ledgerPath) {
@@ -137,6 +149,14 @@ function poll(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   for (const lane of activeLanes) snapshots[lane.thread_id] = deps.showThread(lane.thread_id, env, 1);
   const stallMinutes = flags['stall-minutes'] ? Number(flags['stall-minutes']) : undefined;
   const result = lanes.pollLanes(ledger, owner, snapshots, { full: flags.full === true, stallMinutes });
+  const self = activeMmf(ledger, owner);
+  if (self?.dispatch && self.status !== 'escalated') {
+    const missing = dispatch.progress(ledger, self).missing;
+    if (missing.length) {
+      result.needs_attention.push({ lane_id: self.id, issue: self.dispatch.spec, missing_dev: missing });
+      result.status = 'attention';
+    }
+  }
   const heartbeat = ledger.heartbeats?.[owner] || null;
   const watching = activeLanes.length;
   const sentinelAlive = deps.sentinelRegistered(SESSION, owner, deps.launchctl, NAMESPACE);
@@ -171,9 +191,20 @@ function frontier(ledger, flags, deps) {
   return { ...result, frontier: result.frontier.filter(t => !running.has(t.issue)), dispatched };
 }
 
+function activeMmf(ledger, thread) {
+  return Object.values(ledger.lanes).find(lane => lanes.isMmf(lane) && lane.thread_id === thread && lane.status !== 'done');
+}
+
 const COMMANDS = {
   plan: (ledger, flags, env, deps) => lanes.planLane(ledger, (key) => deps.resolveRole(key, env), flags, herdrLedger.callerThread(flags, env)),
   register,
+  dispatch: (ledger, flags, env, deps) => {
+    const caller = herdrLedger.callerThread(flags, env);
+    const mmf = activeMmf(ledger, caller);
+    if (!mmf) throw new Error('dispatch 需要已登记的活跃 MMF 线程');
+    dispatch.bindDispatch(ledger, mmf, flags, deps.childIssues);
+    return { ...mmf.dispatch, missing_dev: dispatch.progress(ledger, mmf).missing };
+  },
   poll,
   watch,
   'set-stage': setStage,
@@ -211,18 +242,10 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
   const handler = COMMANDS[command];
   if (!handler) throw new Error(`unknown command "${command}"`);
   const checkpoint = () => herdrLedger.saveLedger(ledgerPath, ledger);
-  try {
-    const output = handler(ledger, flags, env, deps, checkpoint, ledgerPath);
-    checkpoint();
-    const tripped = command === 'record-reply' && output.allowed === false;
-    return { exitCode: tripped ? 2 : 0, output };
-  } catch (err) {
-    if (command === 'set-stage' && ['done', 'awaiting_merge'].includes(flags.stage) && ledger.lanes[flags.id]) {
-      herdrLedger.escalateLane(ledger, flags.id, `set-stage ${flags.stage} 失败：${err.message}`);
-      checkpoint();
-    }
-    throw err;
-  }
+  const output = handler(ledger, flags, env, deps, checkpoint, ledgerPath);
+  checkpoint();
+  const tripped = command === 'record-reply' && output.allowed === false;
+  return { exitCode: tripped ? 2 : 0, output };
 }
 
 // 进程锁覆盖账本读取、外部动作和落盘；内核在进程退出时释放锁。

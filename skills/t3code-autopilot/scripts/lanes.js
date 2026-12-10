@@ -21,6 +21,7 @@
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
 // ============================================================================
 
+const dispatch = require('./dev-dispatch.js');
 const crypto = require('node:crypto');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { displayWidth, extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
@@ -162,11 +163,13 @@ function ensureGroup(ledger, ref, groupLabel, caller, spec) {
   return group;
 }
 
+const MMF_DISPATCH = '拆票后先执行 ap dispatch，按波次用 ap plan --stage dev、delegate_task 和 ap register 把每张票交给开发者；无子票时将 Spec 交给开发者。你只调度、集成和验收，修复交原开发者或 repair 叶子。';
+
 function topCallbackPrompt(owner, stage) {
   const base = `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} 本 MMF 按无人值守自动调度执行（planning_mode: auto、spec_review: auto）。PR/MR 就绪时回报总控登记 awaiting_merge；依赖和合入门禁通过后自动合入，回报落地证据并收尾。人类确认归 Epic 最终 Review。按 t3code-autopilot 的「分诊」与「Epic 最终 Review」执行。`;
+    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按无人值守自动调度执行（planning_mode: auto、spec_review: auto）。PR/MR 就绪时回报总控登记 awaiting_merge；依赖和合入门禁通过后自动合入，回报落地证据并收尾。人类确认归 Epic 最终 Review。按 t3code-autopilot 的「分诊」与「Epic 最终 Review」执行。`;
   }
   return base + routing;
 }
@@ -193,7 +196,7 @@ function planLane(ledger, resolveRole, flags, caller) {
   const selection = dispatchModel(key, resolveRole(key, flags), spec.launch);
   const plan_id = crypto.randomUUID();
   const plans = ledger.model_plans ??= {};
-  plans[plan_id] = { caller, group: group.id, stage, tag, issue, route: selection.model_route };
+  plans[plan_id] = { caller, group: group.id, stage, tag, issue, title, route: selection.model_route };
   return { plan_id, issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, title, owner_title, group, callback_prompt, ...selection };
 }
 
@@ -227,6 +230,9 @@ function assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, 
   }
   if (spec.launch === 'top') {
     const prompt = String(childSnap.firstUserText || '');
+    if (stage === 'mmf' && !prompt.includes(MMF_DISPATCH)) {
+      throw new Error('MMF 启动消息缺少开发派发合同；原样贴入 plan.callback_prompt');
+    }
     if (!prompt.includes('t3_thread_send') || !prompt.includes(owner)) {
       throw new Error(`顶层会话首条消息缺少回报合同：必须包含 t3_thread_send 与父总控 threadId "${owner}"（直接贴入 plan.callback_prompt）`);
     }
@@ -256,6 +262,15 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
   const planId = flags['plan-id'];
   const model_route = registrationRoute(ledger.model_plans?.[planId], { owner, group, stage, tag, issue });
   assertDispatchedModel(model_route, childSnap);
+  if (stage === 'dev') {
+    const title = ledger.model_plans[planId].title;
+    if (title && childSnap.title !== title) throw new Error(`开发线程与派发票不匹配，预期标题 ${title}`);
+    if (!flags.tree) throw new Error('开发者需要独立可写工作树，登记时传 --repo 和 --base');
+    if (flags.tree.path === ownerSnap.worktreePath) throw new Error('开发线程与 MMF 共用工作树；用 worktree 隔离启动开发者');
+    if (Object.values(ledger.lanes).some(l => l.thread_id === childSnap.threadId)) {
+      throw new Error(`开发线程 ${childSnap.threadId} 已登记；沿原 lane 接续`);
+    }
+  }
   const now = new Date().toISOString();
   const lane = {
     id, issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, model_route,
@@ -328,12 +343,18 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
     if (lane.status === 'escalated') { out.escalated.push({ ...brief(lane), reason: lane.escalated_reason }); continue; }
     if (!isWatched(lane)) continue;
     const snap = snapshots[lane.thread_id];
-    const kind = classify(lane, snap, now, stallMinutes);
+    const missing = lane.dispatch ? dispatch.progress(ledger, lane).missing : [];
+    const unbound = isMmf(lane) && !lane.dispatch;
+    const observed = classify(lane, snap, now, stallMinutes);
+    const handoff = unbound || missing.length > 0;
+    const kind = handoff && observed === 'working' ? 'needs_attention' : observed;
     if (kind === 'working') { out.working += 1; continue; }
-    const sig = `${kind}|${snap?.status}|${snap?.updatedAt}`;
+    const update = observed === 'working' ? '' : snap?.updatedAt;
+    const sig = JSON.stringify([kind, snap?.status, update, missing, unbound]);
     if (!opts.full && lane.seen === sig) { out.unchanged.push(brief(lane)); continue; }
     lane.seen = sig;
-    out[kind].push({ ...brief(lane), status: snap?.status ?? null, pending: snap?.pendingRequestCount ?? 0, tail: snap?.tail ?? null });
+    out[kind].push({ ...brief(lane), status: snap?.status ?? null, pending: snap?.pendingRequestCount ?? 0,
+      tail: snap?.tail ?? null, ...(handoff && { missing_dev: missing, dispatch_needed: unbound }) });
   }
   const loud = out.needs_attention.length + out.stalled.length + out.missing.length;
   return { status: loud ? 'attention' : 'quiet', ...out };
@@ -353,5 +374,5 @@ function activeOwned(ledger, owner) {
 
 module.exports = {
   STAGE_SPEC, DEFAULT_STALL_MINUTES,
-  groupId, planLane, registerLane, setLaneStage, adoptLaneWithGroup, classify, pollLanes, activeOwned,
+  isMmf, groupId, planLane, registerLane, setLaneStage, adoptLaneWithGroup, classify, pollLanes, activeOwned,
 };

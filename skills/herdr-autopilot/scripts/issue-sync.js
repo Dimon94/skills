@@ -3,6 +3,7 @@
 // ============================================================================
 // L3-L6 Contract: herdr-autopilot deterministic tracker issue state sync
 // - COORD: skills/herdr-autopilot/scripts/issue-sync.js
+// - readChildIssues: 从 Linear / GitHub 分页读取直接子票坐标，读取失败时抛错。
 // - INPUT: issue key/URL, target ('started' | 'review' | 'done'), tracker adapter.
 // - OUTPUT: verified readback state { issue, tracker, previous_state, state,
 //   status_type, changed, parents_synced }.
@@ -247,10 +248,27 @@ function listChildren(callLinear, parentId) {
   let cursor;
   do {
     const page = callLinear('list_issues', { parentId, limit: 250, ...(cursor ? { cursor } : {}) });
-    children.push(...(page.issues || []));
+    if (!Array.isArray(page.issues) || (page.hasNextPage && (!page.cursor || page.cursor === cursor))) {
+      throw new Error(`Linear 父项 ${parentId} 的子票页不完整`);
+    }
+    children.push(...page.issues);
     cursor = page.hasNextPage ? page.cursor : null;
   } while (cursor);
   return children;
+}
+
+// MMF 派发使用全部原生子票，已交付的票也参加归属核对。
+function readChildIssues(raw, opts = {}) {
+  const ref = parseIssueRef(raw);
+  if (ref.tracker === 'linear') {
+    return listChildren(opts.callLinear || defaultLinearCaller, ref.id).map(child => child.id);
+  }
+  if (ref.tracker === 'github' && /^[a-z0-9-]+\/(?!\.{1,2}$)[\w.-]+$/i.test(ref.repo)) {
+    const gh = opts.runGh || defaultGhRunner;
+    const urls = gh(['api', '--paginate', `repos/${ref.repo}/issues/${ref.number}/sub_issues?per_page=100`, '--jq', '.[].html_url']);
+    return urls.trim() ? urls.trim().split(/\r?\n/) : [];
+  }
+  throw new Error(`无法读取原生子票：${raw}`);
 }
 
 function readMapFrontier(rawMap, opts = {}) {
@@ -284,5 +302,6 @@ module.exports = {
   parseIssueRef,
   planLinearTransition,
   readMapFrontier,
+  readChildIssues,
   syncIssueState,
 };

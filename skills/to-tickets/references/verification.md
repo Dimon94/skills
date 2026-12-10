@@ -95,4 +95,14 @@
 - `COUPON_TYPES` 新增的两个变体与两张票的迁移都前移到合同票；T4、T5 两张票同在一波并发，不再写注册表或迁移。只在票里提醒「注意另一片也在改」即失败。
 - 两张票各自新建迁移且同波并发即失败。
 
+## 架构对齐、Write-Set Disjointness 与 Working Set 平衡
+
+输入：Spec 要求扩展既有浅模块 `PricingEngine`（当前把折扣逻辑散在 3 个调用方），先加深为单一深 `PricingEngine` Module，再承接两条共享同一 `PricingEngine` 上下文的小规则（满减与阶梯折扣，合计 Working Set 明显低于 100k）以及另一条独立 `AuditLedger` 记录行为。
+
+检查：
+
+- 先立前置 `structure` 票完成 `PricingEngine` 加深与 Seam 整理，不把加深工作混进并发行为票，也不拆穿 `PricingEngine` 内部并行写两条小规则。
+- 两条共享 `PricingEngine` Working Set 且无关键路径收益的小规则合并为一张行为票，与 `AuditLedger` 行为票在同波次并发且满足 Write-Set Disjointness（`check-tickets.js` 零 `overlap`）。
+- 合同票只包含跨 `PricingEngine` 与 `AuditLedger` 的最小共享 Interface 与夹具，不塞入单票私有实现细节。
+
 同一检查先用于修改前的输出，再用于修改后的输出。通过只说明这些路径的形状正确，不证明真实项目里的尺寸判断与依赖准确。

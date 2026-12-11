@@ -11,10 +11,11 @@
 // 6. Entering & exiting 1:1 interactive mode keeps canvas wires intact; live wire layer survives redraw
 // 7. Agent attach-edits toggle pill & edits_absorbed scrubs Undo/Redo history
 // 8. Right inspector sidebar collapses/reopens in canvas & doc views and persists across reload
+// 9. Spec Business Flow keeps multiple self-loop labels readable
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -155,6 +156,13 @@ try {
     const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
+  };
+  const waitFor = async (expression) => {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if (await evalJs(expression)) return;
+      await sleep(100);
+    }
+    assert.fail(`Browser did not reach: ${expression}`);
   };
 
   await send('Page.enable');
@@ -496,13 +504,6 @@ try {
         .find((b) => b.textContent.trim() === '复制 Markdown').click();
       return copied;
     })()`);
-    const waitFor = async (expression) => {
-      for (let attempt = 0; attempt < 30; attempt++) {
-        if (await evalJs(expression)) return;
-        await sleep(100);
-      }
-      assert.fail(`Browser did not reach: ${expression}`);
-    };
     try {
       await send('Page.navigate', { url: manual.url });
       await waitFor('window.smyw?.plan?.version === 1');
@@ -553,6 +554,40 @@ try {
     }
   });
 
+  await test('Spec Business Flow separates self-loop labels and preserves their full hover text', async () => {
+    const dir = join(work, 'spec-flow');
+    mkdirSync(dir);
+    const planPath = join(dir, 'plan.json');
+    const transitions = [
+      'T1 用户切换设置并完成保存',
+      'T2 上游更新后自动同步所有设置 [更新成功]'
+    ];
+    writeFileSync(planPath, JSON.stringify({ id: 'spec-flow', title: '状态图', version: 1, pages: [] }));
+    writeFileSync(join(dir, 'spec-draft.md'), [
+      '## Business Flow', '```mermaid', 'stateDiagram-v2',
+      ...transitions.map((text) => `  active --> active: ${text}`), '```'
+    ].join('\n'));
+    const spec = await startLiveServer({ planPath, port: 0 });
+    try {
+      await send('Page.navigate', { url: spec.url });
+      await waitFor(`!!document.querySelector('svg[aria-label="业务流程图"]')`);
+      const labels = await evalJs(`(async () => {
+        await document.fonts.ready;
+        return [...document.querySelectorAll('svg[aria-label="业务流程图"] g > text')]
+          .filter((label) => /^T[12] /.test(label.textContent))
+          .map((label) => {
+            const { top, bottom } = label.getBoundingClientRect();
+            return { top, bottom, title: label.parentElement.querySelector('title')?.textContent };
+          });
+      })()`);
+      assert.deepEqual(labels.map((label) => label.title), transitions);
+      assert.ok(labels[0].bottom <= labels[1].top, 'self-loop transition labels overlap');
+    } finally {
+      spec.server.closeAllConnections();
+      await spec.close();
+    }
+  });
+
   assert.deepEqual(runtimeExceptions, [], 'Uncaught browser runtime exceptions occurred');
   ws.close();
 } finally {
@@ -561,4 +596,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log(`\nPassed ${passed}/7 browser E2E regression tests.`);
+console.log(`\nPassed ${passed}/8 browser E2E regression tests.`);

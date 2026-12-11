@@ -5110,12 +5110,22 @@
   function renderStateFlowSvg(graph) {
     const nodes = graph.states;
     if (!nodes.length) return null;
-    const nw = 148, nh = 50, gap = 64, padX = 28;
+    const nw = 148, nh = 50, gap = 64, padX = 28, nodeY = 74;
     const pos = new Map();
-    nodes.forEach((n, i) => pos.set(n.id, { x: padX + i * (nw + gap), y: 74, idx: i }));
+    nodes.forEach((n, i) => pos.set(n.id, { x: padX + i * (nw + gap), y: nodeY, idx: i }));
+    const loopsByState = new Map();
+    for (const edge of graph.edges) {
+      if (edge.from !== edge.to) continue;
+      if (!loopsByState.has(edge.from)) loopsByState.set(edge.from, []);
+      loopsByState.get(edge.from).push(edge);
+    }
+    const loopLabelY = nodeY + nh + 44;
+    const loopLabelStep = 16;
+    const loopRows = Math.max(1, ...Array.from(loopsByState.values(), (edges) => edges.length));
+    const lastLoopLabelY = loopLabelY + (loopRows - 1) * loopLabelStep;
     const width = Math.max(680, padX * 2 + nodes.length * nw + Math.max(0, nodes.length - 1) * gap);
-    const height = 224;
-    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, width: String(width), height: String(height), role: 'img', 'aria-label': '业务流程图' });
+    let height = Math.max(224, lastLoopLabelY + 12);
+    const svg = svgEl('svg', { width, role: 'img', 'aria-label': '业务流程图' });
 
     const defs = svgEl('defs');
     const mk = (id, color) => {
@@ -5135,28 +5145,23 @@
       if (idx === 1 || /review|active|run/i.test(id)) return { fill: '#E5F4FF', stroke: '#0D99FF', fg: '#0B6BCB' };
       return { fill: '#FFFFFF', stroke: '#D4D4D4', fg: 'rgba(0,0,0,.9)' };
     };
+    const shortLabel = (e) => (e.id ? e.id + ' ' : '') + (e.label.length > 9 ? e.label.slice(0, 8) + '…' : e.label);
+    const fullLabel = (e) => `${e.id ? e.id + ' ' : ''}${e.label}${e.cond ? ' [' + e.cond + ']' : ''}`;
+    const bottomPortX = (id, node) => node.x + (loopsByState.has(id) ? nw - 7 : nw / 2);
 
     // Draw edges
     let topArc = 0;
     let botArc = 0;
     for (const e of graph.edges) {
+      if (e.from === e.to) continue;
       const a = pos.get(e.from);
       const b = pos.get(e.to);
       if (!a || !b) continue;
-      const shortLbl = (e.id ? e.id + ' ' : '') + (e.label.length > 9 ? e.label.slice(0, 8) + '…' : e.label);
+      const shortLbl = shortLabel(e);
       const g = svgEl('g');
-      g.appendChild(svgEl('title', {}, `${e.id ? e.id + ' ' : ''}${e.label}${e.cond ? ' [' + e.cond + ']' : ''}`));
+      g.appendChild(svgEl('title', {}, fullLabel(e)));
 
-      if (e.from === e.to) {
-        // Self-loop below node
-        const cx = a.x + nw / 2;
-        const y0 = a.y + nh;
-        g.appendChild(svgEl('path', {
-          d: `M ${cx - 18} ${y0} C ${cx - 30} ${y0 + 34}, ${cx + 30} ${y0 + 34}, ${cx + 18} ${y0 + 2}`,
-          fill: 'none', stroke: '#E08A00', 'stroke-width': 1.4, 'stroke-dasharray': '4 3', 'marker-end': 'url(#sf-arr-warn)'
-        }));
-        g.appendChild(svgEl('text', { x: cx, y: y0 + 44, 'text-anchor': 'middle', 'font-size': 10, fill: '#A66000' }, shortLbl));
-      } else if (b.idx === a.idx + 1) {
+      if (b.idx === a.idx + 1) {
         // Adjacent forward arrow
         const x1 = a.x + nw;
         const x2 = b.x - 2;
@@ -5170,8 +5175,8 @@
       } else if (b.idx < a.idx) {
         // Return arc (alternating top / bottom)
         const useTop = topArc <= botArc;
-        const x1 = a.x + nw / 2;
-        const x2 = b.x + nw / 2;
+        const x1 = useTop ? a.x + nw / 2 : bottomPortX(e.from, a);
+        const x2 = useTop ? b.x + nw / 2 : bottomPortX(e.to, b);
         if (useTop) {
           topArc++;
           const ry = Math.max(18, a.y - 24 - (topArc - 1) * 18);
@@ -5182,7 +5187,8 @@
           g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: ry - 5, 'text-anchor': 'middle', 'font-size': 10, fill: 'rgba(0,0,0,.6)' }, shortLbl));
         } else {
           botArc++;
-          const ry = a.y + nh + 56 + (botArc - 1) * 18;
+          const ry = lastLoopLabelY + 12 + (botArc - 1) * 18;
+          height = Math.max(height, ry + 25);
           g.appendChild(svgEl('path', {
             d: `M ${x1} ${a.y + nh} V ${ry} H ${x2} V ${b.y + nh + 2}`,
             fill: 'none', stroke: '#7A7A7A', 'stroke-width': 1.3, 'stroke-dasharray': '4 3', 'marker-end': 'url(#sf-arr)'
@@ -5202,6 +5208,28 @@
       }
       svg.appendChild(g);
     }
+
+    for (const [id, edges] of loopsByState) {
+      const cx = pos.get(id).x + nw / 2;
+      const y0 = nodeY + nh;
+      const path = svgEl('path', {
+        d: `M ${cx - 18} ${y0} C ${cx - 30} ${y0 + 34}, ${cx + 30} ${y0 + 34}, ${cx + 18} ${y0 + 2}`,
+        fill: 'none', stroke: '#E08A00', 'stroke-width': 1.4, 'stroke-dasharray': '4 3', 'marker-end': 'url(#sf-arr-warn)'
+      });
+      path.appendChild(svgEl('title', {}, edges.map(fullLabel).join('\n')));
+      svg.appendChild(path);
+      edges.forEach((edge, row) => {
+        const label = svgEl('g');
+        label.appendChild(svgEl('title', {}, fullLabel(edge)));
+        label.appendChild(svgEl('text', {
+          x: cx, y: loopLabelY + row * loopLabelStep, 'text-anchor': 'middle', 'font-size': 10, fill: '#A66000'
+        }, shortLabel(edge)));
+        svg.appendChild(label);
+      });
+    }
+
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('height', height);
 
     // Draw nodes
     nodes.forEach((n, i) => {

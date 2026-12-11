@@ -56,8 +56,30 @@ function defaultLedgerPath() {
   return path.join(os.homedir(), '.config', 't3code-autopilot', 'ledger.json');
 }
 
-// t3 thread show 的线程字段 + 最后一条消息尾部 + 首条用户消息；线程不存在时返回 null。
-function defaultShowThread(threadId, env = process.env, messageLimit = 1) {
+// thread show 只返回最近消息和当前模型；延迟登记需要从首轮引用的用户消息回读启动合同。
+function readLaunch(threadId, env) {
+  const { DatabaseSync } = require('node:sqlite');
+  const home = env.REFRESH_HOME || env.T3CODE_HOME || path.join(os.homedir(), '.t3');
+  const db = new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'), { readOnly: true });
+  try {
+    const launch = db.prepare(`
+      SELECT r.provider_instance_id AS providerInstanceId,
+             json_extract(r.payload_json, '$.modelSelection.model') AS model,
+             json_extract(m.payload_json, '$.text') AS firstUserText
+      FROM orchestration_v2_projection_runs r
+      JOIN orchestration_v2_projection_messages m
+        ON m.message_id = json_extract(r.payload_json, '$.userMessageId')
+       AND m.thread_id = r.thread_id AND m.run_id = r.run_id AND m.role = 'user'
+      WHERE r.thread_id = ? AND r.ordinal = 1
+    `).get(threadId);
+    if (!launch) throw new Error(`读不到目标线程 ${threadId} 的首轮启动记录`);
+    return launch;
+  } finally {
+    db.close();
+  }
+}
+
+function defaultShowThread(threadId, env = process.env, messageLimit = 1, forRegistration = false) {
   const cli = env.T3CODE_CLI_PATH || 't3';
   let raw;
   try {
@@ -68,7 +90,10 @@ function defaultShowThread(threadId, env = process.env, messageLimit = 1) {
   const { thread, messages } = JSON.parse(raw);
   const last = (messages || []).at(-1)?.text || null;
   const firstUserText = (messages || []).find((m) => m.role === 'user')?.text ?? null;
-  return { ...thread, tail: last && last.slice(-TAIL_CHARS), firstUserText };
+  const launch = forRegistration && (!thread.parentThreadId || thread.runCount > 1)
+    ? readLaunch(threadId, env)
+    : null;
+  return { ...thread, tail: last && last.slice(-TAIL_CHARS), firstUserText, ...launch };
 }
 
 function defaultDeps() {
@@ -93,7 +118,7 @@ function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
   const ownerSnap = deps.showThread(owner, env, 1);
   const threadId = String(flags.child || '').trim();
-  const snap = threadId && deps.showThread(threadId, env, 5);
+  const snap = threadId && deps.showThread(threadId, env, 5, true);
   if (!snap) throw new Error(`读不到目标线程 "${threadId}"；--child 填 t3_thread_launch 或 delegate_task 返回的 threadId`);
   const readOnly = flags['read-only'] === true;
   const tree = readOnly ? null : deps.ownedTree(flags.repo, snap.worktreePath, flags.base);

@@ -462,3 +462,44 @@ test('MMF 按真实子票核对开发派发，漏派、只读审查和其他 MMF
   close('awaiting_merge');
   assert.deepEqual(h.calls.sync.at(-1), ['DD-778', 'review']);
 });
+
+test('补登记用首轮的提示与选定模型，后续切换模型仍保留原工作树', () => {
+  const h = harness();
+  const root = path.dirname(h.ledger);
+  const plan = h.run('plan', '--stage', 'mmf', '--seq', '3', '--issue', 'DD-807',
+    '--epic', 'DD-725', '--label', '经营工作台', '--group-label', '经营').output;
+  h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Epic] DD-725 经营');
+  const child = topThread(plan.group.id, plan.title, { threadId: 'child', runCount: 8,
+    model: 'later-model', providerInstanceId: 'codex' });
+  const cli = path.join(root, 't3');
+  fs.writeFileSync(cli, '#!/bin/sh\ncat "$0.json"\n', { mode: 0o755 });
+  fs.writeFileSync(cli + '.json', JSON.stringify({ thread: child, messages: [{ role: 'user', text: '继续' }] }));
+  fs.mkdirSync(path.join(root, 'userdata'));
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(root, 'userdata', 'statev2.sqlite'));
+  db.exec(`CREATE TABLE orchestration_v2_projection_runs
+    (run_id TEXT, thread_id TEXT, ordinal INTEGER, provider_instance_id TEXT, payload_json TEXT);
+    CREATE TABLE orchestration_v2_projection_messages
+    (message_id TEXT, thread_id TEXT, run_id TEXT, role TEXT, payload_json TEXT);`);
+  db.prepare('INSERT INTO orchestration_v2_projection_messages VALUES (?,?,?,?,?)')
+    .run('msg1', 'child', 'run1', 'user', JSON.stringify({ text: plan.callback_prompt }));
+  const record = model => JSON.stringify({ modelSelection: { model }, userMessageId: 'msg1' });
+  db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?)')
+    .run('run1', 'child', 1, 'claudeAgent', record('wrong-launch-model'));
+  const showThread = require('../scripts/autopilot.js').defaultDeps().showThread;
+  h.deps.showThread = (id, env, ...args) => id === EPIC_OWNER ? h.threads[id]
+    : showThread(id, { ...env, T3CODE_CLI_PATH: cli, T3CODE_HOME: root }, ...args);
+  const register = () => h.run('register', '--id', 'm3', '--plan-id', plan.plan_id, '--task-id', 'run1',
+    '--child', 'child', '--issue', 'DD-807', '--epic', 'DD-725', '--stage', 'mmf', '--seq', '3',
+    '--repo', '/repo', '--base', 'main');
+  try {
+    assert.throws(register, /wrong-launch-model/);
+    assert.equal(h.calls.sync.length, 0);
+    db.prepare('UPDATE orchestration_v2_projection_runs SET payload_json=?').run(record('claude-opus-5-5'));
+    const { output } = register();
+    assert.equal(output.thread_id, 'child');
+    assert.equal(output.tree.path, child.worktreePath);
+  } finally {
+    db.close();
+  }
+});

@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 每次启动顶层会话、叶子 SubAgent 或跨 Harness task，先按该次工作的职责选配置项。Spec 会话切到拆票、实施、测试或审查时，为每次派发重新选。配置由 `delivery-pipeline-setup` 维护，读取入口位于 `scripts/model-routing.js`。
 
-- **登记 lane**用 `ap plan`，启动调用原样展开 `...plan.launch_args`，登记传回 `plan.plan_id`。`ap register` 核对目标线程读回的 provider 和 model，匹配后才推进 Issue。已登记 lane 按原账本接续。
+- **登记 lane**用 `ap plan`，启动调用原样展开 `...plan.launch_args`，登记传回 `plan.plan_id`。`ap register` 核对目标线程启动时的 provider 和 model，匹配后才推进 Issue。已登记 lane 按原账本接续。
 - **临时 task 或跨项目总控**用 `ap model --launch <top|subagent> --task <类型>`。审查将 `--task` 换成 `--review-scope <implementation|whole-change> --axis <standards|spec>`。把输出的 `launch_args` 原样展开到对应工具。独立换 Harness 用 `delegate_task` 的 `target`。
 - `top` 调 `t3_thread_launch`，使用 `modelSelection`。`subagent` 调 `delegate_task`，使用 `target`。工具只支持继承时停止该次派发。T3 provider、精确 model 或 effort 不可用时报告配置项和工具错误。
 - `model_route` 给出配置项、Harness、model 和 effort。`skill_prefix` 给出 `<P>`（Codex 为 `$`，其余为 `/`）。

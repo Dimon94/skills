@@ -38,6 +38,8 @@ export function createEmptyGraph({ id, title, goal }) {
     version: 1,
     nodes: [],
     edges: [],
+    groups: [],
+    layout: {},
     cloud: null,
     annotations: [],
     history: [{ version: 1, at: now, summary: '初始化因果图谱' }]
@@ -54,14 +56,19 @@ export function loadGraph(filePath) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
     throw new Error(`图谱文件格式无效：${abs} 缺少 nodes 或 edges 数组。`);
   }
+  data.groups = Array.isArray(data.groups) ? data.groups : [];
+  data.layout = data.layout && typeof data.layout === 'object' ? data.layout : {};
   data.annotations = Array.isArray(data.annotations) ? data.annotations : [];
   data.history = Array.isArray(data.history) ? data.history : [];
   return { abs, dir: dirname(abs), graph: data };
 }
 
-export function saveGraph(filePath, graph, changeSummary) {
+export function saveGraph(filePath, graph, changeSummary, { resetLayout = false } = {}) {
   const abs = resolve(filePath);
   mkdirSync(dirname(abs), { recursive: true });
+  if (resetLayout) {
+    graph.layout = {};
+  }
   if (changeSummary) {
     graph.version = (Number(graph.version) || 0) + 1;
     graph.history = Array.isArray(graph.history) ? graph.history : [];
@@ -77,15 +84,7 @@ export function activeNodes(graph) {
   return graph.nodes.filter((n) => !n.archived && n.status !== 'refuted');
 }
 
-function detectCycle(nodes, edges) {
-  const ids = new Set(nodes.map((n) => n.id));
-  const adj = new Map([...ids].map((id) => [id, []]));
-  for (const e of edges) {
-    if (!ids.has(e.to)) continue;
-    for (const f of e.from) {
-      if (ids.has(f)) adj.get(f).push(e.to);
-    }
-  }
+function detectCycleFromAdj(ids, adj) {
   const state = new Map();
   const stack = [];
   function dfs(u) {
@@ -112,6 +111,38 @@ function detectCycle(nodes, edges) {
     }
   }
   return null;
+}
+
+function detectCycle(nodes, edges) {
+  const ids = new Set(nodes.map((n) => n.id));
+  const adj = new Map([...ids].map((id) => [id, []]));
+  for (const e of edges) {
+    if (!ids.has(e.to)) continue;
+    for (const f of e.from) {
+      if (ids.has(f)) adj.get(f).push(e.to);
+    }
+  }
+  return detectCycleFromAdj(ids, adj);
+}
+
+function detectQuotientCycle(nodes, edges, groups) {
+  if (!groups || groups.length === 0) return null;
+  const nodeToGroup = new Map();
+  for (const g of groups) {
+    for (const nid of g.nodeIds || []) nodeToGroup.set(nid, g.id);
+  }
+  const qIds = new Set();
+  for (const n of nodes) qIds.add(nodeToGroup.get(n.id) || n.id);
+  const adj = new Map([...qIds].map((id) => [id, new Set()]));
+  for (const e of edges) {
+    const toQ = nodeToGroup.get(e.to) || e.to;
+    if (!adj.has(toQ)) continue;
+    for (const f of e.from) {
+      const fromQ = nodeToGroup.get(f) || f;
+      if (fromQ !== toQ && adj.has(fromQ)) adj.get(fromQ).add(toQ);
+    }
+  }
+  return detectCycleFromAdj(qIds, adj);
 }
 
 export function validateGraph(graph, { allowIsolated = false } = {}) {
@@ -142,7 +173,6 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
   }
 
   const active = activeNodes(graph);
-
   const edgeIds = new Set();
   const connected = new Set();
   for (const e of graph.edges) {
@@ -189,6 +219,43 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
     }
   }
 
+  const groups = Array.isArray(graph.groups) ? graph.groups : [];
+  const groupIds = new Set();
+  const nodeOwner = new Map();
+  for (const g of groups) {
+    if (!g.id || typeof g.id !== 'string') {
+      errors.push('存在缺少有效 id 的逻辑块（group）。');
+      continue;
+    }
+    if (groupIds.has(g.id)) errors.push(`逻辑块 ID 重复：${g.id}`);
+    if (nodeMap.has(g.id)) errors.push(`逻辑块 ID 与节点 ID 冲突：${g.id}`);
+    groupIds.add(g.id);
+    if (!g.label || !String(g.label).trim()) errors.push(`逻辑块 ${g.id} 缺少 label。`);
+    if (!Array.isArray(g.nodeIds) || g.nodeIds.length < 2) {
+      errors.push(`逻辑块 ${g.id} 至少需要包含 2 个节点。`);
+      continue;
+    }
+    const seenInGroup = new Set();
+    for (const nid of g.nodeIds) {
+      if (!nodeMap.has(nid)) {
+        errors.push(`逻辑块 ${g.id} 引用了不存在的节点：${nid}`);
+      } else if (seenInGroup.has(nid)) {
+        errors.push(`逻辑块 ${g.id} 重复包含节点：${nid}`);
+      } else if (nodeOwner.has(nid)) {
+        errors.push(`节点 ${nid} 同时归属于逻辑块 ${nodeOwner.get(nid)} 与 ${g.id}；首期仅支持单层互斥分组。`);
+      } else {
+        seenInGroup.add(nid);
+        nodeOwner.set(nid, g.id);
+      }
+    }
+  }
+  if (!cycle && groups.length > 0) {
+    const qCycle = detectQuotientCycle(graph.nodes, graph.edges, groups);
+    if (qCycle) {
+      errors.push(`逻辑块分组导致收缩后的因果图成环：${qCycle.join(' -> ')}；请把夹在中间的节点一并纳入分组或拆开分组。`);
+    }
+  }
+
   if (graph.cloud !== null && graph.cloud !== undefined) {
     const c = graph.cloud;
     const req = ['goal', 'needB', 'needC', 'actionD', 'actionDPrime'];
@@ -211,6 +278,111 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
   return errors;
 }
 
+export function rollupGroupState(members) {
+  const hasNbr = members.some((m) => m.kind === 'nbr');
+  const hasCore = members.some((m) => m.kind === 'core_problem');
+  const hasAssumption = members.some((m) => m.status === 'assumption');
+  return {
+    kind: hasNbr ? 'nbr' : (hasCore ? 'core_problem' : 'intermediate'),
+    status: hasAssumption ? 'assumption' : 'verified'
+  };
+}
+
+export function projectCollapsedGraph(graph) {
+  const active = activeNodes(graph);
+  const activeMap = new Map(active.map((n) => [n.id, n]));
+  const groups = Array.isArray(graph.groups) ? graph.groups : [];
+
+  const openByTarget = new Map();
+  for (const a of (graph.annotations || []).filter((x) => x.status === 'open')) {
+    const list = Array.isArray(a.targets) && a.targets.length ? a.targets : [{ type: a.targetType, id: a.targetId }];
+    for (const t of list) {
+      const key = `${t.type}:${t.id}`;
+      openByTarget.set(key, (openByTarget.get(key) || 0) + 1);
+    }
+  }
+
+  const collapsedNodeToGroup = new Map();
+  const visibleNodes = [];
+  const expandedGroups = [];
+
+  for (const g of groups) {
+    const members = (g.nodeIds || []).map((id) => activeMap.get(id)).filter(Boolean);
+    if (members.length === 0) continue;
+    const rolled = rollupGroupState(members);
+    const groupOpen = (openByTarget.get(`group:${g.id}`) || 0) +
+      members.reduce((sum, m) => sum + (openByTarget.get(`node:${m.id}`) || 0), 0);
+
+    if (g.collapsed) {
+      for (const m of members) collapsedNodeToGroup.set(m.id, g.id);
+      visibleNodes.push({
+        id: g.id,
+        isGroup: true,
+        groupId: g.id,
+        label: g.label,
+        nodeIds: members.map((m) => m.id),
+        memberCount: members.length,
+        kind: rolled.kind,
+        status: rolled.status,
+        openAnnotations: groupOpen
+      });
+    } else {
+      expandedGroups.push({
+        id: g.id,
+        label: g.label,
+        nodeIds: members.map((m) => m.id),
+        kind: rolled.kind,
+        status: rolled.status,
+        openAnnotations: groupOpen
+      });
+    }
+  }
+
+  for (const n of active) {
+    if (!collapsedNodeToGroup.has(n.id)) {
+      visibleNodes.push({
+        ...n,
+        isGroup: false,
+        openAnnotations: openByTarget.get(`node:${n.id}`) || 0
+      });
+    }
+  }
+
+  const visibleIds = new Set(visibleNodes.map((n) => n.id));
+  const mapEndpoint = (nid) => collapsedNodeToGroup.get(nid) || nid;
+  const routedEdges = [];
+  const seenEdgeKey = new Set();
+
+  for (const e of graph.edges) {
+    if (!activeMap.has(e.to)) continue;
+    const to = mapEndpoint(e.to);
+    if (!visibleIds.has(to)) continue;
+    const mappedSources = [];
+    for (const f of e.from) {
+      if (!activeMap.has(f)) continue;
+      const mf = mapEndpoint(f);
+      if (mf !== to && visibleIds.has(mf) && !mappedSources.includes(mf)) {
+        mappedSources.push(mf);
+      }
+    }
+    if (mappedSources.length === 0) continue;
+    const gate = mappedSources.length >= 2 ? 'and' : 'single';
+    const key = `${[...mappedSources].sort().join(',')}|${to}|${gate}`;
+    if (seenEdgeKey.has(key)) continue;
+    seenEdgeKey.add(key);
+    routedEdges.push({
+      id: e.id,
+      from: mappedSources,
+      to,
+      gate,
+      note: e.note || '',
+      originalEdgeId: e.id
+    });
+  }
+
+  return { nodes: visibleNodes, edges: routedEdges, expandedGroups };
+}
+
 export function formatStatusSummary(graph) {
   const active = activeNodes(graph);
   const refuted = graph.nodes.filter((n) => n.status === 'refuted' || n.archived);
@@ -218,11 +390,13 @@ export function formatStatusSummary(graph) {
   const injections = active.filter((n) => n.kind === 'injection');
   const openAssumptions = active.filter((n) => n.status === 'assumption');
   const openInbox = (graph.annotations || []).filter((a) => a.status === 'open');
+  const groups = graph.groups || [];
+  const collapsedCount = groups.filter((g) => g.collapsed).length;
   const errors = validateGraph(graph);
   const lines = [
     `[${graph.id}] ${graph.title} (v${graph.version})`,
     `目标：${graph.goal}`,
-    `节点：活跃 ${active.length} | 已推翻/归档 ${refuted.length} | 连线 ${graph.edges.length} | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
+    `节点：活跃 ${active.length} | 已推翻/归档 ${refuted.length} | 连线 ${graph.edges.length} | 逻辑块 ${groups.length}(收起 ${collapsedCount}) | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
     `核心卡点：${core.length ? core.map((n) => `${n.id}(${n.label})`).join('；') : '未标定'}`,
     `破局动作：${injections.length ? injections.map((n) => `${n.id}(${n.label})`).join('；') : '未标定'}`,
     `待证假设(${openAssumptions.length})：${openAssumptions.length ? openAssumptions.map((n) => n.id).join(', ') : '无'}`,

@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
+const execFileAsync = promisify(execFile);
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -70,6 +73,11 @@ function printHelp() {
   node cli.mjs edge add <file> --id <id> --from <id1[,id2]> --to <id> [--gate <${EDGE_GATES.join('|')}>] [--note <说明>]
   node cli.mjs edge rm <file> <id>
 
+  node cli.mjs group add <file> --id <id> --label <逻辑块标题> --nodes <n1,n2[,n3]> [--collapsed]
+  node cli.mjs group collapse <file> <id>
+  node cli.mjs group expand <file> <id>
+  node cli.mjs group rm <file> <id>
+
   node cli.mjs evidence add <file> <nodeId> --source <来源> --summary <事实摘要> [--author <agent|human>]
 
   node cli.mjs cloud set <file> --goal <A> --need-b <B> --need-c <C> --action-d <D> --action-d-prime <D'>
@@ -79,6 +87,7 @@ function printHelp() {
   node cli.mjs ack <file> <annId>
 
   node cli.mjs serve <file> [--port <p>] [--daemon] [--open]
+  node cli.mjs snapshot <file> [--out <pngFile>]
   node cli.mjs stop <file>`);
 }
 
@@ -150,7 +159,12 @@ async function main() {
       }
       return;
     }
-    fail(`找不到节点或连线：${targetId}`);
+    const group = (graph.groups || []).find((g) => g.id === targetId);
+    if (group) {
+      console.log(`[group:${group.id}] ${group.label} | ${group.collapsed ? '已收起' : '已展开'} | 成员(${group.nodeIds.length})：${group.nodeIds.join(', ')}`);
+      return;
+    }
+    fail(`找不到节点、连线或逻辑块：${targetId}`);
   }
 
   if (cmd === 'check') {
@@ -207,7 +221,7 @@ async function main() {
         archived: Boolean(flags.archive)
       });
       assertWriteValid(graph);
-      saveGraph(pos[0], graph, `新增节点 ${id}（${label}）`);
+      saveGraph(pos[0], graph, `新增节点 ${id}（${label}）`, { resetLayout: true });
       console.log(`OK node add ${id} (v${graph.version})`);
       return;
     }
@@ -239,8 +253,9 @@ async function main() {
       if (idx === -1) fail(`找不到节点：${pos[1]}`);
       graph.nodes.splice(idx, 1);
       graph.edges = graph.edges.filter((e) => e.to !== pos[1] && !e.from.includes(pos[1]));
+      graph.groups = (graph.groups || []).map((g) => ({ ...g, nodeIds: g.nodeIds.filter((id) => id !== pos[1]) })).filter((g) => g.nodeIds.length >= 2);
       assertWriteValid(graph);
-      saveGraph(pos[0], graph, `删除节点 ${pos[1]}`);
+      saveGraph(pos[0], graph, `删除节点 ${pos[1]}`, { resetLayout: true });
       console.log(`OK node rm ${pos[1]} (v${graph.version})`);
       return;
     }
@@ -265,7 +280,7 @@ async function main() {
         note: flags.note && flags.note !== true ? String(flags.note) : ''
       });
       assertWriteValid(graph);
-      saveGraph(pos[0], graph, `新增连线 ${id}（${from.join('+')} -> ${to}）`);
+      saveGraph(pos[0], graph, `新增连线 ${id}（${from.join('+')} -> ${to}）`, { resetLayout: true });
       console.log(`OK edge add ${id} (v${graph.version})`);
       return;
     }
@@ -276,11 +291,50 @@ async function main() {
       if (idx === -1) fail(`找不到连线：${pos[1]}`);
       graph.edges.splice(idx, 1);
       assertWriteValid(graph);
-      saveGraph(pos[0], graph, `删除连线 ${pos[1]}`);
+      saveGraph(pos[0], graph, `删除连线 ${pos[1]}`, { resetLayout: true });
       console.log(`OK edge rm ${pos[1]} (v${graph.version})`);
       return;
     }
     fail(`未知 edge 子命令：${sub || '(空)'}`);
+  }
+
+  if (cmd === 'group') {
+    const sub = argv[1];
+    const { pos, flags } = parseFlags(argv.slice(2));
+    if (sub === 'add') {
+      if (!pos[0]) fail('用法：group add <file> --id <id> --label <标题> --nodes <n1,n2> [--collapsed]');
+      const { graph } = loadGraph(pos[0]);
+      const id = requireFlag(flags, 'id', '逻辑块唯一 ID');
+      const label = requireFlag(flags, 'label', '逻辑块白话标题');
+      const nodeIds = requireFlag(flags, 'nodes', '逗号分隔的节点 ID').split(',').map((s) => s.trim()).filter(Boolean);
+      graph.groups = graph.groups || [];
+      graph.groups.push({ id, label, nodeIds, collapsed: Boolean(flags.collapsed) });
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `新增逻辑块 ${id}（${label}）`, { resetLayout: true });
+      console.log(`OK group add ${id} (v${graph.version})`);
+      return;
+    }
+    if (sub === 'collapse' || sub === 'expand') {
+      if (!pos[0] || !pos[1]) fail(`用法：group ${sub} <file> <id>`);
+      const { graph } = loadGraph(pos[0]);
+      const g = (graph.groups || []).find((x) => x.id === pos[1]);
+      if (!g) fail(`找不到逻辑块：${pos[1]}`);
+      g.collapsed = sub === 'collapse';
+      saveGraph(pos[0], graph, `${g.collapsed ? '收起' : '展开'}逻辑块 ${g.id}`, { resetLayout: true });
+      console.log(`OK group ${sub} ${g.id} (v${graph.version})`);
+      return;
+    }
+    if (sub === 'rm') {
+      if (!pos[0] || !pos[1]) fail('用法：group rm <file> <id>');
+      const { graph } = loadGraph(pos[0]);
+      const idx = (graph.groups || []).findIndex((x) => x.id === pos[1]);
+      if (idx === -1) fail(`找不到逻辑块：${pos[1]}`);
+      graph.groups.splice(idx, 1);
+      saveGraph(pos[0], graph, `解散逻辑块 ${pos[1]}`, { resetLayout: true });
+      console.log(`OK group rm ${pos[1]} (v${graph.version})`);
+      return;
+    }
+    fail(`未知 group 子命令：${sub || '(空)'}`);
   }
 
   if (cmd === 'evidence') {
@@ -357,6 +411,10 @@ async function main() {
         const n = graph.nodes.find((x) => x.id === t.id);
         return n ? `node:${t.id}「${n.label}」` : `node:${t.id}`;
       }
+      if (t.type === 'group') {
+        const g = (graph.groups || []).find((x) => x.id === t.id);
+        return g ? `group:${t.id}「${g.label}」` : `group:${t.id}`;
+      }
       if (t.type === 'cloud' && t.id.startsWith('assumption:')) {
         const aid = t.id.slice('assumption:'.length);
         const a = (graph.cloud?.assumptions || []).find((x) => x.id === aid);
@@ -402,6 +460,43 @@ async function main() {
     const { startServer } = await import('./serve.mjs');
     const info = await startServer({ graphPath: pos[0], port: flags.port ? Number(flags.port) : 0 });
     console.log(`LISTENING ${info.url} (pid ${info.pid})`);
+    return;
+  }
+
+  if (cmd === 'snapshot') {
+    const { pos, flags } = parseFlags(argv.slice(1));
+    if (!pos[0]) fail('缺少图谱文件路径：<file>');
+    const { abs, dir, graph } = loadGraph(pos[0]);
+    const errs = validateGraph(graph);
+    if (errs.length) fail(`截图前校验未通过：\n${errs.map((e) => '  - ' + e).join('\n')}`);
+    const chromePaths = [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      'google-chrome',
+      'chromium'
+    ];
+    const chromeBin = chromePaths.find((p) => (p.startsWith('/') ? existsSync(p) : true));
+    if (!chromeBin) fail('未找到 Chrome/Chromium，无法生成 PNG 截图。');
+    const outPath = flags.out && flags.out !== true
+      ? resolve(String(flags.out))
+      : join(dir, `${graph.id}-v${graph.version}.png`);
+    mkdirSync(dirname(outPath), { recursive: true });
+    const { startServer } = await import('./serve.mjs');
+    const srv = await startServer({ graphPath: abs, port: 0, writeLiveFile: false });
+    try {
+      await execFileAsync(chromeBin, [
+        '--headless=new',
+        '--disable-gpu',
+        '--hide-scrollbars',
+        '--window-size=1440,900',
+        '--virtual-time-budget=2000',
+        `--screenshot=${outPath}`,
+        `${srv.url}/?snapshot=1`
+      ], { timeout: 15000 });
+    } finally {
+      await new Promise((r) => srv.server.close(r));
+    }
+    console.log(`OK snapshot ${outPath}`);
     return;
   }
 

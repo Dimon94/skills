@@ -14,6 +14,7 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  body.snapshot-mode .zoom-hud, body.snapshot-mode .zoom-hint, body.snapshot-mode .actions { display: none !important; }
   header { height: 56px; background: var(--card); border-bottom: 1px solid var(--border); padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; z-index: 10; }
   .title-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .title-group h1 { font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -22,7 +23,7 @@
   .tab { border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; color: var(--muted); font-weight: 500; }
   .tab.active { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
   .actions { display: flex; gap: 8px; align-items: center; }
-  .btn { border: 1px solid var(--border); background: var(--card); padding: 6px 12px; border-radius: 7px; font-size: 13px; cursor: pointer; color: var(--text); white-space: nowrap; }
+  .btn { border: 1px solid var(--border); background: var(--card); padding: 6px 11px; border-radius: 7px; font-size: 12.5px; cursor: pointer; color: var(--text); white-space: nowrap; }
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   .btn:hover { opacity: .9; }
   main { flex: 1; display: flex; min-height: 0; position: relative; }
@@ -51,7 +52,7 @@
   .card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: #fafafa; }
   .clr-btn { display: block; width: 100%; text-align: left; padding: 8px 10px; margin: 5px 0; border: 1px solid var(--border); border-radius: 7px; background: #fff; cursor: pointer; font-size: 12.5px; color: var(--text); }
   .clr-btn:hover { border-color: var(--accent); background: #eff6ff; }
-  textarea, select { width: 100%; border: 1px solid var(--border); border-radius: 7px; padding: 8px; font-size: 13px; font-family: inherit; }
+  input[type="text"], textarea, select { width: 100%; border: 1px solid var(--border); border-radius: 7px; padding: 8px; font-size: 13px; font-family: inherit; }
   .cloud-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; max-width: 920px; margin: 12px auto; align-items: center; }
   .cloud-box { background: var(--card); border: 2px solid var(--border); border-radius: 12px; padding: 14px; cursor: pointer; position: relative; transition: border-color .15s, box-shadow .15s; }
   .cloud-box:hover { border-color: #93c5fd; }
@@ -64,6 +65,7 @@
   .cloud-box p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
   .node-fo { width: 100%; height: 100%; padding: 10px 13px; display: flex; flex-direction: column; justify-content: center; gap: 4px; font-family: inherit; pointer-events: none; }
   .node-meta { font-size: 11px; color: #6b7280; font-weight: 600; line-height: 1.2; }
+  .node-meta.group-meta { color: #2563eb; }
   .node-title { font-size: 13px; color: #111827; font-weight: 600; line-height: 1.38; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 30; }
   .toast.show { opacity: 1; }
@@ -82,27 +84,32 @@
     <button class="tab" data-tab="refuted">已推翻历史</button>
   </div>
   <div class="actions">
+    <button class="btn" id="btnTopFit" title="一键居中适应画面 (0)">居中适应</button>
+    <button class="btn" id="btnCollapseVerified" title="一键收起全为已核实的逻辑块">收起已核实块</button>
     <button class="btn" id="copyFeedback">复制批注给 AI</button>
     <button class="btn primary" id="exportMd">导出知识库归档</button>
-    <button class="btn" id="toggleDrawer" title="收起/展开侧栏 (])">收起侧栏</button>
+    <button class="btn" id="toggleDrawer" title="收起/展开侧栏 (])">展开侧栏</button>
   </div>
 </header>
 <main>
   <section class="stage" id="stage"></section>
-  <aside class="drawer" id="drawer">
+  <aside class="drawer collapsed" id="drawer">
     <div style="color:var(--muted);font-size:13px;line-height:1.6">
-      <div>点击任意<b>节点</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
-      <div style="margin-top:6px">按住 <b>Shift</b> 点击多个对象可进行<b>多选联合批注</b>；直接拖拽节点卡片可自由重排位置。</div>
+      <div>点击任意<b>节点</b>、<b>逻辑块</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
+      <div style="margin-top:6px">按住 <b>Shift</b> 点击多个节点可<b>联合批注</b>或<b>打包收起为逻辑块</b>；直接拖拽卡片可自由重排位置。</div>
     </div>
   </aside>
 </main>
 <div class="toast" id="toast"></div>
 <script>
 const TOKEN = '__TOC_TOKEN__';
+const IS_SNAPSHOT = new URLSearchParams(location.search).get('snapshot') === '1';
+if (IS_SNAPSHOT) document.body.classList.add('snapshot-mode');
+
 let STATE = null;
 let ACTIVE_TAB = 'dag';
 let SELECTED_LIST = [];
-let DRAWER_COLLAPSED = false;
+let DRAWER_COLLAPSED = true;
 
 const CAM = { x: 0, y: 0, k: 1 };
 let USER_MOVED_CAM = false;
@@ -149,7 +156,7 @@ function setDrawerCollapsed(next) {
   drawer.classList.toggle('collapsed', DRAWER_COLLAPSED);
   btn.textContent = DRAWER_COLLAPSED ? '展开侧栏' : '收起侧栏';
   if (ACTIVE_TAB === 'dag' && !USER_MOVED_CAM) {
-    setTimeout(() => fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY), 200);
+    setTimeout(() => fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY), 210);
   }
 }
 
@@ -173,7 +180,7 @@ function fitWorldBox(minX, minY, maxX, maxY, opts = {}) {
   const vp = document.getElementById('cv-vp');
   if (!vp) return;
   const vr = vp.getBoundingClientRect();
-  const padTop = 58, padBottom = 64, padSide = 36;
+  const padTop = 58, padBottom = IS_SNAPSHOT ? 32 : 66, padSide = 36;
   const availW = Math.max(200, vr.width - padSide * 2);
   const availH = Math.max(200, vr.height - padTop - padBottom);
   const bw = Math.max(120, maxX - minX);
@@ -181,8 +188,13 @@ function fitWorldBox(minX, minY, maxX, maxY, opts = {}) {
   const k = Math.max(0.2, Math.min(opts.maxK || 1.05, availW / bw, availH / bh));
   CAM.k = k;
   CAM.x = Math.round(padSide + (availW - bw * k) / 2 - minX * k);
-  CAM.y = Math.round(padTop + Math.max(0, (availH - bh * k) / 2) - minY * k);
+  CAM.y = Math.round(padTop + (availH - bh * k) / 2 - minY * k);
   applyCamera();
+}
+
+function fitPerfectCenter() {
+  USER_MOVED_CAM = false;
+  fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY);
 }
 
 function zoomAt(factor, clientX, clientY) {
@@ -288,7 +300,7 @@ function computeLayers(nodes, edges, savedLayout) {
     layers.get(row).push(n);
   }
   const pos = new Map();
-  const nodeW = 256, nodeH = 88, colW = 296, rowH = 196, padY = 74;
+  const nodeW = 260, nodeH = 90, colW = 304, rowH = 204, padY = 82;
   let maxCols = 1;
   for (const list of layers.values()) maxCols = Math.max(maxCols, list.length);
   const baseW = Math.max(760, maxCols * colW + 120);
@@ -305,10 +317,10 @@ function computeLayers(nodes, edges, savedLayout) {
   }
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [x, y] of pos.values()) {
-    minX = Math.min(minX, x - nodeW / 2 - 40);
-    minY = Math.min(minY, y - nodeH / 2 - 40);
-    maxX = Math.max(maxX, x + nodeW / 2 + 40);
-    maxY = Math.max(maxY, y + nodeH / 2 + 40);
+    minX = Math.min(minX, x - nodeW / 2 - 48);
+    minY = Math.min(minY, y - nodeH / 2 - 54);
+    maxX = Math.max(maxX, x + nodeW / 2 + 48);
+    maxY = Math.max(maxY, y + nodeH / 2 + 48);
   }
   if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 800; maxY = 500; }
   return { pos, minX, minY, maxX, maxY, nodeW, nodeH };
@@ -338,6 +350,10 @@ function targetLabel(type, id) {
     const n = STATE.graph.nodes.find((x) => x.id === id);
     return n ? `${id}「${n.label}」` : id;
   }
+  if (type === 'group') {
+    const g = (STATE.graph.groups || []).find((x) => x.id === id);
+    return g ? `逻辑块 ${id}「${g.label}」` : `group:${id}`;
+  }
   if (type === 'edge') {
     const e = STATE.graph.edges.find((x) => x.id === id);
     return e ? `${id}(${e.from.join('+')}→${e.to})` : id;
@@ -359,10 +375,10 @@ function targetLabel(type, id) {
 
 function renderDag(stage) {
   stage.classList.remove('scroll-mode');
-  const { graph, kindLabels, statusLabels } = STATE;
-  const active = graph.nodes.filter((n) => !n.archived && n.status !== 'refuted');
-  const activeIds = new Set(active.map((n) => n.id));
-  const activeEdges = graph.edges.filter((e) => activeIds.has(e.to) && e.from.some((f) => activeIds.has(f)));
+  const { graph, projected, kindLabels, statusLabels } = STATE;
+  const active = projected.nodes;
+  const activeEdges = projected.edges;
+  const expandedGroups = projected.expandedGroups || [];
   const { pos, minX, minY, maxX, maxY, nodeW, nodeH } = computeLayers(active, activeEdges, graph.layout);
   WORLD_BOUNDS = { minX, minY, maxX, maxY };
 
@@ -374,7 +390,7 @@ function renderDag(stage) {
     <div class="legend-bar">
       <span><i class="dot" style="background:var(--verified)"></i>已核实事实</span>
       <span><i class="dot" style="background:var(--assumption)"></i>待验证假设</span>
-      <span><i class="dot" style="background:var(--accent)"></i><b>且</b> 门（多因共触发）</span>
+      <span><i class="dot" style="background:var(--accent)"></i><b>且</b> 门 / 折叠逻辑块</span>
       <span>虚线红箭头：潜在风险</span>
     </div>
     <div class="zoom-hud">
@@ -382,10 +398,10 @@ function renderDag(stage) {
       <button class="zoom-btn zoom-val" id="cv-zoom-val" title="重置 100% (1)">100%</button>
       <button class="zoom-btn" id="btn-zoom-in" title="放大 (+)">＋</button>
       <span class="zoom-sep"></span>
-      <button class="zoom-btn" id="btn-fit" title="适应画面 (0)">适应画面</button>
-      <button class="zoom-btn" id="btn-reset-layout" title="清除手动拖动坐标，恢复自动分层">自动重排</button>
+      <button class="zoom-btn" id="btn-fit" title="一键居中适应画面 (0)">居中适应</button>
+      <button class="zoom-btn" id="btn-reset-layout" title="清除手动拖动坐标并自动重排">自动重排</button>
     </div>
-    <div class="zoom-hint">拖节点可重排 · 拖空白平移 · Shift+点击多选 · ⌘/Ctrl+滚轮缩放</div>`;
+    <div class="zoom-hint">拖节点可重排 · 拖空白平移 · Shift+点击多选/打包折叠 · ⌘/Ctrl+滚轮缩放</div>`;
 
   const vp = document.getElementById('cv-vp');
   const world = document.getElementById('cv-world');
@@ -394,17 +410,14 @@ function renderDag(stage) {
   document.getElementById('btn-zoom-out').onclick = () => zoomAt(0.84);
   document.getElementById('btn-zoom-in').onclick = () => zoomAt(1.18);
   document.getElementById('cv-zoom-val').onclick = () => zoomAt(1 / CAM.k);
-  document.getElementById('btn-fit').onclick = () => {
-    USER_MOVED_CAM = false;
-    fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY);
-  };
+  document.getElementById('btn-fit').onclick = fitPerfectCenter;
   document.getElementById('btn-reset-layout').onclick = async () => {
     try {
       await api('/layout', { method: 'POST', body: JSON.stringify({ reset: true }) });
       STATE.graph.layout = {};
       USER_MOVED_CAM = false;
       render();
-      toast('已恢复自动分层布局');
+      toast('已自动重排并居中');
     } catch (err) { toast('重置失败：' + err.message); }
   };
 
@@ -420,20 +433,55 @@ function renderDag(stage) {
   addMarker('arrow-sel', '#2563eb');
   svg.appendChild(defs);
 
+  const clustersLayer = mk('g');
   const edgesLayer = mk('g');
   const nodesLayer = mk('g');
-  svg.append(edgesLayer, nodesLayer);
+  svg.append(clustersLayer, edgesLayer, nodesLayer);
 
-  const openByTarget = new Map();
-  for (const a of graph.annotations.filter((x) => x.status === 'open')) {
-    const list = Array.isArray(a.targets) && a.targets.length ? a.targets : [{ type: a.targetType, id: a.targetId }];
-    for (const t of list) openByTarget.set(t.id, (openByTarget.get(t.id) || 0) + 1);
+  function drawClusters() {
+    clustersLayer.innerHTML = '';
+    for (const g of expandedGroups) {
+      const pts = g.nodeIds.map((id) => pos.get(id)).filter(Boolean);
+      if (!pts.length) continue;
+      const gx1 = Math.min(...pts.map((p) => p[0])) - nodeW / 2 - 22;
+      const gy1 = Math.min(...pts.map((p) => p[1])) - nodeH / 2 - 38;
+      const gx2 = Math.max(...pts.map((p) => p[0])) + nodeW / 2 + 22;
+      const gy2 = Math.max(...pts.map((p) => p[1])) + nodeH / 2 + 20;
+      const cw = gx2 - gx1, ch = gy2 - gy1;
+
+      const cg = mk('g');
+      cg.appendChild(mk('rect', {
+        x: gx1, y: gy1, width: cw, height: ch, rx: 16,
+        fill: 'rgba(37,99,235,0.035)', stroke: '#93c5fd', 'stroke-width': 1.5, 'stroke-dasharray': '6,4'
+      }));
+      const title = mk('text', { x: gx1 + 14, y: gy1 + 22, 'font-size': 12, fill: '#2563eb', 'font-weight': 700 });
+      title.textContent = `${g.label} (${g.nodeIds.length})`;
+      cg.appendChild(title);
+
+      const btn = mk('g', { style: 'cursor:pointer' });
+      btn.appendChild(mk('rect', { x: gx2 - 64, y: gy1 + 7, width: 52, height: 22, rx: 11, fill: '#fff', stroke: '#bfdbfe' }));
+      const bt = mk('text', { x: gx2 - 38, y: gy1 + 22, 'text-anchor': 'middle', 'font-size': 11, fill: '#2563eb', 'font-weight': 600 });
+      bt.textContent = '收起 −';
+      btn.appendChild(bt);
+      btn.onpointerdown = (ev) => ev.stopPropagation();
+      btn.onclick = async (ev) => {
+        ev.stopPropagation();
+        await api('/group', { method: 'POST', body: JSON.stringify({ action: 'collapse', id: g.id }) });
+        USER_MOVED_CAM = false;
+        await refresh(true);
+      };
+      cg.appendChild(btn);
+      clustersLayer.appendChild(cg);
+    }
   }
 
   function drawEdges() {
     edgesLayer.innerHTML = '';
+    const activeIds = new Set(active.map((n) => n.id));
     for (const e of activeEdges) {
-      const [tx, ty] = pos.get(e.to);
+      const targetPt = pos.get(e.to);
+      if (!targetPt) continue;
+      const [tx, ty] = targetPt;
       const targetNode = active.find((n) => n.id === e.to);
       const isRisk = targetNode?.kind === 'nbr';
       const sel = isSelected('edge', e.id);
@@ -441,7 +489,7 @@ function renderDag(stage) {
       const sw = sel ? 3.2 : 2;
       const dash = isRisk ? '6,4' : '';
       const marker = sel ? 'url(#arrow-sel)' : (isRisk ? 'url(#arrow-risk)' : 'url(#arrow-norm)');
-      const sources = e.from.filter((id) => activeIds.has(id));
+      const sources = e.from.filter((id) => activeIds.has(id) && pos.has(id));
 
       const onSelectEdge = (ev) => {
         if (wasDragging()) return;
@@ -494,8 +542,16 @@ function renderDag(stage) {
 
   for (const n of active) {
     const [x, y] = pos.get(n.id);
-    const sel = isSelected('node', n.id);
+    const selType = n.isGroup ? 'group' : 'node';
+    const sel = isSelected(selType, n.id);
     const g = mk('g', { style: 'cursor:grab', transform: `translate(${x}, ${y})` });
+
+    if (n.isGroup) {
+      g.appendChild(mk('rect', {
+        x: -nodeW / 2 + 5, y: -nodeH / 2 + 5, width: nodeW, height: nodeH, rx: 12,
+        fill: '#e2e8f0', stroke: '#cbd5e1', 'stroke-width': 1.5
+      }));
+    }
     if (sel) {
       g.appendChild(mk('rect', {
         x: -nodeW / 2 - 4, y: -nodeH / 2 - 4, width: nodeW + 8, height: nodeH + 8, rx: 15,
@@ -504,19 +560,38 @@ function renderDag(stage) {
     }
     g.appendChild(mk('rect', {
       x: -nodeW / 2, y: -nodeH / 2, width: nodeW, height: nodeH, rx: 12,
-      fill: fillBg[n.kind] || '#fff',
+      fill: n.isGroup ? '#ffffff' : (fillBg[n.kind] || '#fff'),
       stroke: sel ? '#2563eb' : (borderColor[n.status] || '#cbd5e1'),
-      'stroke-width': sel ? 3 : 2
+      'stroke-width': sel ? 3 : (n.isGroup ? 2.5 : 2)
     }));
 
     const fo = mk('foreignObject', { x: -nodeW / 2, y: -nodeH / 2, width: nodeW, height: nodeH });
+    const metaTxt = n.isGroup
+      ? `逻辑块 · ${n.memberCount} 节点 · ${statusLabels[n.status] || n.status}`
+      : `${kindLabels[n.kind] || n.kind} · ${statusLabels[n.status] || n.status}`;
     fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="node-fo">
-      <div class="node-meta">${esc(kindLabels[n.kind] || n.kind)} · ${esc(statusLabels[n.status] || n.status)}</div>
+      <div class="node-meta${n.isGroup ? ' group-meta' : ''}">${esc(metaTxt)}</div>
       <div class="node-title">${esc(n.label)}</div>
     </div>`;
     g.appendChild(fo);
 
-    const cnt = openByTarget.get(n.id) || 0;
+    if (n.isGroup) {
+      const expBtn = mk('g', { style: 'cursor:pointer' });
+      expBtn.appendChild(mk('rect', { x: nodeW / 2 - 60, y: -nodeH / 2 + 8, width: 50, height: 20, rx: 10, fill: '#eff6ff', stroke: '#bfdbfe' }));
+      const et = mk('text', { x: nodeW / 2 - 35, y: -nodeH / 2 + 22, 'text-anchor': 'middle', 'font-size': 10.5, fill: '#2563eb', 'font-weight': 600 });
+      et.textContent = '展开 +';
+      expBtn.appendChild(et);
+      expBtn.onpointerdown = (ev) => ev.stopPropagation();
+      expBtn.onclick = async (ev) => {
+        ev.stopPropagation();
+        await api('/group', { method: 'POST', body: JSON.stringify({ action: 'expand', id: n.groupId }) });
+        USER_MOVED_CAM = false;
+        await refresh(true);
+      };
+      g.appendChild(expBtn);
+    }
+
+    const cnt = n.openAnnotations || 0;
     if (cnt > 0) {
       g.appendChild(mk('circle', { cx: nodeW / 2 - 10, cy: -nodeH / 2 + 10, r: 9, fill: '#ef4444' }));
       const bt = mk('text', { x: nodeW / 2 - 10, y: -nodeH / 2 + 14, 'text-anchor': 'middle', fill: '#fff', 'font-size': 10, 'font-weight': 700 });
@@ -543,6 +618,7 @@ function renderDag(stage) {
           const ny = Math.round(origY + dy / CAM.k);
           pos.set(n.id, [nx, ny]);
           g.setAttribute('transform', `translate(${nx}, ${ny})`);
+          drawClusters();
           drawEdges();
         }
       };
@@ -559,7 +635,7 @@ function renderDag(stage) {
             await api('/layout', { method: 'POST', body: JSON.stringify({ positions: { [n.id]: { x: nx, y: ny } } }) });
           } catch {}
         } else {
-          toggleSelect('node', n.id, ue.shiftKey);
+          toggleSelect(selType, n.id, ue.shiftKey);
         }
       };
 
@@ -570,9 +646,10 @@ function renderDag(stage) {
     nodesLayer.appendChild(g);
   }
 
+  drawClusters();
   drawEdges();
   world.appendChild(svg);
-  if (!USER_MOVED_CAM) fitWorldBox(minX, minY, maxX, maxY);
+  if (!USER_MOVED_CAM) requestAnimationFrame(() => fitWorldBox(minX, minY, maxX, maxY));
   else applyCamera();
 }
 
@@ -628,10 +705,7 @@ function renderCloud(stage) {
     </div>`;
 
   stage.querySelectorAll('[data-cloud-id]').forEach((el) => {
-    el.onclick = (ev) => {
-      ev.stopPropagation();
-      toggleSelect('cloud', el.dataset.cloudId, ev.shiftKey);
-    };
+    el.onclick = (ev) => { ev.stopPropagation(); toggleSelect('cloud', el.dataset.cloudId, ev.shiftKey); };
   });
 }
 
@@ -659,10 +733,7 @@ function renderRefuted(stage) {
   </div>`;
 
   stage.querySelectorAll('[data-node-id]').forEach((el) => {
-    el.onclick = (ev) => {
-      ev.stopPropagation();
-      toggleSelect('node', el.dataset.nodeId, ev.shiftKey);
-    };
+    el.onclick = (ev) => { ev.stopPropagation(); toggleSelect('node', el.dataset.nodeId, ev.shiftKey); };
   });
 }
 
@@ -671,8 +742,8 @@ function renderDrawer() {
   if (!STATE) return;
   if (!SELECTED_LIST.length) {
     drawer.innerHTML = `<div style="color:var(--muted);font-size:13px;line-height:1.6">
-      <div>点击任意<b>节点</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
-      <div style="margin-top:6px">按住 <b>Shift</b> 点击多个对象可进行<b>多选联合批注</b>；直接拖拽节点卡片可自由重排位置。</div>
+      <div>点击任意<b>节点</b>、<b>逻辑块</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
+      <div style="margin-top:6px">按住 <b>Shift</b> 点击多个节点可<b>联合批注</b>或<b>打包收起为逻辑块</b>；直接拖拽卡片可自由重排位置。</div>
     </div>`;
     return;
   }
@@ -690,6 +761,20 @@ function renderDrawer() {
       const evs = (n.evidence || []).map((e) => `<div class="card" style="font-size:12.5px"><b>${esc(e.source)}</b><div>${esc(e.summary)}</div></div>`).join('');
       bodyHtml = `${n.detail ? `<p style="font-size:13px;color:#374151;margin:0">${esc(n.detail)}</p>` : ''}
         <div><b style="font-size:13px">已有证据 (${(n.evidence || []).length})</b>${evs || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无证据，建议补充事实或继续保持“待验证假设”。</div>'}</div>`;
+    } else if (sel.type === 'group') {
+      const g = (graph.groups || []).find((x) => x.id === sel.id);
+      if (!g) return;
+      const members = g.nodeIds.map((id) => graph.nodes.find((n) => n.id === id)).filter(Boolean);
+      headerHtml = `<span class="pill">已折叠逻辑块 · ${members.length} 个节点 · ${esc(g.id)}</span>
+        <h3 style="margin:8px 0 4px;font-size:16px">${esc(g.label)}</h3>`;
+      bodyHtml = `<div style="display:flex;gap:8px">
+          <button class="btn primary" id="btnExpandGroup">展开查看内部</button>
+          <button class="btn" id="btnDissolveGroup">解散逻辑块</button>
+        </div>
+        <div><b style="font-size:13px">内部包含节点</b>
+          ${members.map((m) => `<div class="card" style="font-size:12.5px;margin-top:6px"><span class="badge ${esc(m.status)}">${esc(statusLabels[m.status])}</span> <b>${esc(m.id)}</b> ${esc(m.label)}</div>`).join('')}
+        </div>`;
+      quickPrompts = clrPrompts;
     } else if (sel.type === 'edge') {
       const e = graph.edges.find((x) => x.id === sel.id);
       if (!e) return;
@@ -702,7 +787,6 @@ function renderDrawer() {
       if (CLOUD_BOX_META[sel.id]) {
         headerHtml = `<span class="pill">冲突云 · ${esc(CLOUD_BOX_META[sel.id])}</span>
           <h3 style="margin:8px 0 4px;font-size:15px">${esc(c?.[sel.id] || '')}</h3>`;
-        bodyHtml = '';
         quickPrompts = CLOUD_PROMPTS;
       } else if (sel.id.startsWith('assumption:')) {
         const aid = sel.id.slice('assumption:'.length);
@@ -717,12 +801,20 @@ function renderDrawer() {
     }
   } else {
     headerHtml = `<div style="display:flex;justify-content:space-between;align-items:center">
-      <span class="pill">多选联合批注 · ${SELECTED_LIST.length} 个对象</span>
+      <span class="pill">多选 · ${SELECTED_LIST.length} 个对象</span>
       <button class="zoom-btn" id="clearSel" style="font-size:12px;color:var(--muted)">清空</button>
     </div>`;
+    const selectedNodeIds = SELECTED_LIST.filter((s) => s.type === 'node').map((s) => s.id);
+    const packBox = selectedNodeIds.length >= 2 && selectedNodeIds.length === SELECTED_LIST.length
+      ? `<div class="card" style="display:flex;flex-direction:column;gap:6px;background:#eff6ff;border-color:#bfdbfe">
+          <b style="font-size:12.5px;color:var(--accent)">打包收起为黑盒逻辑块</b>
+          <input type="text" id="groupLabelInput" placeholder="输入一句业务白话块名（如：竞品素材反推链路）" />
+          <button class="btn primary" id="btnPackGroup">收起这 ${selectedNodeIds.length} 个节点</button>
+        </div>`
+      : '';
     bodyHtml = `<div class="chip-list">${SELECTED_LIST.map((s, idx) =>
       `<span class="chip">${esc(targetLabel(s.type, s.id))}<button data-rm="${idx}" title="移出多选">×</button></span>`
-    ).join('')}</div>`;
+    ).join('')}</div>${packBox}`;
     quickPrompts = clrPrompts;
   }
 
@@ -763,6 +855,43 @@ function renderDrawer() {
     b.onclick = () => { SELECTED_LIST.splice(Number(b.dataset.rm), 1); render(); };
   });
 
+  const btnPack = document.getElementById('btnPackGroup');
+  if (btnPack) {
+    btnPack.onclick = async () => {
+      const label = document.getElementById('groupLabelInput').value.trim();
+      if (!label) return toast('请先输入逻辑块标题');
+      const nodeIds = SELECTED_LIST.filter((s) => s.type === 'node').map((s) => s.id);
+      try {
+        await api('/group', { method: 'POST', body: JSON.stringify({ action: 'add', label, nodeIds, collapsed: true }) });
+        SELECTED_LIST = [];
+        USER_MOVED_CAM = false;
+        toast('已打包收起为逻辑块');
+        await refresh(true);
+      } catch (err) { toast('无法打包：' + err.message); }
+    };
+  }
+  const btnExpand = document.getElementById('btnExpandGroup');
+  if (btnExpand) {
+    btnExpand.onclick = async () => {
+      const gid = SELECTED_LIST[0].id;
+      await api('/group', { method: 'POST', body: JSON.stringify({ action: 'expand', id: gid }) });
+      SELECTED_LIST = [];
+      USER_MOVED_CAM = false;
+      await refresh(true);
+    };
+  }
+  const btnDissolve = document.getElementById('btnDissolveGroup');
+  if (btnDissolve) {
+    btnDissolve.onclick = async () => {
+      const gid = SELECTED_LIST[0].id;
+      await api('/group', { method: 'POST', body: JSON.stringify({ action: 'rm', id: gid }) });
+      SELECTED_LIST = [];
+      USER_MOVED_CAM = false;
+      toast('已解散逻辑块');
+      await refresh(true);
+    };
+  }
+
   let pickedPrompt = '';
   drawer.querySelectorAll('.clr-btn').forEach((b) => {
     b.onclick = () => { pickedPrompt = b.dataset.q; document.getElementById('annText').focus(); toast('已选中追问模板'); };
@@ -800,7 +929,10 @@ function render() {
 async function refresh(force = false) {
   try {
     const next = await api('/state');
-    if (force || !STATE || next.graph.version !== STATE.graph.version) {
+    const prevVer = STATE?.graph?.version;
+    if (force || !STATE || next.graph.version !== prevVer) {
+      const layoutReset = prevVer != null && next.graph.version !== prevVer && Object.keys(next.graph.layout || {}).length === 0;
+      if (layoutReset) USER_MOVED_CAM = false;
       STATE = next;
       render();
     }
@@ -811,7 +943,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
   if (e.key === ']') { setDrawerCollapsed(!DRAWER_COLLAPSED); return; }
   if (ACTIVE_TAB !== 'dag') return;
-  if (e.key === '0') { USER_MOVED_CAM = false; fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY); }
+  if (e.key === '0') fitPerfectCenter();
   else if (e.key === '1') zoomAt(1 / CAM.k);
   else if (e.key === '=' || e.key === '+') zoomAt(1.18);
   else if (e.key === '-') zoomAt(0.84);
@@ -819,10 +951,23 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => {
-  if (ACTIVE_TAB === 'dag' && !USER_MOVED_CAM) fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY);
+  if (ACTIVE_TAB === 'dag' && !USER_MOVED_CAM) fitPerfectCenter();
 });
 
 document.getElementById('toggleDrawer').onclick = () => setDrawerCollapsed(!DRAWER_COLLAPSED);
+document.getElementById('btnTopFit').onclick = fitPerfectCenter;
+document.getElementById('btnCollapseVerified').onclick = async () => {
+  try {
+    const res = await api('/group', { method: 'POST', body: JSON.stringify({ action: 'collapse_verified' }) });
+    if (res.collapsedCount > 0) {
+      USER_MOVED_CAM = false;
+      toast(`已收起 ${res.collapsedCount} 个已核实逻辑块`);
+      await refresh(true);
+    } else {
+      toast('当前没有可收起的全已核实逻辑块');
+    }
+  } catch (err) { toast('操作失败：' + err.message); }
+};
 
 document.querySelectorAll('.tab').forEach((b) => {
   b.onclick = () => {
@@ -860,7 +1005,7 @@ document.getElementById('exportMd').onclick = async () => {
 };
 
 refresh(true);
-setInterval(() => refresh(false), 1500);
+if (!IS_SNAPSHOT) setInterval(() => refresh(false), 1500);
 </script>
 </body>
 </html>

@@ -9,17 +9,29 @@ export function buildMermaid(graph) {
   const activeIds = new Set(active.map((n) => n.id));
   const lines = ['flowchart BT'];
 
-  for (const n of active) {
+  const renderNodeLine = (n, indent = '  ') => {
     const tag = STATUS_LABEL_ZH[n.status] || n.status;
     const role = KIND_LABEL_ZH[n.kind] || n.kind;
     const label = escMermaid(`${role}｜${n.label} [${tag}]`);
-    if (n.kind === 'core_problem') {
-      lines.push(`  ${n.id}[["${label}"]]:::${n.status}`);
-    } else if (n.kind === 'injection') {
-      lines.push(`  ${n.id}(["${label}"]):::${n.status}`);
-    } else {
-      lines.push(`  ${n.id}["${label}"]:::${n.status}`);
+    if (n.kind === 'core_problem') return `${indent}${n.id}[["${label}"]]:::${n.status}`;
+    if (n.kind === 'injection') return `${indent}${n.id}(["${label}"]):::${n.status}`;
+    return `${indent}${n.id}["${label}"]:::${n.status}`;
+  };
+
+  const groupedNodeIds = new Set();
+  for (const g of graph.groups || []) {
+    const members = (g.nodeIds || []).map((id) => active.find((n) => n.id === id)).filter(Boolean);
+    if (!members.length) continue;
+    lines.push(`  subgraph ${g.id}["${escMermaid(g.label)}"]`);
+    for (const m of members) {
+      groupedNodeIds.add(m.id);
+      lines.push(renderNodeLine(m, '    '));
     }
+    lines.push('  end');
+  }
+
+  for (const n of active) {
+    if (!groupedNodeIds.has(n.id)) lines.push(renderNodeLine(n, '  '));
   }
 
   for (const e of graph.edges) {

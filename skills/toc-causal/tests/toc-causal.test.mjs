@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createEmptyGraph, validateGraph } from '../scripts/lib.mjs';
+import { createEmptyGraph, projectCollapsedGraph, validateGraph } from '../scripts/lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = join(__dirname, '..', 'scripts', 'cli.mjs');
@@ -88,6 +88,65 @@ test('validateGraph allows arbitrary node counts and fail-closes 5 structural in
   assert.ok(validateGraph(gCloud).some((e) => e.includes('冲突云缺少隐含假设')));
 });
 
+test('compound graph: quotient cycle fail-close, cross-boundary AND gate preservation, and worst-status rollup', () => {
+  // Non-convex group (A -> B -> C, grouping A and C without B) must fail-close with quotient cycle error
+  const gBad = createEmptyGraph({ id: 'q', title: 't', goal: 'g' });
+  gBad.nodes.push(
+    { id: 'a', kind: 'core_problem', label: 'A', status: 'assumption', evidence: [] },
+    { id: 'b', kind: 'intermediate', label: 'B', status: 'assumption', evidence: [] },
+    { id: 'c', kind: 'desirable_effect', label: 'C', status: 'assumption', evidence: [] }
+  );
+  gBad.edges.push(
+    { id: 'e1', from: ['a'], to: 'b', gate: 'single' },
+    { id: 'e2', from: ['b'], to: 'c', gate: 'single' }
+  );
+  gBad.groups.push({ id: 'g1', label: '非法跳跃组', nodeIds: ['a', 'c'], collapsed: true });
+  assert.ok(validateGraph(gBad).some((e) => e.includes('收缩后的因果图成环')));
+
+  // Disjointness violation: same node in two groups
+  const gDup = createEmptyGraph({ id: 'd', title: 't', goal: 'g' });
+  gDup.nodes.push(
+    { id: 'n1', kind: 'core_problem', label: 'N1', status: 'assumption', evidence: [] },
+    { id: 'n2', kind: 'intermediate', label: 'N2', status: 'assumption', evidence: [] },
+    { id: 'n3', kind: 'desirable_effect', label: 'N3', status: 'assumption', evidence: [] }
+  );
+  gDup.edges.push(
+    { id: 'e1', from: ['n1'], to: 'n2', gate: 'single' },
+    { id: 'e2', from: ['n2'], to: 'n3', gate: 'single' }
+  );
+  gDup.groups.push(
+    { id: 'g1', label: 'G1', nodeIds: ['n1', 'n2'], collapsed: false },
+    { id: 'g2', label: 'G2', nodeIds: ['n2', 'n3'], collapsed: false }
+  );
+  assert.ok(validateGraph(gDup).some((e) => e.includes('同时归属于逻辑块')));
+
+  // Cross-boundary AND gate preservation + Worst-Status Rollup + annotation rollup
+  const g = createEmptyGraph({ id: 'p', title: 't', goal: 'g' });
+  g.nodes.push(
+    { id: 'n1', kind: 'core_problem', label: 'N1', status: 'verified', evidence: [{ id: 'ev1', source: 's', summary: 'x' }] },
+    { id: 'n2', kind: 'intermediate', label: 'N2', status: 'assumption', evidence: [] },
+    { id: 'n3', kind: 'injection', label: 'N3', status: 'verified', evidence: [{ id: 'ev2', source: 's', summary: 'y' }] },
+    { id: 'n4', kind: 'desirable_effect', label: 'N4', status: 'assumption', evidence: [] }
+  );
+  g.edges.push(
+    { id: 'e1', from: ['n1'], to: 'n2', gate: 'single' },
+    { id: 'e2', from: ['n2', 'n3'], to: 'n4', gate: 'and' }
+  );
+  g.groups.push({ id: 'g1', label: '已收起块', nodeIds: ['n1', 'n2'], collapsed: true });
+  g.annotations.push({ id: 'ann1', targetType: 'node', targetId: 'n1', targets: [{ type: 'node', id: 'n1' }], kind: 'question', text: 'q', status: 'open' });
+  assert.equal(validateGraph(g).length, 0);
+
+  const proj = projectCollapsedGraph(g);
+  const superNode = proj.nodes.find((n) => n.id === 'g1');
+  assert.ok(superNode && superNode.isGroup);
+  assert.equal(superNode.status, 'assumption');
+  assert.equal(superNode.openAnnotations, 1);
+  assert.equal(proj.edges.length, 1);
+  assert.equal(proj.edges[0].gate, 'and');
+  assert.deepEqual(proj.edges[0].from.sort(), ['g1', 'n3']);
+  assert.equal(proj.edges[0].to, 'n4');
+});
+
 test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> stop', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'toc-causal-e2e-'));
   const gPath = join(dir, 'graph.json');
@@ -123,8 +182,9 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     assert.ok(html.includes('foreignObject') && html.includes('ty + nodeH / 2 + 44'));
     assert.ok(html.includes('toggleDrawer') && html.includes('btn-reset-layout') && html.includes('ev.shiftKey'));
     assert.ok(html.includes('data-cloud-id') && html.includes('CLOUD_PROMPTS'));
+    assert.ok(html.includes('btnTopFit') && html.includes('btnCollapseVerified') && html.includes('DRAWER_COLLAPSED = true'));
 
-    // Persist and reset custom node layout via /api/layout
+    // Persist layout, then structural CLI mutation auto-clears stale layout
     const layRes = await fetch(`${live.url}/api/layout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-TOC-Token': live.token },
@@ -132,13 +192,23 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     });
     assert.equal(layRes.status, 200);
     assert.deepEqual((await layRes.json()).layout.n1, { x: 320, y: 410 });
-    const resetRes = await fetch(`${live.url}/api/layout`, {
+    runCli(['node', 'add', gPath, '--id', 'n3', '--kind', 'injection', '--label', '破局动作']);
+    runCli(['edge', 'add', gPath, '--id', 'e2', '--from', 'n2', '--to', 'n3', '--gate', 'single']);
+    const afterStruct = JSON.parse(readFileSync(gPath, 'utf8'));
+    assert.deepEqual(afterStruct.layout, {});
+
+    // Create & collapse group via /api/group, annotate group, export subgraph, and capture PNG snapshot
+    const grpRes = await fetch(`${live.url}/api/group`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-TOC-Token': live.token },
-      body: JSON.stringify({ reset: true })
+      body: JSON.stringify({ action: 'add', id: 'g1', label: '核心主干块', nodeIds: ['n1', 'n2'], collapsed: true })
     });
-    assert.equal(resetRes.status, 200);
-    assert.deepEqual((await resetRes.json()).layout, {});
+    assert.equal(grpRes.status, 200);
+
+    const pngPath = join(dir, 'snap.png');
+    const snapOut = runCli(['snapshot', gPath, '--out', pngPath]);
+    assert.match(snapOut, /OK snapshot/);
+    assert.ok(existsSync(pngPath) && readFileSync(pngPath).length > 5000);
 
     // Submit multi-target Shift-selected annotation from browser canvas
     const annRes = await fetch(`${live.url}/api/annotate`, {

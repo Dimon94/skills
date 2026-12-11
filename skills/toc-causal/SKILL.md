@@ -20,12 +20,15 @@ disable-model-invocation: true
    - 遇到二选一僵局时，用 `cloud set` 和 `cloud add-assumption` 拆出 5 格冲突云与隐含假设，点出破局动作（`injection`）。
    - 破局动作确定后，追加 1–2 个潜在风险节点（`nbr`）和修剪动作，防止治好旧病惹出新坑。
    - **事实与假设强区分**：只有附带真实来源的节点才允许标 `--status verified`；被证伪的旧路径用 `node set-status ... --status refuted` 折叠留痕，不直接删光。
+   - **逻辑块黑盒化（Compound Graph）**：已讲通且无争议的连续子链可用 `group add ... --collapsed` 打包收起为逻辑块，聚焦待证假设与风险分支。
    - 完成条件：`cli.mjs check <file>` 退出码 0。
-3. **启动本地交互画布供协作与喂养**：
-   - 运行 `cli.mjs serve <file> --daemon --open`，把返回的 `http://127.0.0.1:<port>` 发给用户。
-   - 提示用户可在画布中点选节点补充证据、点选连线或 `且` 门发起白话质疑，或点击「复制批注给 AI」贴回会话。
+3. **自动打开画布并发图到会话**：
+   - 每次生成新版本（结构变更会自动清空过期坐标并重新居中排布）后，执行两条命令：
+     1. `cli.mjs serve <file> --daemon --open`（自动打开/复用新版本交互网页，首次打开默认收起侧栏且全屏居中）；
+     2. `cli.mjs snapshot <file>`（生成重排后完美布局的高清 PNG 截图），并用 Markdown 图片语法 `![因果图](<绝对路径>)` 直接发到当前会话里供用户一眼浏览。
+   - 提示用户可在画布中点选或 `Shift` 多选节点/逻辑块/连线/冲突格发起联合批注，或一键「打包收起为逻辑块」。
 4. **消费批注并热更新迭代**：
-   - 收到反馈后运行 `cli.mjs inbox <file>`，逐条用 `node set-status` / `evidence add` / `edge add` 更新图谱，再用 `cli.mjs ack <file> <annId>` 标记已处理；画布会自动按版本号热更新。
+   - 收到反馈后运行 `cli.mjs inbox <file>`，逐条用 `node` / `edge` / `group` / `evidence` 命令更新图谱，再用 `cli.mjs ack <file> <annId>` 标记已处理；更新后重跑 `serve --daemon --open` 与 `snapshot` 发新版本截图。
 5. **定稿归档至知识库并收尾**：
    - 用户确认定稿后，运行 `cli.mjs export <file> --out <目标知识库路径.md>`（产出不依赖本地服务的纯文本 Markdown + Mermaid `flowchart BT` + 已核实实体表 + 已推翻假设留痕），再运行 `cli.mjs stop <file>` 关闭本地服务。
    - 完成条件：归档 `.md` 文件已生成且本地服务已退出。

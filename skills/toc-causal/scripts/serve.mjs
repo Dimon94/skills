@@ -10,6 +10,7 @@ import {
   KIND_LABEL_ZH,
   STATUS_LABEL_ZH,
   loadGraph,
+  projectCollapsedGraph,
   saveGraph,
   validateGraph
 } from './lib.mjs';
@@ -35,7 +36,7 @@ function sendJson(res, status, payload) {
   res.end(body);
 }
 
-export async function startServer({ graphPath, port = 0 }) {
+export async function startServer({ graphPath, port = 0, writeLiveFile = true }) {
   const absGraph = resolve(graphPath);
   const graphDir = dirname(absGraph);
   const liveFile = join(graphDir, '.toc-live.json');
@@ -66,6 +67,7 @@ export async function startServer({ graphPath, port = 0 }) {
           const { graph } = loadGraph(absGraph);
           sendJson(res, 200, {
             graph,
+            projected: projectCollapsedGraph(graph),
             errors: validateGraph(graph),
             clrPrompts: CLR_PROMPTS,
             kindLabels: KIND_LABEL_ZH,
@@ -85,7 +87,7 @@ export async function startServer({ graphPath, port = 0 }) {
           const normalizedTargets = Array.isArray(targets) && targets.length
             ? targets.map((t) => ({ type: String(t.type || ''), id: String(t.id || '') }))
             : [{ type: String(targetType || ''), id: String(targetId || '') }];
-          if (normalizedTargets.some((t) => !['node', 'edge', 'cloud'].includes(t.type) || !t.id)) {
+          if (normalizedTargets.some((t) => !['node', 'edge', 'cloud', 'group'].includes(t.type) || !t.id)) {
             sendJson(res, 400, { error: 'Invalid targets' });
             return;
           }
@@ -146,6 +148,67 @@ export async function startServer({ graphPath, port = 0 }) {
         return;
       }
 
+      if (req.method === 'POST' && url.pathname === '/api/group') {
+        try {
+          const body = await readBody(req);
+          const { graph } = loadGraph(absGraph);
+          graph.groups = Array.isArray(graph.groups) ? graph.groups : [];
+
+          if (body.action === 'add') {
+            const label = String(body.label || '').trim();
+            const nodeIds = Array.isArray(body.nodeIds) ? body.nodeIds.map(String) : [];
+            const id = body.id ? String(body.id) : `g-${Date.now().toString(36).slice(-4)}`;
+            graph.groups.push({ id, label, nodeIds, collapsed: body.collapsed !== false });
+            const errs = validateGraph(graph, { allowIsolated: true });
+            if (errs.length) {
+              sendJson(res, 400, { error: errs.join('；') });
+              return;
+            }
+            saveGraph(absGraph, graph, `画布打包逻辑块 ${id}（${label}）`, { resetLayout: true });
+            sendJson(res, 200, { ok: true, groupId: id, version: graph.version });
+            return;
+          }
+
+          if (body.action === 'collapse' || body.action === 'expand') {
+            const g = graph.groups.find((x) => x.id === body.id);
+            if (!g) { sendJson(res, 404, { error: `找不到逻辑块：${body.id}` }); return; }
+            g.collapsed = body.action === 'collapse';
+            saveGraph(absGraph, graph, `${g.collapsed ? '收起' : '展开'}逻辑块 ${g.id}`, { resetLayout: true });
+            sendJson(res, 200, { ok: true, version: graph.version });
+            return;
+          }
+
+          if (body.action === 'collapse_verified') {
+            const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+            let count = 0;
+            for (const g of graph.groups) {
+              const members = (g.nodeIds || []).map((id) => nodeMap.get(id)).filter(Boolean);
+              if (members.length && members.every((m) => m.status === 'verified') && !g.collapsed) {
+                g.collapsed = true;
+                count++;
+              }
+            }
+            if (count > 0) saveGraph(absGraph, graph, `一键收起 ${count} 个已核实逻辑块`, { resetLayout: true });
+            sendJson(res, 200, { ok: true, collapsedCount: count, version: graph.version });
+            return;
+          }
+
+          if (body.action === 'rm') {
+            const idx = graph.groups.findIndex((x) => x.id === body.id);
+            if (idx === -1) { sendJson(res, 404, { error: `找不到逻辑块：${body.id}` }); return; }
+            graph.groups.splice(idx, 1);
+            saveGraph(absGraph, graph, `解散逻辑块 ${body.id}`, { resetLayout: true });
+            sendJson(res, 200, { ok: true, version: graph.version });
+            return;
+          }
+
+          sendJson(res, 400, { error: `Unknown group action: ${body.action}` });
+        } catch (err) {
+          sendJson(res, 400, { error: err.message });
+        }
+        return;
+      }
+
       if (req.method === 'POST' && url.pathname === '/api/export') {
         try {
           const { graph } = loadGraph(absGraph);
@@ -176,6 +239,7 @@ export async function startServer({ graphPath, port = 0 }) {
     res.end('Not found');
   });
 
+  server.keepAliveTimeout = 60000;
   await new Promise((res, rej) => {
     server.once('error', rej);
     server.listen(port, '127.0.0.1', res);
@@ -189,9 +253,11 @@ export async function startServer({ graphPath, port = 0 }) {
     token,
     graphPath: absGraph
   };
-  writeFileSync(liveFile, JSON.stringify(info, null, 2) + '\n', 'utf8');
-  process.on('SIGTERM', () => { cleanupLive(); server.close(() => process.exit(0)); });
-  process.on('SIGINT', () => { cleanupLive(); server.close(() => process.exit(0)); });
+  if (writeLiveFile) {
+    writeFileSync(liveFile, JSON.stringify(info, null, 2) + '\n', 'utf8');
+    process.on('SIGTERM', () => { cleanupLive(); server.close(() => process.exit(0)); });
+    process.on('SIGINT', () => { cleanupLive(); server.close(() => process.exit(0)); });
+  }
   return { ...info, server };
 }
 

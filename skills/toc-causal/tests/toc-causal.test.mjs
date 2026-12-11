@@ -11,9 +11,13 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = join(__dirname, '..', 'scripts', 'cli.mjs');
 const GOLDEN = join(__dirname, '..', 'examples', 'overseas-video-selection', 'graph.json');
 
-function runCli(args, expectFail = false) {
+function runCli(args, expectFail = false, envOverride = {}) {
   try {
-    const out = execFileSync(process.execPath, [CLI, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = execFileSync(process.execPath, [CLI, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, ...envOverride }
+    });
     if (expectFail) assert.fail(`Expected CLI to fail: ${args.join(' ')}`);
     return out;
   } catch (err) {
@@ -252,5 +256,91 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
   } finally {
     try { runCli(['stop', gPath]); } catch {}
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('POOGI out-of-repo KB: first-run config, freeze gates, immutable epochs, verify resolved/unresolved, and readonly canvas view', async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), 'toc-kb-home-'));
+  const kbRoot = join(fakeHome, 'my-kb');
+  const envClean = { HOME: fakeHome, TOC_KB_ROOT: '' };
+  let draftPath = '';
+  try {
+    // 1. First-run unconfigured must fail-close with UNCONFIGURED
+    const uncfg = runCli(['kb', 'config'], true, envClean);
+    assert.match(uncfg, /UNCONFIGURED/);
+
+    // 2. Configure once -> persisted under HOME/.config/toc-causal/config.json
+    const setOut = runCli(['kb', 'config', '--set', kbRoot], false, envClean);
+    assert.match(setOut, /OK kbRoot=/);
+    const getOut = runCli(['kb', 'config'], false, envClean);
+    assert.ok(getOut.includes(kbRoot));
+
+    // 3. Freeze gate fail-close: missing core_problem & injection
+    runCli(['kb', 'init', 'demo-proj', '--title', '测试项目', '--goal', '测试闭环'], false, envClean);
+    draftPath = runCli(['kb', 'draft-path', 'demo-proj'], false, envClean).trim();
+    runCli(['node', 'add', draftPath, '--id', 'u1', '--kind', 'ude', '--label', '只有痛点没有约束']);
+    const badFreeze = runCli(['kb', 'freeze', 'demo-proj', '--solution', '方案', '--criteria', '标准', '--no-snapshot'], true, envClean);
+    assert.match(badFreeze, /core_problem/);
+    assert.match(badFreeze, /injection/);
+
+    // 4. Seed from golden case -> freeze immutable epoch-001
+    runCli(['kb', 'init', 'overseas-test', '--from', GOLDEN], false, envClean);
+    const osDraft = runCli(['kb', 'draft-path', 'overseas-test'], false, envClean).trim();
+    const freezeOut = runCli([
+      'kb', 'freeze', 'overseas-test',
+      '--solution', '抓竞品跑量素材反推 JTBD + 短剧式独立站小额付费快测',
+      '--criteria', '7 天内跑出 >= 1 个 ROI > 1.2 的付费垂类场景',
+      '--no-snapshot'
+    ], false, envClean);
+    assert.match(freezeOut, /OK kb freeze overseas-test -> epoch-001/);
+
+    const ep1Dir = join(kbRoot, 'projects', 'overseas-test', 'epochs', 'epoch-001');
+    assert.ok(existsSync(join(ep1Dir, 'graph.json')));
+    assert.ok(existsSync(join(ep1Dir, 'record.json')));
+    assert.ok(existsSync(join(ep1Dir, 'summary.md')));
+
+    const statusOut = runCli(['kb', 'status', 'overseas-test'], false, envClean);
+    assert.ok(statusOut.split('\n').length <= 10);
+    assert.match(statusOut, /epoch-001\[locked\]/);
+
+    // 5. Verify unresolved keeps constraint open and writes verification.json + objection annotation
+    const unresOut = runCli([
+      'kb', 'verify', 'overseas-test',
+      '--outcome', 'unresolved',
+      '--evidence', '首批落地页点击率达标但支付成功率偏低',
+      '--note', '暴露出海外支付通道拒付风控新约束'
+    ], false, envClean);
+    assert.match(unresOut, /epoch-001 -> unresolved/);
+    assert.ok(existsSync(join(ep1Dir, 'verification.json')));
+    const inboxAfterUnres = runCli(['inbox', osDraft]);
+    assert.match(inboxAfterUnres, /验真未解除/);
+
+    // 6. Verify resolved archives old core_problem, preserves refuted tombstones, and derives next draft
+    const resOut = runCli([
+      'kb', 'verify', 'overseas-test',
+      '--outcome', 'resolved',
+      '--evidence', '跑出 2 个 ROI > 1.4 的高付费垂类场景，付费需求信号已明确'
+    ], false, envClean);
+    assert.match(resOut, /epoch-001 -> resolved/);
+    const derived = JSON.parse(readFileSync(osDraft, 'utf8'));
+    assert.equal(derived.parentEpoch, 'epoch-001');
+    assert.equal(derived.nodes.find((n) => n.id === 'n1').archived, true);
+    assert.equal(derived.nodes.find((n) => n.id === 'r1').status, 'refuted');
+
+    // 7. Serve draft exposes epochs[] and readonly historical epoch-001 snapshot
+    runCli(['serve', osDraft, '--daemon']);
+    const live = JSON.parse(readFileSync(join(dirname(osDraft), '.toc-live.json'), 'utf8'));
+    const stRes = await fetch(`${live.url}/api/state?epoch=epoch-001`, {
+      headers: { 'X-TOC-Token': live.token }
+    });
+    assert.equal(stRes.status, 200);
+    const stJson = await stRes.json();
+    assert.equal(stJson.readonly, true);
+    assert.equal(stJson.epochRecord.id, 'epoch-001');
+    assert.equal(stJson.epochs.length, 1);
+    runCli(['stop', osDraft]);
+  } finally {
+    try { if (draftPath) runCli(['stop', draftPath]); } catch {}
+    rmSync(fakeHome, { recursive: true, force: true });
   }
 });

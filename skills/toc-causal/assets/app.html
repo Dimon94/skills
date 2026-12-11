@@ -19,6 +19,9 @@
   .title-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .title-group h1 { font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: var(--accent); font-weight: 600; }
+  .epoch-select { border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; font-weight: 600; border-radius: 7px; padding: 4px 8px; font-size: 12px; cursor: pointer; display: none; }
+  .epoch-banner { display: none; background: #fffbeb; border-bottom: 1px solid #fde68a; padding: 8px 20px; font-size: 12.5px; color: #92400e; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+  .epoch-banner.show { display: flex; }
   .tabs { display: flex; gap: 4px; background: #f3f4f6; padding: 3px; border-radius: 8px; }
   .tab { border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; color: var(--muted); font-weight: 500; }
   .tab.active { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
@@ -77,6 +80,7 @@
   <div class="title-group">
     <h1 id="title">加载中...</h1>
     <span class="pill" id="ver">v1</span>
+    <select class="epoch-select" id="epochSelect" title="切换查看历史冻结纪元基线"></select>
   </div>
   <div class="tabs">
     <button class="tab active" data-tab="dag">因果主图</button>
@@ -91,6 +95,7 @@
     <button class="btn" id="toggleDrawer" title="收起/展开侧栏 (])">展开侧栏</button>
   </div>
 </header>
+<div class="epoch-banner" id="epochBanner"></div>
 <main>
   <section class="stage" id="stage"></section>
   <aside class="drawer collapsed" id="drawer">
@@ -110,6 +115,7 @@ let STATE = null;
 let ACTIVE_TAB = 'dag';
 let SELECTED_LIST = [];
 let DRAWER_COLLAPSED = true;
+let VIEWING_EPOCH = '';
 
 const CAM = { x: 0, y: 0, k: 1 };
 let USER_MOVED_CAM = false;
@@ -915,10 +921,40 @@ function renderDrawer() {
   };
 }
 
+function renderEpochBar() {
+  const sel = document.getElementById('epochSelect');
+  const banner = document.getElementById('epochBanner');
+  const epochs = STATE?.epochs || [];
+  if (!epochs.length) {
+    sel.style.display = 'none';
+    banner.classList.remove('show');
+    return;
+  }
+  const statusMap = { locked: '已锁定', resolved: '已解除', unresolved: '未解除' };
+  sel.style.display = 'inline-block';
+  sel.innerHTML = `<option value="">当前草稿 (活跃)</option>` +
+    epochs.map((e) => `<option value="${esc(e.id)}"${VIEWING_EPOCH === e.id ? ' selected' : ''}>${esc(e.id)} · ${statusMap[e.status] || e.status}</option>`).join('');
+  if (STATE.readonly && STATE.epochRecord) {
+    const r = STATE.epochRecord;
+    const vTxt = r.verification ? ` · 验真(${statusMap[r.verification.outcome] || r.verification.outcome})：${r.verification.evidence}` : ' · 待执行验真';
+    banner.innerHTML = `<span><b>只读历史基线 ${esc(r.id)}</b> · 方案：${esc(r.solution)} · 验收：${esc(r.criteria)}${esc(vTxt)}</span>
+      <button class="btn" id="btnBackDraft">返回当前草稿</button>`;
+    banner.classList.add('show');
+    document.getElementById('btnBackDraft').onclick = async () => {
+      VIEWING_EPOCH = '';
+      USER_MOVED_CAM = false;
+      await refresh(true);
+    };
+  } else {
+    banner.classList.remove('show');
+  }
+}
+
 function render() {
   if (!STATE) return;
   document.getElementById('title').textContent = STATE.graph.title;
   document.getElementById('ver').textContent = 'v' + STATE.graph.version;
+  renderEpochBar();
   const stage = document.getElementById('stage');
   if (ACTIVE_TAB === 'dag') renderDag(stage);
   else if (ACTIVE_TAB === 'cloud') renderCloud(stage);
@@ -928,7 +964,8 @@ function render() {
 
 async function refresh(force = false) {
   try {
-    const next = await api('/state');
+    const q = VIEWING_EPOCH ? `?epoch=${encodeURIComponent(VIEWING_EPOCH)}` : '';
+    const next = await api('/state' + q);
     const prevVer = STATE?.graph?.version;
     if (force || !STATE || next.graph.version !== prevVer) {
       const layoutReset = prevVer != null && next.graph.version !== prevVer && Object.keys(next.graph.layout || {}).length === 0;
@@ -938,6 +975,13 @@ async function refresh(force = false) {
     }
   } catch {}
 }
+
+document.getElementById('epochSelect').onchange = async (e) => {
+  VIEWING_EPOCH = e.target.value;
+  SELECTED_LIST = [];
+  USER_MOVED_CAM = false;
+  await refresh(true);
+};
 
 window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;

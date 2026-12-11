@@ -21,6 +21,18 @@ import {
 } from './lib.mjs';
 import { exportMarkdown } from './export-md.mjs';
 import { startDaemon, stopDaemon } from './daemon.mjs';
+import {
+  CONFIG_FILE,
+  draftGraphPath,
+  formatKbStatus,
+  kbFreeze,
+  kbInit,
+  kbVerify,
+  loadProjectIndex,
+  requireKbRoot,
+  resolveKbRoot,
+  setKbRoot
+} from './kb.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -88,7 +100,15 @@ function printHelp() {
 
   node cli.mjs serve <file> [--port <p>] [--daemon] [--open]
   node cli.mjs snapshot <file> [--out <pngFile>]
-  node cli.mjs stop <file>`);
+  node cli.mjs stop <file>
+
+  node cli.mjs kb config [--set <path>]
+  node cli.mjs kb init <project> --title <标题> --goal <目标> [--from <graph.json>]
+  node cli.mjs kb status <project>
+  node cli.mjs kb list <project>
+  node cli.mjs kb draft-path <project>
+  node cli.mjs kb freeze <project> --solution <锁定方案> --criteria <验收标准> [--no-snapshot]
+  node cli.mjs kb verify <project> --outcome <resolved|unresolved> --evidence <真实结果> [--epoch <id>] [--note <说明>]`);
 }
 
 function assertWriteValid(graph) {
@@ -498,6 +518,96 @@ async function main() {
     }
     console.log(`OK snapshot ${outPath}`);
     return;
+  }
+
+  if (cmd === 'kb') {
+    const sub = argv[1];
+    const { pos, flags } = parseFlags(argv.slice(2));
+    if (sub === 'config') {
+      if (flags.set && flags.set !== true) {
+        const saved = setKbRoot(String(flags.set));
+        console.log(`OK kbRoot=${saved} (saved to ${CONFIG_FILE})`);
+        return;
+      }
+      const root = resolveKbRoot();
+      if (!root) {
+        fail('UNCONFIGURED: 尚未配置仓外知识库路径。请先询问用户的知识库目录，再运行 cli.mjs kb config --set <路径>');
+      }
+      console.log(`OK kbRoot=${root}`);
+      return;
+    }
+    if (sub === 'init') {
+      if (!pos[0]) fail('用法：kb init <project> --title <标题> --goal <目标> [--from <graph.json>]');
+      const fromGraph = flags.from && flags.from !== true ? String(flags.from) : null;
+      const title = fromGraph ? (flags.title && flags.title !== true ? String(flags.title) : undefined) : requireFlag(flags, 'title', '项目标题');
+      const goal = fromGraph ? (flags.goal && flags.goal !== true ? String(flags.goal) : undefined) : requireFlag(flags, 'goal', '终局目标');
+      const res = kbInit({ project: pos[0], title, goal, fromGraph });
+      console.log(`OK kb init ${pos[0]} -> ${res.draftPath}`);
+      return;
+    }
+    if (sub === 'status') {
+      if (!pos[0]) fail('用法：kb status <project>');
+      console.log(formatKbStatus(pos[0]));
+      return;
+    }
+    if (sub === 'list') {
+      if (!pos[0]) fail('用法：kb list <project>');
+      const { index } = loadProjectIndex(pos[0]);
+      if (!index.epochs.length) {
+        console.log(`EMPTY [${pos[0]}] 尚无冻结纪元`);
+        return;
+      }
+      for (const e of index.epochs) {
+        console.log(`${e.id} [${e.status}] ${e.frozenAt.slice(0, 10)} | 约束：${e.constraints.join('；')} | 方案：${e.solution}`);
+      }
+      return;
+    }
+    if (sub === 'draft-path') {
+      if (!pos[0]) fail('用法：kb draft-path <project>');
+      requireKbRoot();
+      console.log(draftGraphPath(pos[0]));
+      return;
+    }
+    if (sub === 'freeze') {
+      if (!pos[0]) fail('用法：kb freeze <project> --solution <方案> --criteria <验收标准>');
+      const solution = requireFlag(flags, 'solution', '锁定的解决方案');
+      const criteria = requireFlag(flags, 'criteria', '事后判定约束是否解除的验收标准');
+      const res = kbFreeze({ project: pos[0], solution, criteria });
+      if (!flags['no-snapshot']) {
+        const chromePaths = [
+          '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+          '/Applications/Chromium.app/Contents/MacOS/Chromium'
+        ];
+        const chromeBin = chromePaths.find((p) => existsSync(p));
+        if (chromeBin) {
+          const pngPath = join(res.epochDir, 'snapshot.png');
+          const { startServer } = await import('./serve.mjs');
+          const srv = await startServer({ graphPath: join(res.epochDir, 'graph.json'), port: 0, writeLiveFile: false });
+          try {
+            await execFileAsync(chromeBin, [
+              '--headless=new', '--disable-gpu', '--hide-scrollbars',
+              '--window-size=1440,900', '--virtual-time-budget=2000',
+              `--screenshot=${pngPath}`, `${srv.url}/?snapshot=1`
+            ], { timeout: 15000 });
+          } catch {} finally {
+            await new Promise((r) => srv.server.close(r));
+          }
+        }
+      }
+      console.log(`OK kb freeze ${pos[0]} -> ${res.epochId} (${res.epochDir})`);
+      return;
+    }
+    if (sub === 'verify') {
+      if (!pos[0]) fail('用法：kb verify <project> --outcome <resolved|unresolved> --evidence <真实结果>');
+      const outcome = requireFlag(flags, 'outcome', 'resolved|unresolved');
+      const evidence = requireFlag(flags, 'evidence', '执行后的真实效果证据');
+      const epochId = flags.epoch && flags.epoch !== true ? String(flags.epoch) : undefined;
+      const note = flags.note && flags.note !== true ? String(flags.note) : '';
+      const res = kbVerify({ project: pos[0], epochId, outcome, evidence, note });
+      console.log(`OK kb verify ${pos[0]} ${res.epochId} -> ${res.outcome} | 下一步草稿：${res.draftPath}`);
+      return;
+    }
+    fail(`未知 kb 子命令：${sub || '(空)'}`);
   }
 
   if (cmd === 'stop') {

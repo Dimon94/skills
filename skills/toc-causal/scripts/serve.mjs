@@ -15,6 +15,7 @@ import {
   validateGraph
 } from './lib.mjs';
 import { buildMermaid, exportMarkdown } from './export-md.mjs';
+import { loadEpochSnapshot, readProjectEpochs } from './kb.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const APP_HTML = join(__dirname, '..', 'assets', 'app.html');
@@ -64,7 +65,21 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
 
       if (req.method === 'GET' && url.pathname === '/api/state') {
         try {
-          const { graph } = loadGraph(absGraph);
+          const epInfo = readProjectEpochs(absGraph);
+          const reqEpoch = url.searchParams.get('epoch');
+          let graph, readonly = false, epochRecord = null;
+          if (reqEpoch && epInfo) {
+            const snap = loadEpochSnapshot(epInfo.pDir, reqEpoch);
+            if (!snap) {
+              sendJson(res, 404, { error: `找不到历史纪元：${reqEpoch}` });
+              return;
+            }
+            graph = snap.graph;
+            epochRecord = snap.record;
+            readonly = true;
+          } else {
+            graph = loadGraph(absGraph).graph;
+          }
           sendJson(res, 200, {
             graph,
             projected: projectCollapsedGraph(graph),
@@ -72,7 +87,11 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
             clrPrompts: CLR_PROMPTS,
             kindLabels: KIND_LABEL_ZH,
             statusLabels: STATUS_LABEL_ZH,
-            mermaid: buildMermaid(graph)
+            mermaid: buildMermaid(graph),
+            epochs: epInfo ? epInfo.index.epochs : [],
+            currentEpoch: epInfo ? epInfo.index.currentEpoch : null,
+            readonly,
+            epochRecord
           });
         } catch (err) {
           sendJson(res, 500, { error: err.message });

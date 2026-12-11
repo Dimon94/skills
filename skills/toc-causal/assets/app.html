@@ -289,8 +289,10 @@ function smoothSplinePath(pts) {
   if (!pts || pts.length < 2) return '';
   if (pts.length === 2) {
     const [x1, y1] = pts[0], [x2, y2] = pts[1];
-    const my = (y1 + y2) / 2;
-    return `M ${x1} ${y1} C ${x1} ${my.toFixed(1)}, ${x2} ${my.toFixed(1)}, ${x2} ${y2}`;
+    const dx = x2 - x1, dy = y2 - y1;
+    const c1x = x1 + dx * 0.14, c1y = y1 + dy * 0.38;
+    const c2x = x2 - dx * 0.14, c2y = y2 - dy * 0.38;
+    return `M ${x1} ${y1} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${x2} ${y2}`;
   }
   let d = `M ${pts[0][0]} ${pts[0][1]}`;
   const n = pts.length;

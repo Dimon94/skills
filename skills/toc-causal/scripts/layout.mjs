@@ -44,8 +44,14 @@ export function sampleSmoothCurve(pts, stepsPerSeg = 14) {
   if (!pts || pts.length < 2) return pts || [];
   if (pts.length === 2) {
     const [x1, y1] = pts[0], [x2, y2] = pts[1];
-    const my = (y1 + y2) / 2;
-    return sampleCubicBezier(pts[0], [x1, my], [x2, my], pts[1], stepsPerSeg);
+    const dx = x2 - x1, dy = y2 - y1;
+    return sampleCubicBezier(
+      pts[0],
+      [x1 + dx * 0.14, y1 + dy * 0.38],
+      [x2 - dx * 0.14, y2 - dy * 0.38],
+      pts[1],
+      stepsPerSeg
+    );
   }
   const out = [];
   const n = pts.length;
@@ -101,18 +107,41 @@ function curveClearsNodes(pts, ignoreIds, nodeRects, margin = 8) {
 
 function simplifyWaypoints(rawPts, ignoreIds, nodeRects) {
   if (rawPts.length <= 2) return rawPts;
-  // Priority 1: Direct 0-bend Cubic Bezier if completely clear of all intermediate node boxes
   const p0 = rawPts[0];
   const pEnd = rawPts[rawPts.length - 1];
-  if (curveClearsNodes([p0, pEnd], ignoreIds, nodeRects, 8)) return [p0, pEnd];
 
-  // Priority 2: Gap-aware minimum-detour corridor search through intermediate layers
+  // Preserve topological side of every intermediate node relative to Sugiyama's crossing-free dummy lane
+  const preservesTopology = (candPts) => {
+    const sampled = sampleSmoothCurve(candPts, 16);
+    for (let k = 1; k < rawPts.length - 1; k++) {
+      const [dx, dy] = rawPts[k];
+      let bestPt = sampled[0], bestDist = Infinity;
+      for (const sp of sampled) {
+        const d = Math.abs(sp[1] - dy);
+        if (d < bestDist) { bestDist = d; bestPt = sp; }
+      }
+      for (const r of nodeRects) {
+        if (ignoreIds.has(r.id)) continue;
+        if (dy < r.y1 - 10 || dy > r.y2 + 10) continue;
+        const cx = (r.x1 + r.x2) / 2;
+        if ((dx < cx && bestPt[0] > cx) || (dx > cx && bestPt[0] < cx)) return false;
+      }
+    }
+    return true;
+  };
+
+  // Priority 1: Direct 0-bend taut curve if completely clear and crossing-free
+  if (curveClearsNodes([p0, pEnd], ignoreIds, nodeRects, 8) && preservesTopology([p0, pEnd])) {
+    return [p0, pEnd];
+  }
+
+  // Priority 2: Minimum-detour corridor on the SAME topological side as Sugiyama's dummy lane
   const topY = Math.min(p0[1], pEnd[1]);
   const botY = Math.max(p0[1], pEnd[1]);
   const midY = Math.round((p0[1] + pEnd[1]) / 2);
   const midX = Math.round((p0[0] + pEnd[0]) / 2);
   const between = nodeRects.filter((r) => !ignoreIds.has(r.id) && r.y2 > topY + 6 && r.y1 < botY - 6);
-  const candXs = new Set([midX]);
+  const candXs = new Set([midX, ...rawPts.slice(1, -1).map((p) => Math.round(p[0]))]);
   const byRow = new Map();
   for (const r of between) {
     const key = Math.round((r.y1 + r.y2) / 2);
@@ -132,10 +161,10 @@ function simplifyWaypoints(rawPts, ignoreIds, nodeRects) {
   const yAbove = between.length ? Math.round(Math.min(...between.map((r) => r.y1)) - 12) : midY - 48;
   for (const cx of sortedXs) {
     const onePt = [p0, [cx, midY], pEnd];
-    if (curveClearsNodes(onePt, ignoreIds, nodeRects, 6)) return onePt;
+    if (curveClearsNodes(onePt, ignoreIds, nodeRects, 6) && preservesTopology(onePt)) return onePt;
     if (yBelow < botY - 8 && yAbove > topY + 8) {
       const twoPt = [p0, [cx, yBelow], [cx, yAbove], pEnd];
-      if (curveClearsNodes(twoPt, ignoreIds, nodeRects, 5)) return twoPt;
+      if (curveClearsNodes(twoPt, ignoreIds, nodeRects, 5) && preservesTopology(twoPt)) return twoPt;
     }
   }
 
@@ -215,6 +244,33 @@ function computeSpanCost(layers, vMeta, adjDown) {
   return cost;
 }
 
+function computeFanIntrusion(layers, vMeta, adjUp, adjDown) {
+  let intrusion = 0;
+  const checkSide = (srcLayer, dstLayer, adj) => {
+    const posDst = new Map(dstLayer.map((id, i) => [id, i]));
+    for (const u of srcLayer) {
+      const ns = (adj.get(u) || []).map((v) => posDst.get(v)).filter((i) => i !== undefined);
+      if (ns.length < 2) continue;
+      const nsSet = new Set(ns);
+      const lo = Math.min(...ns), hi = Math.max(...ns);
+      for (let k = lo + 1; k < hi; k++) {
+        if (!nsSet.has(k)) intrusion += vMeta.get(dstLayer[k]).w;
+      }
+    }
+  };
+  for (let l = 0; l < layers.length; l++) {
+    if (l + 1 < layers.length) checkSide(layers[l], layers[l + 1], adjUp);
+    if (l - 1 >= 0) checkSide(layers[l], layers[l - 1], adjDown);
+  }
+  return intrusion;
+}
+
+function isBetterOrder(cA, intrA, spanA, cB, intrB, spanB) {
+  if (cA !== cB) return cA < cB;
+  if (intrA !== intrB) return intrA < intrB;
+  return spanA < spanB - 1;
+}
+
 function optimizeOrdering(initialLayers, adjUp, adjDown, vMeta) {
   const layers = initialLayers.map((arr) => [...arr]);
   const sweep = (l, neighborLayer, adj) => {
@@ -238,13 +294,15 @@ function optimizeOrdering(initialLayers, adjUp, adjDown, vMeta) {
           const before =
             (l + 1 < layers.length ? countPairCrossings(layers[l + 1], layers[l], adjDown) : 0) +
             (l - 1 >= 0 ? countPairCrossings(layers[l], layers[l - 1], adjDown) : 0);
+          const intrBefore = computeFanIntrusion(layers, vMeta, adjUp, adjDown);
           const spanBefore = computeSpanCost(layers, vMeta, adjDown);
           [layers[l][i], layers[l][i + 1]] = [layers[l][i + 1], layers[l][i]];
           const after =
             (l + 1 < layers.length ? countPairCrossings(layers[l + 1], layers[l], adjDown) : 0) +
             (l - 1 >= 0 ? countPairCrossings(layers[l], layers[l - 1], adjDown) : 0);
-          const spanAfter = after === before ? computeSpanCost(layers, vMeta, adjDown) : Infinity;
-          if (after < before || (after === before && spanAfter < spanBefore - 1)) {
+          const intrAfter = after === before ? computeFanIntrusion(layers, vMeta, adjUp, adjDown) : Infinity;
+          const spanAfter = after === before && intrAfter === intrBefore ? computeSpanCost(layers, vMeta, adjDown) : Infinity;
+          if (isBetterOrder(after, intrAfter, spanAfter, before, intrBefore, spanBefore)) {
             improved = true;
           } else {
             [layers[l][i], layers[l][i + 1]] = [layers[l][i + 1], layers[l][i]];
@@ -256,6 +314,7 @@ function optimizeOrdering(initialLayers, adjUp, adjDown, vMeta) {
 
   let best = layers.map((arr) => [...arr]);
   let bestC = totalCrossings(layers, adjDown);
+  let bestIntr = computeFanIntrusion(layers, vMeta, adjUp, adjDown);
   let bestSpan = computeSpanCost(layers, vMeta, adjDown);
 
   for (let iter = 0; iter < 10; iter++) {
@@ -263,14 +322,16 @@ function optimizeOrdering(initialLayers, adjUp, adjDown, vMeta) {
     for (let l = layers.length - 2; l >= 0; l--) sweep(l, layers[l + 1], adjUp);
     transpose();
     const c = totalCrossings(layers, adjDown);
+    const intr = computeFanIntrusion(layers, vMeta, adjUp, adjDown);
     const sp = computeSpanCost(layers, vMeta, adjDown);
-    if (c < bestC || (c === bestC && sp < bestSpan - 1)) {
+    if (isBetterOrder(c, intr, sp, bestC, bestIntr, bestSpan)) {
       bestC = c;
+      bestIntr = intr;
       bestSpan = sp;
       best = layers.map((arr) => [...arr]);
     }
   }
-  return { layers: best, crossings: bestC, span: bestSpan };
+  return { layers: best, crossings: bestC, intrusion: bestIntr, span: bestSpan };
 }
 
 export function computeSugiyamaLayout(projected) {
@@ -375,14 +436,16 @@ export function computeSugiyamaLayout(projected) {
     adjDown.get(pe.to).push(pe.from);
   }
 
-  // Stage 2: Crossing minimization + pixel-span tie-breaking (2 seeds: original + reversed)
+  // Stage 2: Crossing minimization + fan contiguity + pixel-span tie-breaking (2 seeds)
   const run1 = optimizeOrdering(baseLayers, adjUp, adjDown, vMeta);
   const revLayers = baseLayers.map((arr) => [...arr].reverse());
   const run2 = optimizeOrdering(revLayers, adjUp, adjDown, vMeta);
-  const orderedLayers =
-    run2.crossings < run1.crossings || (run2.crossings === run1.crossings && run2.span < run1.span)
-      ? run2.layers
-      : run1.layers;
+  const orderedLayers = isBetterOrder(
+    run2.crossings, run2.intrusion, run2.span,
+    run1.crossings, run1.intrusion, run1.span
+  )
+    ? run2.layers
+    : run1.layers;
 
   // Stage 3: Pyramid-balanced coordinate assignment
   const yByLayer = new Array(maxL + 1).fill(0);
@@ -409,6 +472,8 @@ export function computeSugiyamaLayout(projected) {
   for (let l = 0; l <= maxL; l++) packLayerCentered(orderedLayers[l]);
 
   const enforceSpacing = (arr) => {
+    if (!arr.length) return;
+    const targetMean = arr.reduce((s, id) => s + posX.get(id), 0) / arr.length;
     for (let i = 1; i < arr.length; i++) {
       const prev = arr[i - 1], cur = arr[i];
       const minD = (vMeta.get(prev).w + vMeta.get(cur).w) / 2 + GAP_X;
@@ -416,19 +481,18 @@ export function computeSugiyamaLayout(projected) {
         posX.set(cur, posX.get(prev) + minD);
       }
     }
-    const minEdge = posX.get(arr[0]) - vMeta.get(arr[0]).w / 2;
-    const maxEdge = posX.get(arr[arr.length - 1]) + vMeta.get(arr[arr.length - 1]).w / 2;
-    const shift = (minEdge + maxEdge) / 2;
+    const curMean = arr.reduce((s, id) => s + posX.get(id), 0) / arr.length;
+    const shift = curMean - targetMean;
     for (const id of arr) posX.set(id, posX.get(id) - shift);
   };
 
-  for (let iter = 0; iter < 6; iter++) {
+  for (let iter = 0; iter < 12; iter++) {
     for (let l = maxL - 1; l >= 0; l--) {
       for (const id of orderedLayers[l]) {
         const up = adjUp.get(id);
         if (up.length) {
           const avg = up.reduce((s, v) => s + posX.get(v), 0) / up.length;
-          posX.set(id, posX.get(id) * 0.35 + avg * 0.65);
+          posX.set(id, posX.get(id) * 0.25 + avg * 0.75);
         }
       }
       enforceSpacing(orderedLayers[l]);
@@ -438,7 +502,7 @@ export function computeSugiyamaLayout(projected) {
         const dn = adjDown.get(id);
         if (dn.length) {
           const avg = dn.reduce((s, u) => s + posX.get(u), 0) / dn.length;
-          posX.set(id, posX.get(id) * 0.35 + avg * 0.65);
+          posX.set(id, posX.get(id) * 0.25 + avg * 0.75);
         }
       }
       enforceSpacing(orderedLayers[l]);

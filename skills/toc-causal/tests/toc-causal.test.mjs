@@ -286,7 +286,7 @@ test('Sugiyama layout achieves zero crossings, zero penetrations, and monotonic 
   const q130 = measureLayoutQuality(l130);
   assert.equal(q130.nodeOverlaps, 0);
   assert.equal(q130.nodePenetrations, 0);
-  assert.ok(q130.edgeCrossings <= 1, `expected <= 1 crossing on v130 smooth splines, got ${q130.edgeCrossings}`);
+  assert.equal(q130.edgeCrossings, 0, `expected 0 crossings on v130, got ${q130.edgeCrossings}`);
 
   // Verify n_core outgoing ports are strictly ordered left-to-right by next-hop X
   const corePorts = ['e1', 'e2', 'e3'].map((eid) => {

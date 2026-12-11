@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TOC 因果诊断工作台</title>
+<style>
+  :root {
+    --bg: #f6f8fb; --card: #ffffff; --border: #e5e7eb; --text: #111827; --muted: #6b7280;
+    --verified: #16a34a; --verified-bg: #ecfdf5;
+    --assumption: #d97706; --assumption-bg: #fffbeb;
+    --refuted: #dc2626; --refuted-bg: #fef2f2;
+    --accent: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+  header { height: 56px; background: var(--card); border-bottom: 1px solid var(--border); padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+  .title-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .title-group h1 { font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: var(--accent); font-weight: 600; }
+  .tabs { display: flex; gap: 4px; background: #f3f4f6; padding: 3px; border-radius: 8px; }
+  .tab { border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; color: var(--muted); font-weight: 500; }
+  .tab.active { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .actions { display: flex; gap: 8px; }
+  .btn { border: 1px solid var(--border); background: var(--card); padding: 6px 12px; border-radius: 7px; font-size: 13px; cursor: pointer; color: var(--text); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn:hover { opacity: .9; }
+  main { flex: 1; display: flex; min-height: 0; }
+  .stage { flex: 1; overflow: auto; position: relative; padding: 20px; }
+  .drawer { width: 360px; background: var(--card); border-left: 1px solid var(--border); padding: 18px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 10px; align-items: center; flex-wrap: wrap; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .badge.verified { background: var(--verified-bg); color: var(--verified); }
+  .badge.assumption { background: var(--assumption-bg); color: var(--assumption); }
+  .badge.refuted { background: var(--refuted-bg); color: var(--refuted); }
+  .card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: #fafafa; }
+  .clr-btn { display: block; width: 100%; text-align: left; padding: 8px 10px; margin: 5px 0; border: 1px solid var(--border); border-radius: 7px; background: #fff; cursor: pointer; font-size: 12.5px; color: var(--text); }
+  .clr-btn:hover { border-color: var(--accent); background: #eff6ff; }
+  textarea, select { width: 100%; border: 1px solid var(--border); border-radius: 7px; padding: 8px; font-size: 13px; font-family: inherit; }
+  .cloud-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; max-width: 920px; margin: 12px auto; align-items: center; }
+  .cloud-box { background: var(--card); border: 2px solid var(--border); border-radius: 12px; padding: 14px; }
+  .cloud-box.goal { border-color: var(--accent); grid-row: span 2; }
+  .cloud-box h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+  .cloud-box p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .toast.show { opacity: 1; }
+  svg text { user-select: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title-group">
+    <h1 id="title">加载中...</h1>
+    <span class="pill" id="ver">v1</span>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-tab="dag">因果主图</button>
+    <button class="tab" data-tab="cloud">冲突拆解</button>
+    <button class="tab" data-tab="refuted">已推翻历史</button>
+  </div>
+  <div class="actions">
+    <button class="btn" id="copyFeedback">复制批注给 AI</button>
+    <button class="btn primary" id="exportMd">导出知识库归档</button>
+  </div>
+</header>
+<main>
+  <section class="stage" id="stage"></section>
+  <aside class="drawer" id="drawer">
+    <div style="color:var(--muted);font-size:13px">点击画布上任意<b>节点</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
+  </aside>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const TOKEN = '__TOC_TOKEN__';
+let STATE = null;
+let ACTIVE_TAB = 'dag';
+let SELECTED = null;
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch('/api' + path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', 'X-TOC-Token': TOKEN, ...(opts.headers || {}) }
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function computeLayers(nodes, edges) {
+  const ids = new Set(nodes.map((n) => n.id));
+  const depth = new Map(nodes.map((n) => [n.id, 0]));
+  for (let pass = 0; pass < nodes.length; pass++) {
+    let changed = false;
+    for (const e of edges) {
+      if (!ids.has(e.to)) continue;
+      for (const f of e.from) {
+        if (!ids.has(f)) continue;
+        const cand = (depth.get(f) || 0) + 1;
+        if (cand > (depth.get(e.to) || 0)) { depth.set(e.to, cand); changed = true; }
+      }
+    }
+    if (!changed) break;
+  }
+  const maxD = Math.max(0, ...depth.values());
+  const layers = new Map();
+  for (const n of nodes) {
+    const row = maxD - (depth.get(n.id) || 0);
+    if (!layers.has(row)) layers.set(row, []);
+    layers.get(row).push(n);
+  }
+  const pos = new Map();
+  const colW = 270, rowH = 155, padX = 160, padY = 85;
+  let maxCols = 1;
+  for (const list of layers.values()) maxCols = Math.max(maxCols, list.length);
+  const width = Math.max(820, maxCols * colW + 120);
+  const height = Math.max(460, (maxD + 1) * rowH + 100);
+  for (const [row, list] of layers.entries()) {
+    const startX = (width - (list.length - 1) * colW) / 2;
+    list.forEach((n, idx) => pos.set(n.id, [startX + idx * colW, padY + row * rowH]));
+  }
+  return { pos, width, height };
+}
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+function renderDag(stage) {
+  const { graph, kindLabels, statusLabels } = STATE;
+  const active = graph.nodes.filter((n) => !n.archived && n.status !== 'refuted');
+  const activeIds = new Set(active.map((n) => n.id));
+  const activeEdges = graph.edges.filter((e) => activeIds.has(e.to) && e.from.some((f) => activeIds.has(f)));
+  const { pos, width, height } = computeLayers(active, activeEdges);
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs = {}) => { const n = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); return n; };
+
+  stage.innerHTML = `<div class="legend">
+    <span><i class="dot" style="background:var(--verified)"></i>已核实事实</span>
+    <span><i class="dot" style="background:var(--assumption)"></i>待验证假设</span>
+    <span><i class="dot" style="background:var(--accent)"></i><b>且</b> 门（多个原因共同触发）</span>
+    <span>虚线红箭头：需提前修剪的潜在风险</span>
+  </div>`;
+
+  const svg = mk('svg', { width, height, viewBox: `0 0 ${width} ${height}` });
+  const defs = mk('defs');
+  const addMarker = (id, color) => {
+    const m = mk('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
+    m.appendChild(mk('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
+    defs.appendChild(m);
+  };
+  addMarker('arrow-norm', '#64748b');
+  addMarker('arrow-risk', '#dc2626');
+  svg.appendChild(defs);
+
+  const openByTarget = new Map();
+  for (const a of graph.annotations.filter((x) => x.status === 'open')) {
+    openByTarget.set(a.targetId, (openByTarget.get(a.targetId) || 0) + 1);
+  }
+
+  for (const e of activeEdges) {
+    const [tx, ty] = pos.get(e.to);
+    const targetNode = active.find((n) => n.id === e.to);
+    const isRisk = targetNode?.kind === 'nbr';
+    const stroke = isRisk ? '#dc2626' : '#64748b';
+    const dash = isRisk ? '6,4' : '';
+    const marker = isRisk ? 'url(#arrow-risk)' : 'url(#arrow-norm)';
+    const sources = e.from.filter((id) => activeIds.has(id));
+
+    const onSelectEdge = () => { SELECTED = { type: 'edge', id: e.id }; renderDrawer(); };
+
+    if (e.gate === 'and' && sources.length >= 2) {
+      const avgX = sources.reduce((s, id) => s + pos.get(id)[0], 0) / sources.length;
+      const avgY = sources.reduce((s, id) => s + pos.get(id)[1], 0) / sources.length;
+      const hubY = (avgY + ty) / 2;
+      for (const sid of sources) {
+        const [fx, fy] = pos.get(sid);
+        const d = `M ${fx} ${fy - 34} C ${fx} ${(fy + hubY) / 2}, ${avgX} ${(fy + hubY) / 2}, ${avgX} ${hubY + 13}`;
+        svg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': 2 }));
+      }
+      const dOut = `M ${avgX} ${hubY - 13} L ${tx} ${ty + 36}`;
+      svg.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': 2, 'stroke-dasharray': dash, 'marker-end': marker }));
+      const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 18, style: 'cursor:pointer' });
+      hit.onclick = onSelectEdge;
+      const g = mk('g', { style: 'cursor:pointer' });
+      g.appendChild(mk('rect', { x: avgX - 20, y: hubY - 12, width: 40, height: 24, rx: 12, fill: '#2563eb' }));
+      const t = mk('text', { x: avgX, y: hubY + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700 });
+      t.textContent = '且';
+      g.appendChild(t);
+      g.onclick = onSelectEdge;
+      svg.append(hit, g);
+    } else {
+      for (const sid of sources) {
+        const [fx, fy] = pos.get(sid);
+        const d = `M ${fx} ${fy - 34} C ${fx} ${(fy + ty) / 2}, ${tx} ${(fy + ty) / 2}, ${tx} ${ty + 36}`;
+        svg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': 2, 'stroke-dasharray': dash, 'marker-end': marker }));
+        const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 18, style: 'cursor:pointer' });
+        hit.onclick = onSelectEdge;
+        svg.appendChild(hit);
+      }
+    }
+  }
+
+  const borderColor = { verified: '#16a34a', assumption: '#d97706', refuted: '#dc2626' };
+  const fillBg = { core_problem: '#fef2f2', injection: '#eff6ff', desirable_effect: '#ecfdf5', nbr: '#fff7ed', ude: '#ffffff', intermediate: '#ffffff' };
+
+  for (const n of active) {
+    const [x, y] = pos.get(n.id);
+    const g = mk('g', { style: 'cursor:pointer' });
+    const w = 236, h = 68;
+    g.appendChild(mk('rect', {
+      x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 11,
+      fill: fillBg[n.kind] || '#fff',
+      stroke: SELECTED?.id === n.id ? '#2563eb' : (borderColor[n.status] || '#cbd5e1'),
+      'stroke-width': SELECTED?.id === n.id ? 3 : 2
+    }));
+    const meta = mk('text', { x: x - w / 2 + 12, y: y - 12, 'font-size': 11, fill: '#6b7280', 'font-weight': 600 });
+    meta.textContent = `${kindLabels[n.kind] || n.kind} · ${statusLabels[n.status] || n.status}`;
+    g.appendChild(meta);
+
+    const lbl = mk('text', { x: x - w / 2 + 12, y: y + 12, 'font-size': 13, fill: '#111827', 'font-weight': 600 });
+    lbl.textContent = n.label.length > 17 ? n.label.slice(0, 16) + '…' : n.label;
+    g.appendChild(lbl);
+
+    const cnt = openByTarget.get(n.id) || 0;
+    if (cnt > 0) {
+      g.appendChild(mk('circle', { cx: x + w / 2 - 10, cy: y - h / 2 + 10, r: 9, fill: '#ef4444' }));
+      const bt = mk('text', { x: x + w / 2 - 10, y: y - h / 2 + 14, 'text-anchor': 'middle', fill: '#fff', 'font-size': 10, 'font-weight': 700 });
+      bt.textContent = String(cnt);
+      g.appendChild(bt);
+    }
+    g.onclick = () => { SELECTED = { type: 'node', id: n.id }; render(); };
+    svg.appendChild(g);
+  }
+  stage.appendChild(svg);
+}
+
+function renderCloud(stage) {
+  const c = STATE.graph.cloud;
+  if (!c) {
+    stage.innerHTML = '<div class="card">尚未建立核心冲突云（由 AI 通过 CLI <code>cloud set</code> 创建）。</div>';
+    return;
+  }
+  const rows = (c.assumptions || []).map((a) => `
+    <div class="card" style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b>隐含假设 (${esc(a.edge)})</b>
+        <span class="badge ${esc(a.status)}">${esc(STATE.statusLabels[a.status] || a.status)}</span>
+      </div>
+      <p style="margin:6px 0;font-size:13.5px">${esc(a.text)}</p>
+      ${a.injection ? `<div style="font-size:13px;color:var(--accent)"><b>破局动作：</b>${esc(a.injection)}</div>` : ''}
+    </div>`).join('');
+
+  stage.innerHTML = `
+    <div class="cloud-grid">
+      <div class="cloud-box goal"><h4>共同终局目标 (A)</h4><p>${esc(c.goal)}</p></div>
+      <div class="cloud-box"><h4>必须满足的需求 (B)</h4><p>${esc(c.needB)}</p></div>
+      <div class="cloud-box"><h4>保护 B 的动作 (D)</h4><p>${esc(c.actionD)}</p></div>
+      <div class="cloud-box"><h4>必须满足的需求 (C)</h4><p>${esc(c.needC)}</p></div>
+      <div class="cloud-box"><h4>对立动作 (D')</h4><p>${esc(c.actionDPrime)}</p></div>
+    </div>
+    <div style="max-width:920px;margin:18px auto">
+      <h3 style="font-size:15px;margin:0 0 8px">撑起冲突的隐含假设（打破任意一条即可破局）</h3>
+      ${rows}
+    </div>`;
+}
+
+function renderRefuted(stage) {
+  const list = STATE.graph.nodes.filter((n) => n.status === 'refuted' || n.archived);
+  if (!list.length) {
+    stage.innerHTML = '<div class="card">目前没有已推翻或归档的历史分支。</div>';
+    return;
+  }
+  stage.innerHTML = `<div style="max-width:760px;margin:0 auto">
+    <h3 style="margin-top:0">已推翻假设与历史分支（折叠留痕，防团队重踩坑）</h3>
+    ${list.map((n) => `<div class="card" style="margin-bottom:10px">
+      <span class="badge refuted">${esc(STATE.statusLabels[n.status] || '已归档')}</span>
+      <b style="margin-left:8px;text-decoration:line-through">${esc(n.label)}</b>
+      ${n.detail ? `<p style="font-size:13px;color:var(--muted);margin:6px 0">${esc(n.detail)}</p>` : ''}
+      ${(n.evidence || []).map((ev) => `<div style="font-size:12px;color:#374151">证伪依据：${esc(ev.source)} — ${esc(ev.summary)}</div>`).join('')}
+    </div>`).join('')}
+  </div>`;
+}
+
+function renderDrawer() {
+  const drawer = document.getElementById('drawer');
+  if (!SELECTED) return;
+  const { graph, kindLabels, statusLabels, clrPrompts } = STATE;
+  let headerHtml = '', bodyHtml = '', quickPrompts = [];
+
+  if (SELECTED.type === 'node') {
+    const n = graph.nodes.find((x) => x.id === SELECTED.id);
+    if (!n) return;
+    headerHtml = `<span class="badge ${esc(n.status)}">${esc(statusLabels[n.status])}</span>
+      <span style="font-size:12px;color:var(--muted);margin-left:6px">${esc(kindLabels[n.kind])} · ${esc(n.id)}</span>
+      <h3 style="margin:8px 0 4px;font-size:16px">${esc(n.label)}</h3>`;
+    const evs = (n.evidence || []).map((e) => `<div class="card" style="font-size:12.5px"><b>${esc(e.source)}</b><div>${esc(e.summary)}</div></div>`).join('');
+    bodyHtml = `${n.detail ? `<p style="font-size:13px;color:#374151;margin:0">${esc(n.detail)}</p>` : ''}
+      <div><b style="font-size:13px">已有证据 (${(n.evidence || []).length})</b>${evs || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无证据，建议补充事实或继续保持“待验证假设”。</div>'}</div>`;
+  } else if (SELECTED.type === 'edge') {
+    const e = graph.edges.find((x) => x.id === SELECTED.id);
+    if (!e) return;
+    headerHtml = `<span class="pill">${e.gate === 'and' ? '多因汇合（且门）' : '单因推导'} · ${esc(e.id)}</span>
+      <h3 style="margin:8px 0 4px;font-size:15px">${esc(e.from.join(' + '))} → ${esc(e.to)}</h3>`;
+    bodyHtml = e.note ? `<p style="font-size:13px;color:#374151;margin:0">${esc(e.note)}</p>` : '';
+    quickPrompts = clrPrompts;
+  }
+
+  const anns = graph.annotations.filter((a) => a.targetId === SELECTED.id);
+  const annHtml = anns.map((a) => `<div class="card" style="font-size:12.5px">
+    <div style="color:var(--muted)">${esc(a.kind)} · ${a.status === 'resolved' ? '已处理' : '待 AI 处理'}</div>
+    ${a.clrPrompt ? `<div style="color:var(--accent);margin:3px 0">${esc(a.clrPrompt)}</div>` : ''}
+    <div>${esc(a.text)}</div>
+  </div>`).join('');
+
+  drawer.innerHTML = `${headerHtml}${bodyHtml}
+    ${quickPrompts.length ? `<div><b style="font-size:13px">点选白话追问（点击填入下方）：</b>${quickPrompts.map((q) => `<button class="clr-btn" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <b style="font-size:13px">提交批注 / 喂养新信息</b>
+      <select id="annKind">
+        <option value="question">提出追问 / 质疑因果</option>
+        <option value="evidence">补充真实证据 / 数据</option>
+        <option value="objection">反例 / 推翻该假设</option>
+        <option value="suggestion">补充新方案 / 改写建议</option>
+      </select>
+      <textarea id="annText" rows="3" placeholder="写下你的判断、新数据或质疑..."></textarea>
+      <button class="btn primary" id="submitAnn">提交并通知 AI</button>
+    </div>
+    <div><b style="font-size:13px">批注记录 (${anns.length})</b>${annHtml || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无批注</div>'}</div>`;
+
+  let pickedPrompt = '';
+  drawer.querySelectorAll('.clr-btn').forEach((b) => {
+    b.onclick = () => { pickedPrompt = b.dataset.q; document.getElementById('annText').focus(); toast('已选中追问模板'); };
+  });
+  document.getElementById('submitAnn').onclick = async () => {
+    const text = document.getElementById('annText').value.trim();
+    if (!text) return toast('请先输入内容');
+    try {
+      await api('/annotate', {
+        method: 'POST',
+        body: JSON.stringify({ targetType: SELECTED.type, targetId: SELECTED.id, kind: document.getElementById('annKind').value, clrPrompt: pickedPrompt, text })
+      });
+      toast('已保存，AI 运行 inbox 即可读取');
+      await refresh(true);
+    } catch (err) { toast('提交失败：' + err.message); }
+  };
+}
+
+function render() {
+  if (!STATE) return;
+  document.getElementById('title').textContent = STATE.graph.title;
+  document.getElementById('ver').textContent = 'v' + STATE.graph.version;
+  const stage = document.getElementById('stage');
+  if (ACTIVE_TAB === 'dag') renderDag(stage);
+  else if (ACTIVE_TAB === 'cloud') renderCloud(stage);
+  else renderRefuted(stage);
+  renderDrawer();
+}
+
+async function refresh(force = false) {
+  try {
+    const next = await api('/state');
+    if (force || !STATE || next.graph.version !== STATE.graph.version) {
+      STATE = next;
+      render();
+    }
+  } catch {}
+}
+
+document.querySelectorAll('.tab').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
+    b.classList.add('active');
+    ACTIVE_TAB = b.dataset.tab;
+    render();
+  };
+});
+
+document.getElementById('copyFeedback').onclick = async () => {
+  const open = (STATE?.graph?.annotations || []).filter((a) => a.status === 'open');
+  const md = open.length
+    ? `### 画布反馈 (${STATE.graph.id} v${STATE.graph.version})\n` + open.map((a) => `- [${a.id}] (${a.targetType}:${a.targetId} · ${a.kind}) ${a.clrPrompt ? `[${a.clrPrompt}] ` : ''}${a.text}`).join('\n')
+    : `### 画布反馈 (${STATE.graph.id} v${STATE.graph.version})\n- 当前无新增未处理批注。`;
+  try { await navigator.clipboard.writeText(md); toast('已复制 Markdown，可贴回会话'); } catch { toast('复制失败，请手动查看 CLI inbox'); }
+};
+
+document.getElementById('exportMd').onclick = async () => {
+  try {
+    const res = await api('/export', { method: 'POST' });
+    toast('已导出纯文本归档：' + res.path);
+  } catch (err) { toast('导出失败：' + err.message); }
+};
+
+refresh(true);
+setInterval(() => refresh(false), 1500);
+</script>
+</body>
+</html>

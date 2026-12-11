@@ -1,0 +1,407 @@
+#!/usr/bin/env node
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  ANNOTATION_KINDS,
+  CLOUD_EDGES,
+  EDGE_GATES,
+  KIND_LABEL_ZH,
+  NODE_KINDS,
+  NODE_STATUSES,
+  STATUS_LABEL_ZH,
+  createEmptyGraph,
+  formatStatusSummary,
+  loadGraph,
+  saveGraph,
+  validateGraph
+} from './lib.mjs';
+import { exportMarkdown } from './export-md.mjs';
+import { startDaemon, stopDaemon } from './daemon.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+function parseFlags(args) {
+  const pos = [];
+  const flags = {};
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq !== -1) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1);
+      } else if (i + 1 < args.length && !args[i + 1].startsWith('--')) {
+        flags[a.slice(2)] = args[++i];
+      } else {
+        flags[a.slice(2)] = true;
+      }
+    } else {
+      pos.push(a);
+    }
+  }
+  return { pos, flags };
+}
+
+function fail(msg) {
+  console.error(`ERROR: ${msg}`);
+  process.exit(1);
+}
+
+function requireFlag(flags, key, hint) {
+  const v = flags[key];
+  if (!v || v === true) fail(`缺少必填参数 --${key}（${hint}）`);
+  return String(v);
+}
+
+function printHelp() {
+  console.log(`toc-causal CLI — 约束理论因果诊断工作台（Agent-First）
+
+用法：
+  node cli.mjs init <file> --title <标题> --goal <目标> [--id <id>]
+  node cli.mjs status <file>
+  node cli.mjs inspect <file> <nodeId|edgeId>
+  node cli.mjs check <file>
+  node cli.mjs export <file> [--out <mdFile>]
+
+  node cli.mjs node add <file> --id <id> --kind <${NODE_KINDS.join('|')}> --label <白话标题> [--status <${NODE_STATUSES.join('|')}>] [--detail <说明>] [--source <来源> --evidence <摘要>]
+  node cli.mjs node set-status <file> <id> --status <${NODE_STATUSES.join('|')}> [--source <来源> --evidence <摘要>] [--archive]
+  node cli.mjs node rm <file> <id>
+
+  node cli.mjs edge add <file> --id <id> --from <id1[,id2]> --to <id> [--gate <${EDGE_GATES.join('|')}>] [--note <说明>]
+  node cli.mjs edge rm <file> <id>
+
+  node cli.mjs evidence add <file> <nodeId> --source <来源> --summary <事实摘要> [--author <agent|human>]
+
+  node cli.mjs cloud set <file> --goal <A> --need-b <B> --need-c <C> --action-d <D> --action-d-prime <D'>
+  node cli.mjs cloud add-assumption <file> --id <id> --edge <${CLOUD_EDGES.join('|')}> --text <假设> [--status <${NODE_STATUSES.join('|')}>] [--injection <破局动作>]
+
+  node cli.mjs inbox <file>
+  node cli.mjs ack <file> <annId>
+
+  node cli.mjs serve <file> [--port <p>] [--daemon] [--open]
+  node cli.mjs stop <file>`);
+}
+
+function assertWriteValid(graph) {
+  const errs = validateGraph(graph, { allowIsolated: true });
+  if (errs.length) fail(`写操作被校验拒绝：\n${errs.map((e) => '  - ' + e).join('\n')}`);
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  if (!argv.length || argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help') {
+    printHelp();
+    return;
+  }
+
+  const cmd = argv[0];
+
+  if (cmd === 'init') {
+    const { pos, flags } = parseFlags(argv.slice(1));
+    if (!pos[0]) fail('缺少图谱文件路径：<file>');
+    const title = requireFlag(flags, 'title', '图谱标题');
+    const goal = requireFlag(flags, 'goal', '共同终局目标');
+    const id = flags.id && flags.id !== true ? String(flags.id) : undefined;
+    const graph = createEmptyGraph({ id, title, goal });
+    saveGraph(pos[0], graph);
+    console.log(`OK init ${resolve(pos[0])} (v${graph.version})`);
+    return;
+  }
+
+  if (cmd === 'status') {
+    const { pos } = parseFlags(argv.slice(1));
+    if (!pos[0]) fail('缺少图谱文件路径：<file>');
+    const { graph } = loadGraph(pos[0]);
+    console.log(formatStatusSummary(graph));
+    return;
+  }
+
+  if (cmd === 'inspect') {
+    const { pos } = parseFlags(argv.slice(1));
+    if (!pos[0] || !pos[1]) fail('用法：inspect <file> <nodeId|edgeId>');
+    const { graph } = loadGraph(pos[0]);
+    const targetId = pos[1];
+    const node = graph.nodes.find((n) => n.id === targetId);
+    if (node) {
+      const inc = graph.edges.filter((e) => e.to === targetId).map((e) => `${e.id}(${e.from.join('+')} -> ${e.to})`);
+      const out = graph.edges.filter((e) => e.from.includes(targetId)).map((e) => `${e.id}(${e.from.join('+')} -> ${e.to})`);
+      const anns = graph.annotations.filter((a) => a.targetId === targetId && a.status === 'open');
+      console.log(`[node:${node.id}] ${KIND_LABEL_ZH[node.kind]} | ${STATUS_LABEL_ZH[node.status]}${node.archived ? ' | 已归档' : ''}`);
+      console.log(`标题：${node.label}`);
+      if (node.detail) console.log(`详情：${node.detail}`);
+      console.log(`入边：${inc.length ? inc.join('；') : '无'}`);
+      console.log(`出边：${out.length ? out.join('；') : '无'}`);
+      console.log(`证据(${(node.evidence || []).length})：`);
+      for (const ev of node.evidence || []) console.log(`  - [${ev.id}] ${ev.source}：${ev.summary}`);
+      if (anns.length) {
+        console.log(`未读批注(${anns.length})：`);
+        for (const a of anns) console.log(`  - [${a.id}] (${a.kind}) ${a.text}`);
+      }
+      return;
+    }
+    const edge = graph.edges.find((e) => e.id === targetId);
+    if (edge) {
+      const anns = graph.annotations.filter((a) => a.targetId === targetId && a.status === 'open');
+      console.log(`[edge:${edge.id}] ${edge.from.join(' + ')} --(${edge.gate})--> ${edge.to}`);
+      if (edge.note) console.log(`说明：${edge.note}`);
+      if (anns.length) {
+        console.log(`未读批注(${anns.length})：`);
+        for (const a of anns) console.log(`  - [${a.id}] (${a.kind}) ${a.text}`);
+      }
+      return;
+    }
+    fail(`找不到节点或连线：${targetId}`);
+  }
+
+  if (cmd === 'check') {
+    const { pos } = parseFlags(argv.slice(1));
+    if (!pos[0]) fail('缺少图谱文件路径：<file>');
+    const { graph } = loadGraph(pos[0]);
+    const errs = validateGraph(graph);
+    if (errs.length) {
+      console.error(`FAIL (${errs.length} 项错误):`);
+      for (const e of errs) console.error(`  - ${e}`);
+      process.exit(1);
+    }
+    console.log(`PASS [${graph.id}] v${graph.version} (${graph.nodes.length} nodes, ${graph.edges.length} edges)`);
+    return;
+  }
+
+  if (cmd === 'export') {
+    const { pos, flags } = parseFlags(argv.slice(1));
+    if (!pos[0]) fail('缺少图谱文件路径：<file>');
+    const { abs, dir, graph } = loadGraph(pos[0]);
+    const errs = validateGraph(graph);
+    if (errs.length) {
+      fail(`导出前校验未通过，请先修复：\n${errs.map((e) => '  - ' + e).join('\n')}`);
+    }
+    const md = exportMarkdown(graph);
+    const outPath = flags.out && flags.out !== true ? resolve(String(flags.out)) : join(dir, `${graph.id}.md`);
+    mkdirSync(dirname(outPath), { recursive: true });
+    writeFileSync(outPath, md, 'utf8');
+    console.log(`OK export ${outPath} (from ${abs} v${graph.version})`);
+    return;
+  }
+
+  if (cmd === 'node') {
+    const sub = argv[1];
+    const { pos, flags } = parseFlags(argv.slice(2));
+    if (sub === 'add') {
+      if (!pos[0]) fail('用法：node add <file> --id <id> --kind <k> --label <l>');
+      const { graph } = loadGraph(pos[0]);
+      const id = requireFlag(flags, 'id', '节点唯一 ID');
+      const kind = requireFlag(flags, 'kind', NODE_KINDS.join('|'));
+      const label = requireFlag(flags, 'label', '一句话白话标题');
+      const status = flags.status && flags.status !== true ? String(flags.status) : 'assumption';
+      const evidence = [];
+      if (flags.source && flags.evidence) {
+        evidence.push({ id: `ev-${id}-1`, source: String(flags.source), summary: String(flags.evidence), author: 'agent' });
+      }
+      graph.nodes.push({
+        id,
+        kind,
+        label,
+        detail: flags.detail && flags.detail !== true ? String(flags.detail) : '',
+        status,
+        evidence,
+        archived: Boolean(flags.archive)
+      });
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `新增节点 ${id}（${label}）`);
+      console.log(`OK node add ${id} (v${graph.version})`);
+      return;
+    }
+    if (sub === 'set-status') {
+      if (!pos[0] || !pos[1]) fail('用法：node set-status <file> <id> --status <s>');
+      const { graph } = loadGraph(pos[0]);
+      const node = graph.nodes.find((n) => n.id === pos[1]);
+      if (!node) fail(`找不到节点：${pos[1]}`);
+      node.status = requireFlag(flags, 'status', NODE_STATUSES.join('|'));
+      if (flags.archive) node.archived = true;
+      if (flags.source && flags.evidence) {
+        node.evidence = node.evidence || [];
+        node.evidence.push({
+          id: `ev-${node.id}-${node.evidence.length + 1}`,
+          source: String(flags.source),
+          summary: String(flags.evidence),
+          author: 'agent'
+        });
+      }
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `更新节点 ${node.id} 状态为 ${node.status}`);
+      console.log(`OK node set-status ${node.id} -> ${node.status} (v${graph.version})`);
+      return;
+    }
+    if (sub === 'rm') {
+      if (!pos[0] || !pos[1]) fail('用法：node rm <file> <id>');
+      const { graph } = loadGraph(pos[0]);
+      const idx = graph.nodes.findIndex((n) => n.id === pos[1]);
+      if (idx === -1) fail(`找不到节点：${pos[1]}`);
+      graph.nodes.splice(idx, 1);
+      graph.edges = graph.edges.filter((e) => e.to !== pos[1] && !e.from.includes(pos[1]));
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `删除节点 ${pos[1]}`);
+      console.log(`OK node rm ${pos[1]} (v${graph.version})`);
+      return;
+    }
+    fail(`未知 node 子命令：${sub || '(空)'}`);
+  }
+
+  if (cmd === 'edge') {
+    const sub = argv[1];
+    const { pos, flags } = parseFlags(argv.slice(2));
+    if (sub === 'add') {
+      if (!pos[0]) fail('用法：edge add <file> --id <id> --from <a,b> --to <c>');
+      const { graph } = loadGraph(pos[0]);
+      const id = requireFlag(flags, 'id', '连线 ID');
+      const from = requireFlag(flags, 'from', '源节点 ID，多因逗号分隔').split(',').map((s) => s.trim()).filter(Boolean);
+      const to = requireFlag(flags, 'to', '目标节点 ID');
+      const gate = flags.gate && flags.gate !== true ? String(flags.gate) : (from.length > 1 ? 'and' : 'single');
+      graph.edges.push({
+        id,
+        from,
+        to,
+        gate,
+        note: flags.note && flags.note !== true ? String(flags.note) : ''
+      });
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `新增连线 ${id}（${from.join('+')} -> ${to}）`);
+      console.log(`OK edge add ${id} (v${graph.version})`);
+      return;
+    }
+    if (sub === 'rm') {
+      if (!pos[0] || !pos[1]) fail('用法：edge rm <file> <id>');
+      const { graph } = loadGraph(pos[0]);
+      const idx = graph.edges.findIndex((e) => e.id === pos[1]);
+      if (idx === -1) fail(`找不到连线：${pos[1]}`);
+      graph.edges.splice(idx, 1);
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `删除连线 ${pos[1]}`);
+      console.log(`OK edge rm ${pos[1]} (v${graph.version})`);
+      return;
+    }
+    fail(`未知 edge 子命令：${sub || '(空)'}`);
+  }
+
+  if (cmd === 'evidence') {
+    const sub = argv[1];
+    const { pos, flags } = parseFlags(argv.slice(2));
+    if (sub !== 'add' || !pos[0] || !pos[1]) fail('用法：evidence add <file> <nodeId> --source <来源> --summary <摘要>');
+    const { graph } = loadGraph(pos[0]);
+    const node = graph.nodes.find((n) => n.id === pos[1]);
+    if (!node) fail(`找不到节点：${pos[1]}`);
+    node.evidence = node.evidence || [];
+    const evId = `ev-${node.id}-${node.evidence.length + 1}`;
+    node.evidence.push({
+      id: evId,
+      source: requireFlag(flags, 'source', '证据来源'),
+      summary: requireFlag(flags, 'summary', '事实摘要'),
+      author: flags.author && flags.author !== true ? String(flags.author) : 'agent'
+    });
+    assertWriteValid(graph);
+    saveGraph(pos[0], graph, `为 ${node.id} 补充证据 ${evId}`);
+    console.log(`OK evidence add ${evId} -> ${node.id} (v${graph.version})`);
+    return;
+  }
+
+  if (cmd === 'cloud') {
+    const sub = argv[1];
+    const { pos, flags } = parseFlags(argv.slice(2));
+    if (sub === 'set') {
+      if (!pos[0]) fail('用法：cloud set <file> --goal <A> --need-b <B> --need-c <C> --action-d <D> --action-d-prime <D\'>');
+      const { graph } = loadGraph(pos[0]);
+      const prevAssumptions = graph.cloud?.assumptions || [];
+      graph.cloud = {
+        goal: requireFlag(flags, 'goal', '共同目标 A'),
+        needB: requireFlag(flags, 'need-b', '需求 B'),
+        needC: requireFlag(flags, 'need-c', '需求 C'),
+        actionD: requireFlag(flags, 'action-d', '动作 D'),
+        actionDPrime: requireFlag(flags, 'action-d-prime', "对立动作 D'"),
+        assumptions: prevAssumptions
+      };
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, '更新核心冲突云');
+      console.log(`OK cloud set (v${graph.version})`);
+      return;
+    }
+    if (sub === 'add-assumption') {
+      if (!pos[0]) fail('用法：cloud add-assumption <file> --id <id> --edge <B-D|C-D\'|D-D\'> --text <假设>');
+      const { graph } = loadGraph(pos[0]);
+      if (!graph.cloud) fail('请先运行 cloud set 创建冲突云 5 格。');
+      const id = requireFlag(flags, 'id', '假设 ID');
+      const edge = requireFlag(flags, 'edge', CLOUD_EDGES.join('|'));
+      const text = requireFlag(flags, 'text', '隐含假设内容');
+      const status = flags.status && flags.status !== true ? String(flags.status) : 'assumption';
+      const injection = flags.injection && flags.injection !== true ? String(flags.injection) : '';
+      graph.cloud.assumptions = graph.cloud.assumptions || [];
+      graph.cloud.assumptions.push({ id, edge, text, status, injection });
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `冲突云新增假设 ${id}`);
+      console.log(`OK cloud add-assumption ${id} (v${graph.version})`);
+      return;
+    }
+    fail(`未知 cloud 子命令：${sub || '(空)'}`);
+  }
+
+  if (cmd === 'inbox') {
+    const { pos } = parseFlags(argv.slice(1));
+    if (!pos[0]) fail('缺少图谱文件路径：<file>');
+    const { graph } = loadGraph(pos[0]);
+    const open = graph.annotations.filter((a) => a.status === 'open');
+    if (!open.length) {
+      console.log('INBOX EMPTY (0 open annotations)');
+      return;
+    }
+    for (const a of open) {
+      console.log(`[${a.id}] ${a.targetType}:${a.targetId} (${a.kind}) ${a.clrPrompt ? `[${a.clrPrompt}] ` : ''}${a.text}`);
+    }
+    return;
+  }
+
+  if (cmd === 'ack') {
+    const { pos } = parseFlags(argv.slice(1));
+    if (!pos[0] || !pos[1]) fail('用法：ack <file> <annId>');
+    const { graph } = loadGraph(pos[0]);
+    const ann = graph.annotations.find((a) => a.id === pos[1]);
+    if (!ann) fail(`找不到批注：${pos[1]}`);
+    ann.status = 'resolved';
+    saveGraph(pos[0], graph, `处理批注 ${ann.id}`);
+    console.log(`OK ack ${ann.id} (v${graph.version})`);
+    return;
+  }
+
+  if (cmd === 'serve') {
+    const { pos, flags } = parseFlags(argv.slice(1));
+    if (!pos[0]) fail('缺少图谱文件路径：<file>');
+    const servePath = join(__dirname, 'serve.mjs');
+    if (flags.daemon) {
+      const res = await startDaemon({
+        serveScript: servePath,
+        graphPath: pos[0],
+        port: flags.port ? Number(flags.port) : 0,
+        open: Boolean(flags.open)
+      });
+      console.log(`${res.reused ? 'REUSED' : 'STARTED'} ${res.info.url} (pid ${res.info.pid})`);
+      return;
+    }
+    const { startServer } = await import('./serve.mjs');
+    const info = await startServer({ graphPath: pos[0], port: flags.port ? Number(flags.port) : 0 });
+    console.log(`LISTENING ${info.url} (pid ${info.pid})`);
+    return;
+  }
+
+  if (cmd === 'stop') {
+    const { pos } = parseFlags(argv.slice(1));
+    if (!pos[0]) fail('缺少图谱文件路径：<file>');
+    const stopped = await stopDaemon(pos[0]);
+    console.log(stopped ? 'OK stopped' : 'OK already stopped');
+    return;
+  }
+
+  fail(`未知命令：${cmd}。运行 --help 查看用法。`);
+}
+
+main().catch((err) => {
+  console.error(`ERROR: ${err.message}`);
+  process.exit(1);
+});

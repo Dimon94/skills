@@ -1,0 +1,317 @@
+{
+  "id": "overseas-video-selection",
+  "title": "海外 AI 视频如何选到真正的好品",
+  "goal": "用有限算力与投放预算，快速筛出能盈利且可放量的海外 AI 视频产品方向",
+  "version": 19,
+  "nodes": [
+    {
+      "id": "n1",
+      "kind": "core_problem",
+      "label": "缺少可验证的真实付费需求信号",
+      "detail": "仅凭关键词搜索量或主观想法定方向，无法在投入研发前确认用户是否愿意掏钱。",
+      "status": "verified",
+      "evidence": [
+        {
+          "id": "ev-n1-1",
+          "source": "项目复盘",
+          "summary": "旧方案围绕音乐视频 SEO 推演 16 轮仍未拿到真实付费验证",
+          "author": "agent"
+        }
+      ],
+      "archived": false
+    },
+    {
+      "id": "n2",
+      "kind": "intermediate",
+      "label": "跑量泛视频 APP 靠垂类素材买量赚钱",
+      "detail": "行业头部跑量产品普遍采用通用视频底座 + 细分垂类广告素材获客的组合。",
+      "status": "verified",
+      "evidence": [
+        {
+          "id": "ev-n2-1",
+          "source": "竞品买量调研",
+          "summary": "9 个跑量 AI 视频 APP 中 8 个为泛底座+垂类素材（Mivi/Vidix/越南系 Nexus 等）",
+          "author": "agent"
+        }
+      ],
+      "archived": false
+    },
+    {
+      "id": "n3",
+      "kind": "injection",
+      "label": "抓竞品跑量素材反推 JTBD 并分类",
+      "detail": "按需求场景、卖点、开头手法、画面形式打标，按创意概念去重并叠加在投时长与多国复用信号。",
+      "status": "verified",
+      "evidence": [
+        {
+          "id": "ev-n3-1",
+          "source": "现有素材资产",
+          "summary": "已采集 269 条广告素材链接，并计划补齐 Google Ads Transparency 来源",
+          "author": "agent"
+        }
+      ],
+      "archived": false
+    },
+    {
+      "id": "n4",
+      "kind": "intermediate",
+      "label": "按模型成本与合规筛出首批 3-5 类",
+      "detail": "逐类核对可灵/海螺/Seedance/Wan 效果、单次生成参数、广告审核风险与网页可承接度。",
+      "status": "assumption",
+      "evidence": [],
+      "archived": false
+    },
+    {
+      "id": "n5",
+      "kind": "injection",
+      "label": "用短剧式独立站小额付费墙做快测",
+      "detail": "复用公司短剧独立站买量与收款经验，用小额广告把真实用户导到网页直接测付费意愿。",
+      "status": "assumption",
+      "evidence": [],
+      "archived": false
+    },
+    {
+      "id": "n6",
+      "kind": "desirable_effect",
+      "label": "低成本筛出高付费意愿好品方向",
+      "detail": "跑出正 ROI 的方向短期可独立做网页生意并演进 SEO，同时直接沉淀为泛视频 APP 首批投放素材与模板。",
+      "status": "assumption",
+      "evidence": [],
+      "archived": false
+    },
+    {
+      "id": "n7",
+      "kind": "nbr",
+      "label": "AI 视频按次算力成本击穿免费试玩",
+      "detail": "短剧多看一次边际成本几乎为零，但 AI 视频每次生成都要付上游模型算力账单。",
+      "status": "verified",
+      "evidence": [
+        {
+          "id": "ev-n7-1",
+          "source": "单位经济分析",
+          "summary": "视频生成存在按次可变算力成本，免费试用会直接造成算力倒挂",
+          "author": "agent"
+        }
+      ],
+      "archived": false
+    },
+    {
+      "id": "n8",
+      "kind": "injection",
+      "label": "零算力预渲染样片首值 + 付费墙前置",
+      "detail": "用零算力交互配置与预渲染样片承接首次体验，真正调用视频生成前完成收款。",
+      "status": "verified",
+      "evidence": [
+        {
+          "id": "ev-n8-1",
+          "source": "GLOSSARY.md",
+          "summary": "Time-to-Value 硬护栏：视频不送免费生成、基础包 >= .9",
+          "author": "agent"
+        }
+      ],
+      "archived": false
+    },
+    {
+      "id": "r1",
+      "kind": "intermediate",
+      "label": "靠音乐视频站 SEO 快速拿需求反馈",
+      "detail": "原方案把独立站定位为音乐视频 SEO 站，期望靠自然搜索做快测。",
+      "status": "refuted",
+      "evidence": [
+        {
+          "id": "ev-r1-1",
+          "source": "SERP 实测",
+          "summary": "musvideo.ai 上线 7 个月月流约 106、月约 2 单，无法承担快测职责",
+          "author": "agent"
+        }
+      ],
+      "archived": false
+    },
+    {
+      "id": "r2",
+      "kind": "intermediate",
+      "label": "为单一垂类单独上架独立 APP",
+      "detail": "APP 上架周期长且单一垂类获客天花板低，不适合作为首期单点赌注。",
+      "status": "refuted",
+      "evidence": [
+        {
+          "id": "ev-r2-1",
+          "source": "竞品矩阵调研",
+          "summary": "跑量竞品 8/9 采用泛底座承接多垂类素材，纯垂类仅 Yuna 一例",
+          "author": "agent"
+        }
+      ],
+      "archived": false
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": [
+        "n1",
+        "n2"
+      ],
+      "to": "n3",
+      "gate": "and",
+      "note": "缺付费需求信号 + 竞品跑量素材已暴露真实买单痛点 → 必须先抓素材反推 JTBD"
+    },
+    {
+      "id": "e2",
+      "from": [
+        "n3"
+      ],
+      "to": "n4",
+      "gate": "single",
+      "note": "拿到按证据排序的需求分类表后，叠加模型能力/成本/合规/网页承接度筛选"
+    },
+    {
+      "id": "e3",
+      "from": [
+        "n4",
+        "n5"
+      ],
+      "to": "n6",
+      "gate": "and",
+      "note": "聚焦高证据垂类 + 短剧式网页小额付费快测 → 低成本验证真好品"
+    },
+    {
+      "id": "e4",
+      "from": [
+        "n5"
+      ],
+      "to": "n7",
+      "gate": "single",
+      "note": "负面分支：直接照搬短剧免费试看逻辑会导致 AI 视频算力成本失控"
+    },
+    {
+      "id": "e5",
+      "from": [
+        "n8"
+      ],
+      "to": "n5",
+      "gate": "single",
+      "note": "修剪动作：把零算力样片与前置付费墙嵌入快测落地页，切断算力倒挂风险"
+    }
+  ],
+  "cloud": {
+    "goal": "用有限预算尽快选出能盈利放量的海外 AI 视频好品",
+    "needB": "必须极快拿到真实用户的付费意愿反馈",
+    "needC": "长期必须靠泛视频 APP 买量承接多垂类规模化变现",
+    "actionD": "先做垂直独立站做小额付费快测",
+    "actionDPrime": "直接做泛视频 APP 上架买量",
+    "assumptions": [
+      {
+        "id": "a1",
+        "edge": "B-D",
+        "text": "做独立站只能靠慢速 SEO 拿自然流量",
+        "status": "refuted",
+        "injection": "改用短剧式小额付费广告直导网页付费墙，几天拿到真实付费数据；赚钱后再演进 SEO"
+      },
+      {
+        "id": "a2",
+        "edge": "D-D'",
+        "text": "独立站与 APP 是割裂的两件事，先测网站会拖慢 APP",
+        "status": "refuted",
+        "injection": "网页快测与 APP 上架并行，网页跑通的高转化垂类直接变成 APP 首批投放素材与模板"
+      }
+    ]
+  },
+  "annotations": [],
+  "history": [
+    {
+      "version": 1,
+      "at": "2026-12-11T10:00:32.293Z",
+      "summary": "初始化因果图谱"
+    },
+    {
+      "version": 2,
+      "at": "2026-12-11T10:00:32.330Z",
+      "summary": "新增节点 n1（缺少可验证的真实付费需求信号）"
+    },
+    {
+      "version": 3,
+      "at": "2026-12-11T10:00:32.367Z",
+      "summary": "新增节点 n2（跑量泛视频 APP 靠垂类素材买量赚钱）"
+    },
+    {
+      "version": 4,
+      "at": "2026-12-11T10:00:32.403Z",
+      "summary": "新增节点 n3（抓竞品跑量素材反推 JTBD 并分类）"
+    },
+    {
+      "version": 5,
+      "at": "2026-12-11T10:00:32.440Z",
+      "summary": "新增节点 n4（按模型成本与合规筛出首批 3-5 类）"
+    },
+    {
+      "version": 6,
+      "at": "2026-12-11T10:00:32.476Z",
+      "summary": "新增节点 n5（用短剧式独立站小额付费墙做快测）"
+    },
+    {
+      "version": 7,
+      "at": "2026-12-11T10:00:32.511Z",
+      "summary": "新增节点 n6（低成本筛出高付费意愿好品方向）"
+    },
+    {
+      "version": 8,
+      "at": "2026-12-11T10:00:32.547Z",
+      "summary": "新增节点 n7（AI 视频按次算力成本击穿免费试玩）"
+    },
+    {
+      "version": 9,
+      "at": "2026-12-11T10:00:32.583Z",
+      "summary": "新增节点 n8（零算力预渲染样片首值 + 付费墙前置）"
+    },
+    {
+      "version": 10,
+      "at": "2026-12-11T10:00:32.619Z",
+      "summary": "新增节点 r1（靠音乐视频站 SEO 快速拿需求反馈）"
+    },
+    {
+      "version": 11,
+      "at": "2026-12-11T10:00:32.658Z",
+      "summary": "新增节点 r2（为单一垂类单独上架独立 APP）"
+    },
+    {
+      "version": 12,
+      "at": "2026-12-11T10:00:32.698Z",
+      "summary": "新增连线 e1（n1+n2 -> n3）"
+    },
+    {
+      "version": 13,
+      "at": "2026-12-11T10:00:32.738Z",
+      "summary": "新增连线 e2（n3 -> n4）"
+    },
+    {
+      "version": 14,
+      "at": "2026-12-11T10:00:32.778Z",
+      "summary": "新增连线 e3（n4+n5 -> n6）"
+    },
+    {
+      "version": 15,
+      "at": "2026-12-11T10:00:32.818Z",
+      "summary": "新增连线 e4（n5 -> n7）"
+    },
+    {
+      "version": 16,
+      "at": "2026-12-11T10:00:32.854Z",
+      "summary": "新增连线 e5（n8 -> n5）"
+    },
+    {
+      "version": 17,
+      "at": "2026-12-11T10:00:32.891Z",
+      "summary": "更新核心冲突云"
+    },
+    {
+      "version": 18,
+      "at": "2026-12-11T10:00:32.928Z",
+      "summary": "冲突云新增假设 a1"
+    },
+    {
+      "version": 19,
+      "at": "2026-12-11T10:00:32.964Z",
+      "summary": "冲突云新增假设 a2"
+    }
+  ]
+}

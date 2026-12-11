@@ -352,13 +352,22 @@ async function main() {
       console.log('INBOX EMPTY (0 open annotations)');
       return;
     }
+    const fmtTarget = (t) => {
+      if (t.type === 'node') {
+        const n = graph.nodes.find((x) => x.id === t.id);
+        return n ? `node:${t.id}「${n.label}」` : `node:${t.id}`;
+      }
+      if (t.type === 'cloud' && t.id.startsWith('assumption:')) {
+        const aid = t.id.slice('assumption:'.length);
+        const a = (graph.cloud?.assumptions || []).find((x) => x.id === aid);
+        return a ? `cloud:${t.id}「${a.text}」` : `cloud:${t.id}`;
+      }
+      return `${t.type}:${t.id}`;
+    };
     for (const a of open) {
       const targetStr = Array.isArray(a.targets) && a.targets.length > 1
-        ? `multi(${a.targets.map((t) => {
-          const n = t.type === 'node' ? graph.nodes.find((x) => x.id === t.id) : null;
-          return n ? `${t.type}:${t.id}「${n.label}」` : `${t.type}:${t.id}`;
-        }).join(' + ')})`
-        : `${a.targetType}:${a.targetId}`;
+        ? `multi(${a.targets.map(fmtTarget).join(' + ')})`
+        : fmtTarget({ type: a.targetType, id: a.targetId });
       console.log(`[${a.id}] ${targetStr} (${a.kind}) ${a.clrPrompt ? `[${a.clrPrompt}] ` : ''}${a.text}`);
     }
     return;

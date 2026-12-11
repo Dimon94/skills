@@ -124,6 +124,7 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     assert.ok(html.includes('fitWorldBox') && html.includes('zoomAt') && html.includes('btn-fit'));
     assert.ok(html.includes('foreignObject') && html.includes('ty + nodeH / 2 + 44'));
     assert.ok(html.includes('toggleDrawer') && html.includes('btn-reset-layout') && html.includes('ev.shiftKey'));
+    assert.ok(html.includes('data-cloud-id') && html.includes('CLOUD_PROMPTS'));
 
     // Persist and reset custom node layout via /api/layout
     const layRes = await fetch(`${live.url}/api/layout`, {

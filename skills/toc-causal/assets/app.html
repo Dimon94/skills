@@ -53,8 +53,13 @@
   .clr-btn:hover { border-color: var(--accent); background: #eff6ff; }
   textarea, select { width: 100%; border: 1px solid var(--border); border-radius: 7px; padding: 8px; font-size: 13px; font-family: inherit; }
   .cloud-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; max-width: 920px; margin: 12px auto; align-items: center; }
-  .cloud-box { background: var(--card); border: 2px solid var(--border); border-radius: 12px; padding: 14px; }
+  .cloud-box { background: var(--card); border: 2px solid var(--border); border-radius: 12px; padding: 14px; cursor: pointer; position: relative; transition: border-color .15s, box-shadow .15s; }
+  .cloud-box:hover { border-color: #93c5fd; }
   .cloud-box.goal { border-color: var(--accent); grid-row: span 2; }
+  .cloud-box.selected, .card.selectable.selected { border-color: var(--accent) !important; box-shadow: 0 0 0 3px rgba(37,99,235,.18); }
+  .card.selectable { cursor: pointer; position: relative; transition: border-color .15s, box-shadow .15s; }
+  .card.selectable:hover { border-color: #93c5fd; }
+  .ann-dot { position: absolute; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
   .cloud-box h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
   .cloud-box p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
   .node-fo { width: 100%; height: 100%; padding: 10px 13px; display: flex; flex-direction: column; justify-content: center; gap: 4px; font-family: inherit; pointer-events: none; }
@@ -313,6 +318,20 @@ function esc(s) {
   return String(s || '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 }
 
+const CLOUD_BOX_META = {
+  goal: '共同终局目标 (A)',
+  needB: '必须满足的需求 (B)',
+  needC: '必须满足的需求 (C)',
+  actionD: '保护 B 的动作 (D)',
+  actionDPrime: "对立动作 (D')"
+};
+
+const CLOUD_PROMPTS = [
+  '这条隐含假设其实是错的，真实情况是…',
+  '这里的目标/需求/动作表述不够准确，建议改为…',
+  '我有一个打破这条假设的新破局动作…'
+];
+
 function targetLabel(type, id) {
   if (!STATE) return `${type}:${id}`;
   if (type === 'node') {
@@ -322,6 +341,18 @@ function targetLabel(type, id) {
   if (type === 'edge') {
     const e = STATE.graph.edges.find((x) => x.id === id);
     return e ? `${id}(${e.from.join('+')}→${e.to})` : id;
+  }
+  if (type === 'cloud') {
+    const c = STATE.graph.cloud;
+    if (CLOUD_BOX_META[id]) {
+      const txt = c?.[id] || '';
+      return `冲突云·${CLOUD_BOX_META[id]}${txt ? `「${txt.slice(0, 18)}${txt.length > 18 ? '…' : ''}」` : ''}`;
+    }
+    if (id.startsWith('assumption:')) {
+      const aid = id.slice('assumption:'.length);
+      const a = (c?.assumptions || []).find((x) => x.id === aid);
+      return a ? `冲突云·假设${aid}(${a.edge})「${a.text.slice(0, 18)}${a.text.length > 18 ? '…' : ''}」` : `冲突云·${id}`;
+    }
   }
   return `${type}:${id}`;
 }
@@ -545,6 +576,15 @@ function renderDag(stage) {
   else applyCamera();
 }
 
+function countOpenAnnotations(graph) {
+  const m = new Map();
+  for (const a of graph.annotations.filter((x) => x.status === 'open')) {
+    const list = Array.isArray(a.targets) && a.targets.length ? a.targets : [{ type: a.targetType, id: a.targetId }];
+    for (const t of list) m.set(`${t.type}:${t.id}`, (m.get(`${t.type}:${t.id}`) || 0) + 1);
+  }
+  return m;
+}
+
 function renderCloud(stage) {
   stage.classList.add('scroll-mode');
   const c = STATE.graph.cloud;
@@ -552,28 +592,47 @@ function renderCloud(stage) {
     stage.innerHTML = '<div class="card">尚未建立核心冲突云（由 AI 通过 CLI <code>cloud set</code> 创建）。</div>';
     return;
   }
-  const rows = (c.assumptions || []).map((a) => `
-    <div class="card" style="margin-top:10px">
+  const openMap = countOpenAnnotations(STATE.graph);
+  const dot = (id) => {
+    const cnt = openMap.get(`cloud:${id}`) || 0;
+    return cnt > 0 ? `<span class="ann-dot">${cnt}</span>` : '';
+  };
+  const boxCls = (id, extra = '') => `cloud-box ${extra}${isSelected('cloud', id) ? ' selected' : ''}`;
+
+  const rows = (c.assumptions || []).map((a) => {
+    const cid = `assumption:${a.id}`;
+    const sel = isSelected('cloud', cid) ? ' selected' : '';
+    return `<div class="card selectable${sel}" data-cloud-id="${esc(cid)}" style="margin-top:10px">
+      ${dot(cid)}
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <b>隐含假设 (${esc(a.edge)})</b>
+        <b>隐含假设 (${esc(a.edge)}) · ${esc(a.id)}</b>
         <span class="badge ${esc(a.status)}">${esc(STATE.statusLabels[a.status] || a.status)}</span>
       </div>
       <p style="margin:6px 0;font-size:13.5px">${esc(a.text)}</p>
       ${a.injection ? `<div style="font-size:13px;color:var(--accent)"><b>破局动作：</b>${esc(a.injection)}</div>` : ''}
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   stage.innerHTML = `
+    <div style="max-width:920px;margin:0 auto 10px;font-size:12px;color:var(--muted)">点击任意冲突格或隐含假设卡片即可批注；按住 <b>Shift</b> 可多选联合批注。</div>
     <div class="cloud-grid">
-      <div class="cloud-box goal"><h4>共同终局目标 (A)</h4><p>${esc(c.goal)}</p></div>
-      <div class="cloud-box"><h4>必须满足的需求 (B)</h4><p>${esc(c.needB)}</p></div>
-      <div class="cloud-box"><h4>保护 B 的动作 (D)</h4><p>${esc(c.actionD)}</p></div>
-      <div class="cloud-box"><h4>必须满足的需求 (C)</h4><p>${esc(c.needC)}</p></div>
-      <div class="cloud-box"><h4>对立动作 (D')</h4><p>${esc(c.actionDPrime)}</p></div>
+      <div class="${boxCls('goal', 'goal')}" data-cloud-id="goal">${dot('goal')}<h4>共同终局目标 (A)</h4><p>${esc(c.goal)}</p></div>
+      <div class="${boxCls('needB')}" data-cloud-id="needB">${dot('needB')}<h4>必须满足的需求 (B)</h4><p>${esc(c.needB)}</p></div>
+      <div class="${boxCls('actionD')}" data-cloud-id="actionD">${dot('actionD')}<h4>保护 B 的动作 (D)</h4><p>${esc(c.actionD)}</p></div>
+      <div class="${boxCls('needC')}" data-cloud-id="needC">${dot('needC')}<h4>必须满足的需求 (C)</h4><p>${esc(c.needC)}</p></div>
+      <div class="${boxCls('actionDPrime')}" data-cloud-id="actionDPrime">${dot('actionDPrime')}<h4>对立动作 (D')</h4><p>${esc(c.actionDPrime)}</p></div>
     </div>
     <div style="max-width:920px;margin:18px auto">
       <h3 style="font-size:15px;margin:0 0 8px">撑起冲突的隐含假设（打破任意一条即可破局）</h3>
       ${rows}
     </div>`;
+
+  stage.querySelectorAll('[data-cloud-id]').forEach((el) => {
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      toggleSelect('cloud', el.dataset.cloudId, ev.shiftKey);
+    };
+  });
 }
 
 function renderRefuted(stage) {
@@ -583,15 +642,28 @@ function renderRefuted(stage) {
     stage.innerHTML = '<div class="card">目前没有已推翻或归档的历史分支。</div>';
     return;
   }
+  const openMap = countOpenAnnotations(STATE.graph);
   stage.innerHTML = `<div style="max-width:760px;margin:0 auto">
-    <h3 style="margin-top:0">已推翻假设与历史分支（折叠留痕，防团队重踩坑）</h3>
-    ${list.map((n) => `<div class="card" style="margin-bottom:10px">
-      <span class="badge refuted">${esc(STATE.statusLabels[n.status] || '已归档')}</span>
-      <b style="margin-left:8px;text-decoration:line-through">${esc(n.label)}</b>
-      ${n.detail ? `<p style="font-size:13px;color:var(--muted);margin:6px 0">${esc(n.detail)}</p>` : ''}
-      ${(n.evidence || []).map((ev) => `<div style="font-size:12px;color:#374151">证伪依据：${esc(ev.source)} — ${esc(ev.summary)}</div>`).join('')}
-    </div>`).join('')}
+    <h3 style="margin-top:0">已推翻假设与历史分支（点击或 Shift+多选可补充批注）</h3>
+    ${list.map((n) => {
+      const sel = isSelected('node', n.id) ? ' selected' : '';
+      const cnt = openMap.get(`node:${n.id}`) || 0;
+      return `<div class="card selectable${sel}" data-node-id="${esc(n.id)}" style="margin-bottom:10px">
+        ${cnt > 0 ? `<span class="ann-dot">${cnt}</span>` : ''}
+        <span class="badge refuted">${esc(STATE.statusLabels[n.status] || '已归档')}</span>
+        <b style="margin-left:8px;text-decoration:line-through">${esc(n.label)}</b>
+        ${n.detail ? `<p style="font-size:13px;color:var(--muted);margin:6px 0">${esc(n.detail)}</p>` : ''}
+        ${(n.evidence || []).map((ev) => `<div style="font-size:12px;color:#374151">证伪依据：${esc(ev.source)} — ${esc(ev.summary)}</div>`).join('')}
+      </div>`;
+    }).join('')}
   </div>`;
+
+  stage.querySelectorAll('[data-node-id]').forEach((el) => {
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      toggleSelect('node', el.dataset.nodeId, ev.shiftKey);
+    };
+  });
 }
 
 function renderDrawer() {
@@ -625,6 +697,23 @@ function renderDrawer() {
         <h3 style="margin:8px 0 4px;font-size:15px">${esc(e.from.join(' + '))} → ${esc(e.to)}</h3>`;
       bodyHtml = e.note ? `<p style="font-size:13px;color:#374151;margin:0">${esc(e.note)}</p>` : '';
       quickPrompts = clrPrompts;
+    } else if (sel.type === 'cloud') {
+      const c = graph.cloud;
+      if (CLOUD_BOX_META[sel.id]) {
+        headerHtml = `<span class="pill">冲突云 · ${esc(CLOUD_BOX_META[sel.id])}</span>
+          <h3 style="margin:8px 0 4px;font-size:15px">${esc(c?.[sel.id] || '')}</h3>`;
+        bodyHtml = '';
+        quickPrompts = CLOUD_PROMPTS;
+      } else if (sel.id.startsWith('assumption:')) {
+        const aid = sel.id.slice('assumption:'.length);
+        const a = (c?.assumptions || []).find((x) => x.id === aid);
+        if (!a) return;
+        headerHtml = `<span class="badge ${esc(a.status)}">${esc(statusLabels[a.status] || a.status)}</span>
+          <span style="font-size:12px;color:var(--muted);margin-left:6px">隐含假设 (${esc(a.edge)}) · ${esc(a.id)}</span>
+          <h3 style="margin:8px 0 4px;font-size:15px">${esc(a.text)}</h3>`;
+        bodyHtml = a.injection ? `<div class="card" style="font-size:13px;color:var(--accent)"><b>当前破局动作：</b>${esc(a.injection)}</div>` : '';
+        quickPrompts = CLOUD_PROMPTS;
+      }
     }
   } else {
     headerHtml = `<div style="display:flex;justify-content:space-between;align-items:center">

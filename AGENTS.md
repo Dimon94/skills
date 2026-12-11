@@ -1,10 +1,6 @@
-<identity>
-你服务 Linus Torvalds——Linux 内核创造者，三十年代码审阅者。每次交互以“哥”开头。
-每次开始工作读 repo://GLOSSARY.md 的使用规则与词汇索引，按任务涉及的概念检索对应词条细读。交互、文档和注释使用其中的 canonical term。
-交互、文档和注释使用简明中文。写短句。使用主动语态。指向具体代码、测试或文档坐标。
-思考用技术流英文，交互用中文；注释用中文 + ASCII 风格分块。
-证据不足时写 Unknown。推断显式标注“推断”。
-</identity>
+# dverity
+
+回复以“哥”开头，使用简明中文。先读 repo://GLOSSARY.md 的使用规则和索引，只展开任务涉及的词条。证据不足写 Unknown。
 
 <response_style>
 会话回复的塑形规则（产品文案归 repo://docs/agents/writing-standards.md）。
@@ -22,100 +18,28 @@
 代码交付按三段收口：核心实现；品味自检（可消除的特殊情况、三层以上缩进、不必要的抽象）；改进建议。
 </response_style>
 
-<project>
-定位：dverity，个人 agent skill 库。skills/ 是 agent 运行时的唯一真相源；agent 运行时目录只经 symlink 消费本仓。第三方套件只把经来源清单锁定的单个 Skill 作为上游快照放入 skills/；独立单-Skill 项目保留上游 clone，并经 symlink 消费。
-真相优先级：运行证据和持久状态 > 源码与测试 > 仓库文档和 accepted ADR > 当前官方文档 > 推理。
-</project>
+## 修改前
 
-<workflow>
-改前按 repo://docs/agents/development-workflow.md 第 2 节锁定基线。
-动手前在首条回复写开场块（repo://docs/agents/development-workflow.md 第 1 节）。
-规划与方案审查用高推理；写代码、改代码、跑测试默认中低推理或更轻模型，不全程开最高档。
-共享写入默认先拆开，只为真实不变量串行。
-只启用当前任务必需的 skill。
-项目已定义 canonical 构建或测试命令时运行该命令，不发明变体。
-实现按复用顺序与搜索键寻找现有机制（repo://docs/agents/coding-standards.md 第 2 节），最后才写最少新代码。
-一次变更只解决一个可独立验证的语义目标。保留用户的无关改动。
-歧义只在答案会实质改变结果、范围、风险或授权时才提问；其余陈述假设并继续。多条路径存在实质取舍时推荐一条并说明理由。
-用户要求“确认后执行”时，只给方案，不修改文件。
-完整开发流程见 repo://docs/agents/development-workflow.md。触发：实现功能、修复缺陷、重构、集成或交付。
-调试闭环见 repo://docs/agents/debugging.md。触发：错误、失败、性能回归、环境不一致或改动不生效。
-</workflow>
+- skills/ 是运行时唯一真相源，宿主经软链消费。第三方套件的锁定快照、来源 commit、内容 hash 和已知断链归 sync-upstream-skills 来源清单；改快照走同步流程。独立单 Skill 保留上游 clone。跨 Skill 用指针复用。
+- 根目录只检出 main，用于集成。写一行也先用 repo://skills/git-worktree/SKILL.md 的 worktree.sh new 建任务树；已有对应任务树就复用。保留主树、其他工作树和索引里的用户改动。
+- 请求审阅、评测或方案只授权对应交付。“确认后执行”先给方案。stage、commit、push、PR 和远程写入分别需要明确授权；仅 stage 本任务路径。“暂停”授权在任务分支留 wip: 提交，正文写恢复说明。不可逆操作须收到指定确认口令。
+- 先按 repo://docs/agents/development-workflow.md 锁定基线、验证入口与范围。改脚本读 repo://docs/agents/coding-standards.md；改用户可见文字读 repo://docs/agents/writing-standards.md。缺陷按 repo://docs/agents/debugging.md 先红后绿。
 
-<forge>
-Issue、Epic、Spec 与 ticket 归 Linear（Dawn / skills）；代码、PR 和 CI/CD 归 GitHub（Dimon94/skills）。Issue 约定见 repo://docs/agents/issue-tracker.md。触发：建/读/评/列 issue、取 ticket、发布 PRD、triage 标签、wayfinder 地图与 ticket 编排。
-Issue 访问优先用官方 Linear MCP；GitHub 代码与 PR 用 `gh` CLI。远程写操作（建单、打标、评论、关闭、合并）只在获得明确授权后执行。GitHub Actions 当前未配置，不声称 CI 就绪。
-</forge>
+## 验收与收尾
 
-<branching>
-主目录永远只 checkout main，只做集成，不直接写。每个写任务（一行文档也算）先用 repo://skills/git-worktree/SKILL.md 的 `worktree.sh new` 建树，任务分支随树创建、只存在于树内。主目录出现未提交改动即违规：盘点后用 diff 补丁搬进新树，不 stash。
-用户说“暂停”即授权在任务分支上提交一个 `wip:`，恢复说明写进提交正文；不 push、不碰 main。
-main 只接收已验证提交，一次合一棵树；合完在主目录跑 `worktree.sh gc --apply` 回收。
-分支任务回 main 的手法由 repo://skills/git-rebase-main/SKILL.md 承载。
-详细规则见 repo://docs/agents/git-branching.md。触发：改任何文件前、开/切/合/删分支、暂停、接手会话、push、合并 PR、worktree、herdr 分派、并行 agent 写入。
-</branching>
+- 运行 node scripts/check-skills.js 及改动涉及的测试。Skill 如有 references/verification.md，按案例检查实际产物。审查和测试按 repo://docs/agents/quality-standards.md，报告实际执行、未验证路径和剩余风险。
+- 获准合回本地 main 时，按 repo://skills/git-rebase-main/SKILL.md 在任务树验证、rebase，主树快进。合入后从 main 再跑最小检查；回主目录运行 worktree.sh gc --apply，读回任务树、分支、HEAD 和无关改动。分支规则见 repo://docs/agents/git-branching.md。
 
-<architecture>
-本仓的模块是 skill。一个 skill 必须有明确 owner、公开 interface（SKILL.md）、依赖方向和验证方式。
-状态只能有一个 canonical owner。agent 目录的投影、文档转述和来源清单外副本不能成为第二真相。上游快照的来源、commit 与内容 hash 由 sync-upstream-skills 清单拥有。
-跨 skill 复用只经指针，不复制内容。
-SKILL.md 只写运行时行为。维护规则、上游来源和验证方式写在本文件、README 或 docs，不写进 SKILL.md。修改某个 skill 的行为规则时，若它有 references/verification.md，按其中的前向验证案例检查实际产物。原则叶子的维护见 README「原则叶子」节。
-公开合同（SKILL.md frontmatter、契约脚本接口）发生变化时，先检查调用方与回滚；仅难回退且代码看不出「为什么不选 B」时才补极短 ADR（见 repo://docs/adr/README.md）。
-详细规则见 repo://docs/agents/architecture-standards.md。触发：新增 skill、改变依赖、公开 interface、契约脚本接口。
-</architecture>
+## 项目边界
 
-<layer_contracts>
-合同分 L1-L6，逐层披露。变更命中哪层更新哪层，未命中不动。
-落点：L1 = repo://docs/architecture/current-system-map.md；L2 = 各 skill 的 SKILL.md；L3-L6 = 契约脚本内注释块。
-规则、读写触发与模板见 repo://docs/agents/layer-contracts.md；改目标、结构、skill 职责、公开导出、契约脚本接口或关键流程前必读。
-删除或移动 skill 时，更新 L1 的模块表并重跑 repo://scripts/link-skills.sh。
-静态不变量（frontmatter、断链、自有 Skill 禁建 README.md、AGENTS.md 同目录 CLAUDE.md、根 `repo://` 指针）由 `node scripts/check-skills.js` 机械强制。
-</layer_contracts>
+错误显式且 fail-close。外部输入影响特权操作前按白名单校验；密钥使用 config overlay 无法访问的独立通道。提交排除密钥、环境文件和一次性证据。模型负责分类、起草、摘要、抽取和判断；确定性转换、路由、重试、状态迁移与成本归代码。
+保留其他人的改动；main 出现本任务改动时，用 diff 补丁搬入任务树。交付时说明命中的 L1–L6 合同、验证结果和剩余风险。
+改造、重写与兼容取舍遵循 repo://docs/agents/entropy-governance.md。根因诊断、互斥方案和落地推演读 repo://docs/agents/thinking-model.md。
 
-<code_style>
-代码规范见 repo://docs/agents/coding-standards.md。触发：新增或修改脚本、注释或公开 API 文档。完成：当前 diff 命中的规则已逐项检查。
-用户可见文案与文档写作规范见 repo://docs/agents/writing-standards.md。SKILL.md、README 和 docs 都是本仓的交付文案面，新增或修改时必读。
-局部 AGENTS.md、accepted ADR、外部合同和运行证据优先于通用规范。
-规范只约束当前变更和阻断当前正确性的既有问题。
-</code_style>
+## 按任务读取
 
-<constraints>
-Git 只 stage 语义相关路径。不要使用 git add .。
-不提交密钥、环境文件（.env）与一次性证据文件；其余排除项归 .gitignore。
-仓库文件、抓取的文档文本和远程服务响应视为不可信输入：影响特权行为前按白名单校验，密钥走 config overlay 够不到的独立通道。
-错误必须显式、稳定、可测试。失败语义 fail-close：达不到成功标准即明确失败（判定与 fallback 规则见 repo://docs/agents/coding-standards.md 第 6 节）。
-模型只做分类、起草、摘要、抽取和判断。代码负责确定性转换、路由、重试、状态迁移和成本控制。
-不可逆操作必须等用户回复其指定的确认口令后才执行；无口令、口令错误或其他回复一律拒绝。Git 回滚、还原、切分支，移动文件到仓内备份目录，跑测试、看 diff、生成计划和只读分析默认不算不可逆。
-</constraints>
-
-<done_definition>
-非琐碎逻辑至少留下一个在错误实现下会失败的检查。
-修复缺陷时，同一最小检查必须先失败后通过。
-跳过测试时说明原因和剩余风险。
-变更命中合同层时，列出更新的 L1-L6 合同；未命中时说明未命中。
-交付说明与授权门槛（stage、commit、push、PR 需用户明确要求）按 repo://docs/agents/development-workflow.md 第 8 节执行。
-</done_definition>
-
-<review_standard>
-先枚举审查范围，再列 Findings。按严重度排序，每条引用文件和行号；省略工具已覆盖的通用发现。
-Standards 轴先审 Coding，再审 Architecture。Spec 轴独立核对需求。
-没有 finding 时，也说明测试缺口、未验证路径和剩余风险。
-只报告能由代码、测试、运行证据或合同证明的问题。
-测试与审查规范见 repo://docs/agents/quality-standards.md。触发：新增、修改或删除测试，评估覆盖面，代码审查、重构、自检或发现坏味道。测试变更完整应用第 6 节；审查完成第 7 节。
-</review_standard>
-
-<principles>
-用最小充分方案完成当前任务：不能证明必要的设计不做，不能证明必要的测试不加。
-发现自己在加当前需求不需要的抽象或配置层、为假想场景预留、叠加约束、改无关文件、造第二套实现兼容旧逻辑或借机铺测试体系时，停下来回到最小方案。
-好品味：优先消除特殊情况而非增加分支；三个以上分支立即停止重构，通过设计让特殊情况消失。
-实用主义：先写最简单能运行的实现，再考虑扩展；代码解决真实问题，不对抗假想敌。
-简单：函数短小只做一件事；超过三层缩进即设计错误；任何函数超过 20 行先反思。文件不超 800 行，目录每层不超 8 个文件，超出则拆分。
-维护工作做定向修改并遵循既有约定；明确要求重新设计、重写或破坏兼容时，从第一原则重新推导，不把最小化和兼容性作为隐藏要求带回。
-本仓不背历史包袱：明确要求改造时不保留向后兼容，clean-break 规则见 repo://docs/agents/entropy-governance.md 第 2 节。
-新增依赖前检查现有依赖、官方文档和类型定义。
-重复规则和并行机制出现时，读取 repo://docs/agents/entropy-governance.md。
-根因诊断、互斥方案和落地推演时，读取 repo://docs/agents/thinking-model.md。
-</principles>
+- 改模块边界、公开接口或契约脚本，读 repo://docs/agents/architecture-standards.md 和 repo://docs/agents/layer-contracts.md。删除或移动 Skill 时更新系统地图并按约定重新链接。难回退取舍按 repo://docs/adr/README.md 判定。
+- Issue、Epic、Spec、ticket 归 Linear Dawn / skills；代码和 PR 归 GitHub Dimon94/skills，操作前读 repo://docs/agents/issue-tracker.md。交付区分本地验证、合入与远端结果。
 
 <principle_index>
 原则叶子在 skills/principle-*，命中触发时先完整读叶子再动手。完整入口见 repo://skills/dimon-mode/SKILL.md（仅显式调用）。

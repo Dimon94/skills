@@ -283,43 +283,44 @@ function wasDragging() {
   return Date.now() - LAST_DRAG_TIME < 160;
 }
 
-function computeLayers(nodes, edges, savedLayout) {
-  const ids = new Set(nodes.map((n) => n.id));
-  const depth = new Map(nodes.map((n) => [n.id, 0]));
-  for (let pass = 0; pass < nodes.length; pass++) {
-    let changed = false;
-    for (const e of edges) {
-      if (!ids.has(e.to)) continue;
-      for (const f of e.from) {
-        if (!ids.has(f)) continue;
-        const cand = (depth.get(f) || 0) + 1;
-        if (cand > (depth.get(e.to) || 0)) { depth.set(e.to, cand); changed = true; }
-      }
-    }
-    if (!changed) break;
+function roundedPath(pts, radius = 16) {
+  if (!pts || pts.length < 2) return '';
+  if (pts.length === 2) {
+    const [x1, y1] = pts[0], [x2, y2] = pts[1];
+    const my = (y1 + y2) / 2;
+    return `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`;
   }
-  const maxD = Math.max(0, ...depth.values());
-  const layers = new Map();
-  for (const n of nodes) {
-    const row = maxD - (depth.get(n.id) || 0);
-    if (!layers.has(row)) layers.set(row, []);
-    layers.get(row).push(n);
+  let d = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1], cur = pts[i], next = pts[i + 1];
+    const v1x = prev[0] - cur[0], v1y = prev[1] - cur[1];
+    const v2x = next[0] - cur[0], v2y = next[1] - cur[1];
+    const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+    const r = Math.min(radius, l1 / 2, l2 / 2);
+    if (r < 1) { d += ` L ${cur[0]} ${cur[1]}`; continue; }
+    const p1x = cur[0] + (v1x / l1) * r, p1y = cur[1] + (v1y / l1) * r;
+    const p2x = cur[0] + (v2x / l2) * r, p2y = cur[1] + (v2y / l2) * r;
+    d += ` L ${p1x.toFixed(1)} ${p1y.toFixed(1)} Q ${cur[0]} ${cur[1]} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`;
   }
+  const last = pts[pts.length - 1];
+  d += ` L ${last[0]} ${last[1]}`;
+  return d;
+}
+
+function buildPositionsFromAuto(nodes, autoLayout, savedLayout) {
   const pos = new Map();
-  const nodeW = 260, nodeH = 90, colW = 304, rowH = 204, padY = 82;
-  let maxCols = 1;
-  for (const list of layers.values()) maxCols = Math.max(maxCols, list.length);
-  const baseW = Math.max(760, maxCols * colW + 120);
-  for (const [row, list] of layers.entries()) {
-    const startX = (baseW - (list.length - 1) * colW) / 2;
-    list.forEach((n, idx) => {
-      const custom = savedLayout && savedLayout[n.id];
-      if (custom && Number.isFinite(custom.x) && Number.isFinite(custom.y)) {
-        pos.set(n.id, [custom.x, custom.y]);
-      } else {
-        pos.set(n.id, [startX + idx * colW, padY + row * rowH]);
-      }
-    });
+  const nodeW = autoLayout?.nodeW || 260;
+  const nodeH = autoLayout?.nodeH || 90;
+  for (const n of nodes) {
+    const custom = savedLayout && savedLayout[n.id];
+    const auto = autoLayout?.nodes?.[n.id];
+    if (custom && Number.isFinite(custom.x) && Number.isFinite(custom.y)) {
+      pos.set(n.id, [custom.x, custom.y]);
+    } else if (auto) {
+      pos.set(n.id, [auto.x, auto.y]);
+    } else {
+      pos.set(n.id, [400, 300]);
+    }
   }
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [x, y] of pos.values()) {
@@ -381,11 +382,11 @@ function targetLabel(type, id) {
 
 function renderDag(stage) {
   stage.classList.remove('scroll-mode');
-  const { graph, projected, kindLabels, statusLabels } = STATE;
+  const { graph, projected, autoLayout, kindLabels, statusLabels } = STATE;
   const active = projected.nodes;
   const activeEdges = projected.edges;
   const expandedGroups = projected.expandedGroups || [];
-  const { pos, minX, minY, maxX, maxY, nodeW, nodeH } = computeLayers(active, activeEdges, graph.layout);
+  const { pos, minX, minY, maxX, maxY, nodeW, nodeH } = buildPositionsFromAuto(active, autoLayout, graph.layout);
   WORLD_BOUNDS = { minX, minY, maxX, maxY };
 
   const NS = 'http://www.w3.org/2000/svg';
@@ -484,6 +485,7 @@ function renderDag(stage) {
   function drawEdges() {
     edgesLayer.innerHTML = '';
     const activeIds = new Set(active.map((n) => n.id));
+    const customMap = graph.layout || {};
     for (const e of activeEdges) {
       const targetPt = pos.get(e.to);
       if (!targetPt) continue;
@@ -496,6 +498,7 @@ function renderDag(stage) {
       const dash = isRisk ? '6,4' : '';
       const marker = sel ? 'url(#arrow-sel)' : (isRisk ? 'url(#arrow-risk)' : 'url(#arrow-norm)');
       const sources = e.from.filter((id) => activeIds.has(id) && pos.has(id));
+      const useAutoRoute = Boolean(autoLayout?.routes?.[e.id]) && !customMap[e.to] && sources.every((sid) => !customMap[sid]);
 
       const onSelectEdge = (ev) => {
         if (wasDragging()) return;
@@ -504,21 +507,36 @@ function renderDag(stage) {
       };
 
       if (e.gate === 'and' && sources.length >= 2) {
+        const route = useAutoRoute ? autoLayout.routes[e.id] : null;
+        const hub = useAutoRoute && autoLayout.hubs?.[e.id] ? autoLayout.hubs[e.id] : null;
         const avgX = sources.reduce((s, id) => s + pos.get(id)[0], 0) / sources.length;
-        const hubX = Math.max(tx - 90, Math.min(tx + 90, avgX));
-        const hubY = ty + nodeH / 2 + 44;
-        for (const sid of sources) {
-          const [fx, fy] = pos.get(sid);
-          const startY = fy - nodeH / 2;
-          const midY = (startY + hubY + 12) / 2;
-          const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
-          edgesLayer.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
+        const hubX = hub ? hub.x : Math.max(tx - 90, Math.min(tx + 90, avgX));
+        const hubY = hub ? hub.y : (ty + nodeH / 2 + 44);
+        if (route) {
+          for (const leg of route.inLegs) {
+            edgesLayer.appendChild(mk('path', { d: roundedPath(leg.points), fill: 'none', stroke, 'stroke-width': sw }));
+          }
+          const dOut = roundedPath(route.outLeg);
+          edgesLayer.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
+          const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
+          hit.onpointerdown = (ev) => ev.stopPropagation();
+          hit.onclick = onSelectEdge;
+          edgesLayer.appendChild(hit);
+        } else {
+          for (const sid of sources) {
+            const [fx, fy] = pos.get(sid);
+            const startY = fy - nodeH / 2;
+            const midY = (startY + hubY + 12) / 2;
+            const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
+            edgesLayer.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
+          }
+          const dOut = `M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`;
+          edgesLayer.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
+          const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
+          hit.onpointerdown = (ev) => ev.stopPropagation();
+          hit.onclick = onSelectEdge;
+          edgesLayer.appendChild(hit);
         }
-        const dOut = `M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`;
-        edgesLayer.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
-        const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-        hit.onpointerdown = (ev) => ev.stopPropagation();
-        hit.onclick = onSelectEdge;
         const g = mk('g', { style: 'cursor:pointer' });
         g.appendChild(mk('rect', { x: hubX - 20, y: hubY - 12, width: 40, height: 24, rx: 12, fill: sel ? '#1d4ed8' : '#2563eb', stroke: sel ? '#93c5fd' : 'none', 'stroke-width': 3 }));
         const t = mk('text', { x: hubX, y: hubY + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700 });
@@ -526,7 +544,16 @@ function renderDag(stage) {
         g.appendChild(t);
         g.onpointerdown = (ev) => ev.stopPropagation();
         g.onclick = onSelectEdge;
-        edgesLayer.append(hit, g);
+        edgesLayer.appendChild(g);
+      } else if (useAutoRoute && autoLayout.routes[e.id]) {
+        for (const leg of autoLayout.routes[e.id].inLegs) {
+          const d = roundedPath(leg.points);
+          edgesLayer.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
+          const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
+          hit.onpointerdown = (ev) => ev.stopPropagation();
+          hit.onclick = onSelectEdge;
+          edgesLayer.appendChild(hit);
+        }
       } else {
         for (const sid of sources) {
           const [fx, fy] = pos.get(sid);

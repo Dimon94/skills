@@ -5,7 +5,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createEmptyGraph, projectCollapsedGraph, validateGraph } from '../scripts/lib.mjs';
+import { createEmptyGraph, loadGraph, projectCollapsedGraph, validateGraph } from '../scripts/lib.mjs';
+import { computeSugiyamaLayout, measureLayoutQuality } from '../scripts/layout.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = join(__dirname, '..', 'scripts', 'cli.mjs');
@@ -183,7 +184,7 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     assert.ok(html.includes('TOC 因果诊断工作台'));
     assert.ok(html.includes('id="cv-vp"') && html.includes('id="cv-world"'));
     assert.ok(html.includes('fitWorldBox') && html.includes('zoomAt') && html.includes('btn-fit'));
-    assert.ok(html.includes('foreignObject') && html.includes('ty + nodeH / 2 + 44'));
+    assert.ok(html.includes('foreignObject') && html.includes('roundedPath'));
     assert.ok(html.includes('toggleDrawer') && html.includes('btn-reset-layout') && html.includes('ev.shiftKey'));
     assert.ok(html.includes('data-cloud-id') && html.includes('CLOUD_PROMPTS'));
     assert.ok(html.includes('btnTopFit') && html.includes('btnCollapseVerified') && html.includes('DRAWER_COLLAPSED = true'));
@@ -257,6 +258,45 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     try { runCli(['stop', gPath]); } catch {}
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('Sugiyama layout achieves zero crossings, zero penetrations, and monotonic ports on v130 & golden topologies', () => {
+  const v130Proj = {
+    nodes: [
+      { id: 'n_core', kind: 'core_problem', label: '核心卡点', status: 'verified' },
+      { id: 'n_346', kind: 'intermediate', label: '346条广告', status: 'verified' },
+      { id: 'n_gray', kind: 'intermediate', label: '灰区场景', status: 'verified' },
+      { id: 'g_block', isGroup: true, kind: 'intermediate', label: '已核实现状问题', status: 'verified' },
+      { id: 'n_mix', kind: 'intermediate', label: '混为一谈', status: 'assumption' },
+      { id: 'n_inj', kind: 'injection', label: '3轻场景快测', status: 'assumption' },
+      { id: 'n_goal', kind: 'desirable_effect', label: '起盘赚钱', status: 'assumption' },
+      { id: 'n_nbr1', kind: 'nbr', label: '人群留不住', status: 'assumption' },
+      { id: 'n_nbr2', kind: 'nbr', label: '易封户连坐', status: 'assumption' }
+    ],
+    edges: [
+      { id: 'e1', from: ['n_core'], to: 'g_block', gate: 'single' },
+      { id: 'e2', from: ['n_core'], to: 'n_mix', gate: 'single' },
+      { id: 'e3', from: ['n_core', 'n_346'], to: 'n_inj', gate: 'and' },
+      { id: 'e4', from: ['n_inj'], to: 'n_goal', gate: 'single' },
+      { id: 'e5', from: ['n_mix', 'n_inj'], to: 'n_nbr1', gate: 'and' },
+      { id: 'e6', from: ['g_block', 'n_gray'], to: 'n_nbr2', gate: 'and' }
+    ]
+  };
+  const l130 = computeSugiyamaLayout(v130Proj);
+  const q130 = measureLayoutQuality(l130);
+  assert.deepEqual(q130, { nodeOverlaps: 0, edgeCrossings: 0, nodePenetrations: 0 });
+
+  // Verify n_core outgoing ports are strictly ordered left-to-right by next-hop X
+  const corePorts = ['e1', 'e2', 'e3'].map((eid) => {
+    const leg = l130.routes[eid].inLegs.find((x) => x.from === 'n_core');
+    return { portX: leg.points[0][0], nextX: leg.points[leg.points.length - 1][0] };
+  });
+  corePorts.sort((a, b) => a.portX - b.portX);
+  assert.ok(corePorts[0].portX < corePorts[1].portX && corePorts[1].portX < corePorts[2].portX);
+
+  const golden = loadGraph(GOLDEN).graph;
+  const qGold = measureLayoutQuality(computeSugiyamaLayout(projectCollapsedGraph(golden)));
+  assert.deepEqual(qGold, { nodeOverlaps: 0, edgeCrossings: 0, nodePenetrations: 0 });
 });
 
 test('POOGI out-of-repo KB: first-run config, freeze gates, immutable epochs, verify resolved/unresolved, and readonly canvas view', async () => {

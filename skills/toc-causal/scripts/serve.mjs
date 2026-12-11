@@ -15,6 +15,7 @@ import {
   validateGraph
 } from './lib.mjs';
 import { buildMermaid, exportMarkdown } from './export-md.mjs';
+import { computeSugiyamaLayout } from './layout.mjs';
 import { loadEpochSnapshot, readProjectEpochs } from './kb.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -80,9 +81,12 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
           } else {
             graph = loadGraph(absGraph).graph;
           }
+          const projected = projectCollapsedGraph(graph);
+          const autoLayout = computeSugiyamaLayout(projected);
           sendJson(res, 200, {
             graph,
-            projected: projectCollapsedGraph(graph),
+            projected,
+            autoLayout,
             errors: validateGraph(graph),
             clrPrompts: CLR_PROMPTS,
             kindLabels: KIND_LABEL_ZH,

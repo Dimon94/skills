@@ -81,9 +81,12 @@ export async function startServer({ graphPath, port = 0 }) {
       if (req.method === 'POST' && url.pathname === '/api/annotate') {
         try {
           const body = await readBody(req);
-          const { targetType, targetId, kind, clrPrompt, text, author } = body;
-          if (!['node', 'edge', 'cloud'].includes(targetType)) {
-            sendJson(res, 400, { error: 'Invalid targetType' });
+          const { targetType, targetId, targets, kind, clrPrompt, text, author } = body;
+          const normalizedTargets = Array.isArray(targets) && targets.length
+            ? targets.map((t) => ({ type: String(t.type || ''), id: String(t.id || '') }))
+            : [{ type: String(targetType || ''), id: String(targetId || '') }];
+          if (normalizedTargets.some((t) => !['node', 'edge', 'cloud'].includes(t.type) || !t.id)) {
+            sendJson(res, 400, { error: 'Invalid targets' });
             return;
           }
           if (!ANNOTATION_KINDS.includes(kind)) {
@@ -95,10 +98,12 @@ export async function startServer({ graphPath, port = 0 }) {
             return;
           }
           const { graph } = loadGraph(absGraph);
+          const first = normalizedTargets[0];
           const ann = {
             id: `ann-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-            targetType,
-            targetId: String(targetId || ''),
+            targetType: normalizedTargets.length > 1 ? 'multi' : first.type,
+            targetId: normalizedTargets.length > 1 ? normalizedTargets.map((t) => `${t.type}:${t.id}`).join(',') : first.id,
+            targets: normalizedTargets,
             kind,
             clrPrompt: clrPrompt ? String(clrPrompt) : '',
             text: String(text).trim(),
@@ -108,8 +113,33 @@ export async function startServer({ graphPath, port = 0 }) {
             createdAt: new Date().toISOString()
           };
           graph.annotations.push(ann);
-          saveGraph(absGraph, graph, `新增画布批注 ${ann.id}（${targetType}:${targetId}）`);
+          saveGraph(absGraph, graph, `新增画布批注 ${ann.id}（${ann.targetId}）`);
           sendJson(res, 200, { ok: true, annotation: ann, version: graph.version });
+        } catch (err) {
+          sendJson(res, 400, { error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/layout') {
+        try {
+          const body = await readBody(req);
+          const { graph } = loadGraph(absGraph);
+          if (body.reset) {
+            graph.layout = {};
+          } else if (body.positions && typeof body.positions === 'object') {
+            graph.layout = { ...(graph.layout || {}) };
+            for (const [id, pt] of Object.entries(body.positions)) {
+              if (pt && Number.isFinite(Number(pt.x)) && Number.isFinite(Number(pt.y))) {
+                graph.layout[id] = { x: Math.round(Number(pt.x)), y: Math.round(Number(pt.y)) };
+              }
+            }
+          } else {
+            sendJson(res, 400, { error: 'Expected positions object or reset:true' });
+            return;
+          }
+          saveGraph(absGraph, graph);
+          sendJson(res, 200, { ok: true, layout: graph.layout });
         } catch (err) {
           sendJson(res, 400, { error: err.message });
         }

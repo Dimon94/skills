@@ -128,7 +128,10 @@ export function exportMarkdown(graph) {
     out.push('## 六、协作批注记录');
     out.push('');
     for (const a of graph.annotations) {
-      out.push(`- [${a.status === 'resolved' ? 'x' : ' '}] \`${a.id}\` (${a.targetType}:${a.targetId} · ${a.kind}) ${a.text}`);
+      const tgt = Array.isArray(a.targets) && a.targets.length > 1
+        ? a.targets.map((t) => `${t.type}:${t.id}`).join(' + ')
+        : `${a.targetType}:${a.targetId}`;
+      out.push(`- [${a.status === 'resolved' ? 'x' : ' '}] \`${a.id}\` (${tgt} · ${a.kind}) ${a.text}`);
     }
     out.push('');
   }

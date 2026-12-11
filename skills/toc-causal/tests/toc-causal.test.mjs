@@ -115,7 +115,7 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     const unauth = await fetch(`${live.url}/api/state`);
     assert.equal(unauth.status, 403);
 
-    // Authorized state read + HTML page with pan/zoom/fit canvas and corridor-safe AND gate
+    // Authorized state read + HTML page with pan/zoom/fit, multi-select, drawer collapse, and node drag
     const htmlRes = await fetch(`${live.url}/`);
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
@@ -123,14 +123,30 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     assert.ok(html.includes('id="cv-vp"') && html.includes('id="cv-world"'));
     assert.ok(html.includes('fitWorldBox') && html.includes('zoomAt') && html.includes('btn-fit'));
     assert.ok(html.includes('foreignObject') && html.includes('ty + nodeH / 2 + 44'));
+    assert.ok(html.includes('toggleDrawer') && html.includes('btn-reset-layout') && html.includes('ev.shiftKey'));
 
-    // Submit edge annotation from browser canvas
+    // Persist and reset custom node layout via /api/layout
+    const layRes = await fetch(`${live.url}/api/layout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-TOC-Token': live.token },
+      body: JSON.stringify({ positions: { n1: { x: 320, y: 410 } } })
+    });
+    assert.equal(layRes.status, 200);
+    assert.deepEqual((await layRes.json()).layout.n1, { x: 320, y: 410 });
+    const resetRes = await fetch(`${live.url}/api/layout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-TOC-Token': live.token },
+      body: JSON.stringify({ reset: true })
+    });
+    assert.equal(resetRes.status, 200);
+    assert.deepEqual((await resetRes.json()).layout, {});
+
+    // Submit multi-target Shift-selected annotation from browser canvas
     const annRes = await fetch(`${live.url}/api/annotate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-TOC-Token': live.token },
       body: JSON.stringify({
-        targetType: 'edge',
-        targetId: 'e1',
+        targets: [{ type: 'node', id: 'n1' }, { type: 'edge', id: 'e1' }],
         kind: 'question',
         clrPrompt: '只有原因发生，就一定会导致结果吗？',
         text: '是否还缺投放预算前提？'
@@ -139,10 +155,12 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     assert.equal(annRes.status, 200);
     const annJson = await annRes.json();
     assert.ok(annJson.ok);
+    assert.equal(annJson.annotation.targets.length, 2);
 
-    // CLI inbox reads only open annotation, then ack resolves it
+    // CLI inbox reads multi-target annotation with labels, then ack resolves it
     const inbox1 = runCli(['inbox', gPath]);
     assert.match(inbox1, new RegExp(annJson.annotation.id));
+    assert.match(inbox1, /node:n1「核心根因」 \+ edge:e1/);
     assert.match(inbox1, /是否还缺投放预算前提/);
 
     runCli(['ack', gPath, annJson.annotation.id]);

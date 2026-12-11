@@ -353,7 +353,13 @@ async function main() {
       return;
     }
     for (const a of open) {
-      console.log(`[${a.id}] ${a.targetType}:${a.targetId} (${a.kind}) ${a.clrPrompt ? `[${a.clrPrompt}] ` : ''}${a.text}`);
+      const targetStr = Array.isArray(a.targets) && a.targets.length > 1
+        ? `multi(${a.targets.map((t) => {
+          const n = t.type === 'node' ? graph.nodes.find((x) => x.id === t.id) : null;
+          return n ? `${t.type}:${t.id}「${n.label}」` : `${t.type}:${t.id}`;
+        }).join(' + ')})`
+        : `${a.targetType}:${a.targetId}`;
+      console.log(`[${a.id}] ${targetStr} (${a.kind}) ${a.clrPrompt ? `[${a.clrPrompt}] ` : ''}${a.text}`);
     }
     return;
   }

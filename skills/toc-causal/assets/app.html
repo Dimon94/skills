@@ -21,11 +21,11 @@
   .tabs { display: flex; gap: 4px; background: #f3f4f6; padding: 3px; border-radius: 8px; }
   .tab { border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; color: var(--muted); font-weight: 500; }
   .tab.active { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-  .actions { display: flex; gap: 8px; }
-  .btn { border: 1px solid var(--border); background: var(--card); padding: 6px 12px; border-radius: 7px; font-size: 13px; cursor: pointer; color: var(--text); }
+  .actions { display: flex; gap: 8px; align-items: center; }
+  .btn { border: 1px solid var(--border); background: var(--card); padding: 6px 12px; border-radius: 7px; font-size: 13px; cursor: pointer; color: var(--text); white-space: nowrap; }
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   .btn:hover { opacity: .9; }
-  main { flex: 1; display: flex; min-height: 0; }
+  main { flex: 1; display: flex; min-height: 0; position: relative; }
   .stage { flex: 1; position: relative; overflow: hidden; min-width: 0; }
   .stage.scroll-mode { overflow: auto; padding: 20px; }
   #cv-vp { position: absolute; inset: 0; overflow: hidden; cursor: grab; user-select: none; touch-action: none; }
@@ -38,7 +38,11 @@
   .zoom-val { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
   .zoom-sep { width: 1px; height: 16px; background: var(--border); margin: 0 2px; }
   .zoom-hint { position: absolute; right: 16px; bottom: 18px; z-index: 5; font-size: 11.5px; color: var(--muted); background: rgba(255,255,255,.88); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; pointer-events: none; }
-  .drawer { width: 360px; background: var(--card); border-left: 1px solid var(--border); padding: 18px; overflow: auto; display: flex; flex-direction: column; gap: 14px; flex-shrink: 0; z-index: 8; }
+  .drawer { width: 370px; background: var(--card); border-left: 1px solid var(--border); padding: 18px; overflow: auto; display: flex; flex-direction: column; gap: 14px; flex-shrink: 0; z-index: 8; transition: width .18s ease, padding .18s ease, opacity .18s ease; }
+  .drawer.collapsed { width: 0; padding: 0; border-left: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+  .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 4px 8px; border-radius: 8px; background: #eff6ff; color: var(--accent); border: 1px solid #bfdbfe; font-weight: 500; }
+  .chip button { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; }
   .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
   .badge.verified { background: var(--verified-bg); color: var(--verified); }
@@ -75,12 +79,16 @@
   <div class="actions">
     <button class="btn" id="copyFeedback">复制批注给 AI</button>
     <button class="btn primary" id="exportMd">导出知识库归档</button>
+    <button class="btn" id="toggleDrawer" title="收起/展开侧栏 (])">收起侧栏</button>
   </div>
 </header>
 <main>
   <section class="stage" id="stage"></section>
   <aside class="drawer" id="drawer">
-    <div style="color:var(--muted);font-size:13px">点击画布上任意<b>节点</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
+    <div style="color:var(--muted);font-size:13px;line-height:1.6">
+      <div>点击任意<b>节点</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
+      <div style="margin-top:6px">按住 <b>Shift</b> 点击多个对象可进行<b>多选联合批注</b>；直接拖拽节点卡片可自由重排位置。</div>
+    </div>
   </aside>
 </main>
 <div class="toast" id="toast"></div>
@@ -88,11 +96,12 @@
 const TOKEN = '__TOC_TOKEN__';
 let STATE = null;
 let ACTIVE_TAB = 'dag';
-let SELECTED = null;
+let SELECTED_LIST = [];
+let DRAWER_COLLAPSED = false;
 
 const CAM = { x: 0, y: 0, k: 1 };
 let USER_MOVED_CAM = false;
-let WORLD_BOUNDS = { w: 960, h: 640 };
+let WORLD_BOUNDS = { minX: 0, minY: 0, maxX: 960, maxY: 640 };
 let LAST_DRAG_TIME = 0;
 
 function toast(msg) {
@@ -110,6 +119,33 @@ async function api(path, opts = {}) {
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || 'Request failed');
   return data;
+}
+
+function isSelected(type, id) {
+  return SELECTED_LIST.some((s) => s.type === type && s.id === id);
+}
+
+function toggleSelect(type, id, multi) {
+  if (DRAWER_COLLAPSED) setDrawerCollapsed(false);
+  if (multi) {
+    const idx = SELECTED_LIST.findIndex((s) => s.type === type && s.id === id);
+    if (idx !== -1) SELECTED_LIST.splice(idx, 1);
+    else SELECTED_LIST.push({ type, id });
+  } else {
+    SELECTED_LIST = [{ type, id }];
+  }
+  render();
+}
+
+function setDrawerCollapsed(next) {
+  DRAWER_COLLAPSED = Boolean(next);
+  const drawer = document.getElementById('drawer');
+  const btn = document.getElementById('toggleDrawer');
+  drawer.classList.toggle('collapsed', DRAWER_COLLAPSED);
+  btn.textContent = DRAWER_COLLAPSED ? '展开侧栏' : '收起侧栏';
+  if (ACTIVE_TAB === 'dag' && !USER_MOVED_CAM) {
+    setTimeout(() => fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY), 200);
+  }
 }
 
 function applyCamera() {
@@ -195,7 +231,12 @@ function bindViewportEvents(vp) {
     if (!dragging) return;
     dragging = false;
     vp.classList.remove('panning');
-    if (moved) LAST_DRAG_TIME = Date.now();
+    if (moved) {
+      LAST_DRAG_TIME = Date.now();
+    } else if (!e.shiftKey && e.target === vp) {
+      SELECTED_LIST = [];
+      render();
+    }
     try { vp.releasePointerCapture?.(e.pointerId); } catch {}
   };
   vp.addEventListener('pointerup', endPan);
@@ -219,7 +260,7 @@ function wasDragging() {
   return Date.now() - LAST_DRAG_TIME < 160;
 }
 
-function computeLayers(nodes, edges) {
+function computeLayers(nodes, edges, savedLayout) {
   const ids = new Set(nodes.map((n) => n.id));
   const depth = new Map(nodes.map((n) => [n.id, 0]));
   for (let pass = 0; pass < nodes.length; pass++) {
@@ -245,17 +286,44 @@ function computeLayers(nodes, edges) {
   const nodeW = 256, nodeH = 88, colW = 296, rowH = 196, padY = 74;
   let maxCols = 1;
   for (const list of layers.values()) maxCols = Math.max(maxCols, list.length);
-  const width = Math.max(760, maxCols * colW + 120);
-  const height = Math.max(420, (maxD + 1) * rowH + 80);
+  const baseW = Math.max(760, maxCols * colW + 120);
   for (const [row, list] of layers.entries()) {
-    const startX = (width - (list.length - 1) * colW) / 2;
-    list.forEach((n, idx) => pos.set(n.id, [startX + idx * colW, padY + row * rowH]));
+    const startX = (baseW - (list.length - 1) * colW) / 2;
+    list.forEach((n, idx) => {
+      const custom = savedLayout && savedLayout[n.id];
+      if (custom && Number.isFinite(custom.x) && Number.isFinite(custom.y)) {
+        pos.set(n.id, [custom.x, custom.y]);
+      } else {
+        pos.set(n.id, [startX + idx * colW, padY + row * rowH]);
+      }
+    });
   }
-  return { pos, width, height, nodeW, nodeH };
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of pos.values()) {
+    minX = Math.min(minX, x - nodeW / 2 - 40);
+    minY = Math.min(minY, y - nodeH / 2 - 40);
+    maxX = Math.max(maxX, x + nodeW / 2 + 40);
+    maxY = Math.max(maxY, y + nodeH / 2 + 40);
+  }
+  if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 800; maxY = 500; }
+  return { pos, minX, minY, maxX, maxY, nodeW, nodeH };
 }
 
 function esc(s) {
   return String(s || '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+function targetLabel(type, id) {
+  if (!STATE) return `${type}:${id}`;
+  if (type === 'node') {
+    const n = STATE.graph.nodes.find((x) => x.id === id);
+    return n ? `${id}「${n.label}」` : id;
+  }
+  if (type === 'edge') {
+    const e = STATE.graph.edges.find((x) => x.id === id);
+    return e ? `${id}(${e.from.join('+')}→${e.to})` : id;
+  }
+  return `${type}:${id}`;
 }
 
 function renderDag(stage) {
@@ -264,8 +332,9 @@ function renderDag(stage) {
   const active = graph.nodes.filter((n) => !n.archived && n.status !== 'refuted');
   const activeIds = new Set(active.map((n) => n.id));
   const activeEdges = graph.edges.filter((e) => activeIds.has(e.to) && e.from.some((f) => activeIds.has(f)));
-  const { pos, width, height, nodeW, nodeH } = computeLayers(active, activeEdges);
-  WORLD_BOUNDS = { w: width, h: height };
+  const { pos, minX, minY, maxX, maxY, nodeW, nodeH } = computeLayers(active, activeEdges, graph.layout);
+  WORLD_BOUNDS = { minX, minY, maxX, maxY };
+
   const NS = 'http://www.w3.org/2000/svg';
   const mk = (tag, attrs = {}) => { const n = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); return n; };
 
@@ -283,8 +352,9 @@ function renderDag(stage) {
       <button class="zoom-btn" id="btn-zoom-in" title="放大 (+)">＋</button>
       <span class="zoom-sep"></span>
       <button class="zoom-btn" id="btn-fit" title="适应画面 (0)">适应画面</button>
+      <button class="zoom-btn" id="btn-reset-layout" title="清除手动拖动坐标，恢复自动分层">自动重排</button>
     </div>
-    <div class="zoom-hint">拖动平移 · 双指/滚轮平移 · 捏合或 ⌘/Ctrl+滚轮缩放</div>`;
+    <div class="zoom-hint">拖节点可重排 · 拖空白平移 · Shift+点击多选 · ⌘/Ctrl+滚轮缩放</div>`;
 
   const vp = document.getElementById('cv-vp');
   const world = document.getElementById('cv-world');
@@ -295,10 +365,19 @@ function renderDag(stage) {
   document.getElementById('cv-zoom-val').onclick = () => zoomAt(1 / CAM.k);
   document.getElementById('btn-fit').onclick = () => {
     USER_MOVED_CAM = false;
-    fitWorldBox(0, 0, WORLD_BOUNDS.w, WORLD_BOUNDS.h);
+    fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY);
+  };
+  document.getElementById('btn-reset-layout').onclick = async () => {
+    try {
+      await api('/layout', { method: 'POST', body: JSON.stringify({ reset: true }) });
+      STATE.graph.layout = {};
+      USER_MOVED_CAM = false;
+      render();
+      toast('已恢复自动分层布局');
+    } catch (err) { toast('重置失败：' + err.message); }
   };
 
-  const svg = mk('svg', { width, height, viewBox: `0 0 ${width} ${height}`, style: 'display:block' });
+  const svg = mk('svg', { width: 4000, height: 4000, style: 'display:block;overflow:visible' });
   const defs = mk('defs');
   const addMarker = (id, color) => {
     const m = mk('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
@@ -307,61 +386,74 @@ function renderDag(stage) {
   };
   addMarker('arrow-norm', '#64748b');
   addMarker('arrow-risk', '#dc2626');
+  addMarker('arrow-sel', '#2563eb');
   svg.appendChild(defs);
+
+  const edgesLayer = mk('g');
+  const nodesLayer = mk('g');
+  svg.append(edgesLayer, nodesLayer);
 
   const openByTarget = new Map();
   for (const a of graph.annotations.filter((x) => x.status === 'open')) {
-    openByTarget.set(a.targetId, (openByTarget.get(a.targetId) || 0) + 1);
+    const list = Array.isArray(a.targets) && a.targets.length ? a.targets : [{ type: a.targetType, id: a.targetId }];
+    for (const t of list) openByTarget.set(t.id, (openByTarget.get(t.id) || 0) + 1);
   }
 
-  for (const e of activeEdges) {
-    const [tx, ty] = pos.get(e.to);
-    const targetNode = active.find((n) => n.id === e.to);
-    const isRisk = targetNode?.kind === 'nbr';
-    const stroke = isRisk ? '#dc2626' : '#64748b';
-    const dash = isRisk ? '6,4' : '';
-    const marker = isRisk ? 'url(#arrow-risk)' : 'url(#arrow-norm)';
-    const sources = e.from.filter((id) => activeIds.has(id));
+  function drawEdges() {
+    edgesLayer.innerHTML = '';
+    for (const e of activeEdges) {
+      const [tx, ty] = pos.get(e.to);
+      const targetNode = active.find((n) => n.id === e.to);
+      const isRisk = targetNode?.kind === 'nbr';
+      const sel = isSelected('edge', e.id);
+      const stroke = sel ? '#2563eb' : (isRisk ? '#dc2626' : '#64748b');
+      const sw = sel ? 3.2 : 2;
+      const dash = isRisk ? '6,4' : '';
+      const marker = sel ? 'url(#arrow-sel)' : (isRisk ? 'url(#arrow-risk)' : 'url(#arrow-norm)');
+      const sources = e.from.filter((id) => activeIds.has(id));
 
-    const onSelectEdge = (ev) => {
-      if (wasDragging()) return;
-      ev.stopPropagation();
-      SELECTED = { type: 'edge', id: e.id };
-      renderDrawer();
-    };
+      const onSelectEdge = (ev) => {
+        if (wasDragging()) return;
+        ev.stopPropagation();
+        toggleSelect('edge', e.id, ev.shiftKey);
+      };
 
-    if (e.gate === 'and' && sources.length >= 2) {
-      const avgX = sources.reduce((s, id) => s + pos.get(id)[0], 0) / sources.length;
-      const hubX = Math.max(tx - 90, Math.min(tx + 90, avgX));
-      const hubY = ty + nodeH / 2 + 44;
-      for (const sid of sources) {
-        const [fx, fy] = pos.get(sid);
-        const startY = fy - nodeH / 2;
-        const midY = (startY + hubY + 12) / 2;
-        const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
-        svg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': 2 }));
-      }
-      const dOut = `M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`;
-      svg.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': 2, 'stroke-dasharray': dash, 'marker-end': marker }));
-      const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-      hit.onclick = onSelectEdge;
-      const g = mk('g', { style: 'cursor:pointer' });
-      g.appendChild(mk('rect', { x: hubX - 20, y: hubY - 12, width: 40, height: 24, rx: 12, fill: '#2563eb' }));
-      const t = mk('text', { x: hubX, y: hubY + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700 });
-      t.textContent = '且';
-      g.appendChild(t);
-      g.onclick = onSelectEdge;
-      svg.append(hit, g);
-    } else {
-      for (const sid of sources) {
-        const [fx, fy] = pos.get(sid);
-        const startY = fy - nodeH / 2;
-        const endY = ty + nodeH / 2 + 3;
-        const d = `M ${fx} ${startY} C ${fx} ${(startY + endY) / 2}, ${tx} ${(startY + endY) / 2}, ${tx} ${endY}`;
-        svg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': 2, 'stroke-dasharray': dash, 'marker-end': marker }));
-        const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
+      if (e.gate === 'and' && sources.length >= 2) {
+        const avgX = sources.reduce((s, id) => s + pos.get(id)[0], 0) / sources.length;
+        const hubX = Math.max(tx - 90, Math.min(tx + 90, avgX));
+        const hubY = ty + nodeH / 2 + 44;
+        for (const sid of sources) {
+          const [fx, fy] = pos.get(sid);
+          const startY = fy - nodeH / 2;
+          const midY = (startY + hubY + 12) / 2;
+          const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
+          edgesLayer.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
+        }
+        const dOut = `M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`;
+        edgesLayer.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
+        const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
+        hit.onpointerdown = (ev) => ev.stopPropagation();
         hit.onclick = onSelectEdge;
-        svg.appendChild(hit);
+        const g = mk('g', { style: 'cursor:pointer' });
+        g.appendChild(mk('rect', { x: hubX - 20, y: hubY - 12, width: 40, height: 24, rx: 12, fill: sel ? '#1d4ed8' : '#2563eb', stroke: sel ? '#93c5fd' : 'none', 'stroke-width': 3 }));
+        const t = mk('text', { x: hubX, y: hubY + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700 });
+        t.textContent = '且';
+        g.appendChild(t);
+        g.onpointerdown = (ev) => ev.stopPropagation();
+        g.onclick = onSelectEdge;
+        edgesLayer.append(hit, g);
+      } else {
+        for (const sid of sources) {
+          const [fx, fy] = pos.get(sid);
+          const startY = fy - nodeH / 2;
+          const endY = ty + nodeH / 2 + 3;
+          const d = `M ${fx} ${startY} C ${fx} ${(startY + endY) / 2}, ${tx} ${(startY + endY) / 2}, ${tx} ${endY}`;
+          edgesLayer.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
+          const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
+          hit.onpointerdown = (ev) => ev.stopPropagation();
+          hit.onclick = onSelectEdge;
+          edgesLayer.appendChild(hit);
+        }
       }
     }
   }
@@ -371,15 +463,22 @@ function renderDag(stage) {
 
   for (const n of active) {
     const [x, y] = pos.get(n.id);
-    const g = mk('g', { style: 'cursor:pointer' });
+    const sel = isSelected('node', n.id);
+    const g = mk('g', { style: 'cursor:grab', transform: `translate(${x}, ${y})` });
+    if (sel) {
+      g.appendChild(mk('rect', {
+        x: -nodeW / 2 - 4, y: -nodeH / 2 - 4, width: nodeW + 8, height: nodeH + 8, rx: 15,
+        fill: 'none', stroke: 'rgba(37, 99, 235, 0.25)', 'stroke-width': 4
+      }));
+    }
     g.appendChild(mk('rect', {
-      x: x - nodeW / 2, y: y - nodeH / 2, width: nodeW, height: nodeH, rx: 12,
+      x: -nodeW / 2, y: -nodeH / 2, width: nodeW, height: nodeH, rx: 12,
       fill: fillBg[n.kind] || '#fff',
-      stroke: SELECTED?.id === n.id ? '#2563eb' : (borderColor[n.status] || '#cbd5e1'),
-      'stroke-width': SELECTED?.id === n.id ? 3 : 2
+      stroke: sel ? '#2563eb' : (borderColor[n.status] || '#cbd5e1'),
+      'stroke-width': sel ? 3 : 2
     }));
 
-    const fo = mk('foreignObject', { x: x - nodeW / 2, y: y - nodeH / 2, width: nodeW, height: nodeH });
+    const fo = mk('foreignObject', { x: -nodeW / 2, y: -nodeH / 2, width: nodeW, height: nodeH });
     fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="node-fo">
       <div class="node-meta">${esc(kindLabels[n.kind] || n.kind)} · ${esc(statusLabels[n.status] || n.status)}</div>
       <div class="node-title">${esc(n.label)}</div>
@@ -388,22 +487,61 @@ function renderDag(stage) {
 
     const cnt = openByTarget.get(n.id) || 0;
     if (cnt > 0) {
-      g.appendChild(mk('circle', { cx: x + nodeW / 2 - 10, cy: y - nodeH / 2 + 10, r: 9, fill: '#ef4444' }));
-      const bt = mk('text', { x: x + nodeW / 2 - 10, y: y - nodeH / 2 + 14, 'text-anchor': 'middle', fill: '#fff', 'font-size': 10, 'font-weight': 700 });
+      g.appendChild(mk('circle', { cx: nodeW / 2 - 10, cy: -nodeH / 2 + 10, r: 9, fill: '#ef4444' }));
+      const bt = mk('text', { x: nodeW / 2 - 10, y: -nodeH / 2 + 14, 'text-anchor': 'middle', fill: '#fff', 'font-size': 10, 'font-weight': 700 });
       bt.textContent = String(cnt);
       g.appendChild(bt);
     }
-    g.onclick = (ev) => {
-      if (wasDragging()) return;
+
+    g.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
       ev.stopPropagation();
-      SELECTED = { type: 'node', id: n.id };
-      render();
-    };
-    svg.appendChild(g);
+      const startClientX = ev.clientX, startClientY = ev.clientY;
+      const [origX, origY] = pos.get(n.id);
+      let moved = false;
+
+      const onMove = (me) => {
+        const dx = me.clientX - startClientX;
+        const dy = me.clientY - startClientY;
+        if (!moved && Math.hypot(dx, dy) > 4) {
+          moved = true;
+          g.style.cursor = 'grabbing';
+        }
+        if (moved) {
+          const nx = Math.round(origX + dx / CAM.k);
+          const ny = Math.round(origY + dy / CAM.k);
+          pos.set(n.id, [nx, ny]);
+          g.setAttribute('transform', `translate(${nx}, ${ny})`);
+          drawEdges();
+        }
+      };
+
+      const onUp = async (ue) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        g.style.cursor = 'grab';
+        if (moved) {
+          LAST_DRAG_TIME = Date.now();
+          const [nx, ny] = pos.get(n.id);
+          STATE.graph.layout = { ...(STATE.graph.layout || {}), [n.id]: { x: nx, y: ny } };
+          try {
+            await api('/layout', { method: 'POST', body: JSON.stringify({ positions: { [n.id]: { x: nx, y: ny } } }) });
+          } catch {}
+        } else {
+          toggleSelect('node', n.id, ue.shiftKey);
+        }
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+
+    nodesLayer.appendChild(g);
   }
 
+  drawEdges();
   world.appendChild(svg);
-  if (!USER_MOVED_CAM) fitWorldBox(0, 0, width, height);
+  if (!USER_MOVED_CAM) fitWorldBox(minX, minY, maxX, maxY);
   else applyCamera();
 }
 
@@ -458,39 +596,67 @@ function renderRefuted(stage) {
 
 function renderDrawer() {
   const drawer = document.getElementById('drawer');
-  if (!SELECTED) return;
+  if (!STATE) return;
+  if (!SELECTED_LIST.length) {
+    drawer.innerHTML = `<div style="color:var(--muted);font-size:13px;line-height:1.6">
+      <div>点击任意<b>节点</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
+      <div style="margin-top:6px">按住 <b>Shift</b> 点击多个对象可进行<b>多选联合批注</b>；直接拖拽节点卡片可自由重排位置。</div>
+    </div>`;
+    return;
+  }
   const { graph, kindLabels, statusLabels, clrPrompts } = STATE;
   let headerHtml = '', bodyHtml = '', quickPrompts = [];
 
-  if (SELECTED.type === 'node') {
-    const n = graph.nodes.find((x) => x.id === SELECTED.id);
-    if (!n) return;
-    headerHtml = `<span class="badge ${esc(n.status)}">${esc(statusLabels[n.status])}</span>
-      <span style="font-size:12px;color:var(--muted);margin-left:6px">${esc(kindLabels[n.kind])} · ${esc(n.id)}</span>
-      <h3 style="margin:8px 0 4px;font-size:16px">${esc(n.label)}</h3>`;
-    const evs = (n.evidence || []).map((e) => `<div class="card" style="font-size:12.5px"><b>${esc(e.source)}</b><div>${esc(e.summary)}</div></div>`).join('');
-    bodyHtml = `${n.detail ? `<p style="font-size:13px;color:#374151;margin:0">${esc(n.detail)}</p>` : ''}
-      <div><b style="font-size:13px">已有证据 (${(n.evidence || []).length})</b>${evs || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无证据，建议补充事实或继续保持“待验证假设”。</div>'}</div>`;
-  } else if (SELECTED.type === 'edge') {
-    const e = graph.edges.find((x) => x.id === SELECTED.id);
-    if (!e) return;
-    headerHtml = `<span class="pill">${e.gate === 'and' ? '多因汇合（且门）' : '单因推导'} · ${esc(e.id)}</span>
-      <h3 style="margin:8px 0 4px;font-size:15px">${esc(e.from.join(' + '))} → ${esc(e.to)}</h3>`;
-    bodyHtml = e.note ? `<p style="font-size:13px;color:#374151;margin:0">${esc(e.note)}</p>` : '';
+  if (SELECTED_LIST.length === 1) {
+    const sel = SELECTED_LIST[0];
+    if (sel.type === 'node') {
+      const n = graph.nodes.find((x) => x.id === sel.id);
+      if (!n) return;
+      headerHtml = `<span class="badge ${esc(n.status)}">${esc(statusLabels[n.status])}</span>
+        <span style="font-size:12px;color:var(--muted);margin-left:6px">${esc(kindLabels[n.kind])} · ${esc(n.id)}</span>
+        <h3 style="margin:8px 0 4px;font-size:16px">${esc(n.label)}</h3>`;
+      const evs = (n.evidence || []).map((e) => `<div class="card" style="font-size:12.5px"><b>${esc(e.source)}</b><div>${esc(e.summary)}</div></div>`).join('');
+      bodyHtml = `${n.detail ? `<p style="font-size:13px;color:#374151;margin:0">${esc(n.detail)}</p>` : ''}
+        <div><b style="font-size:13px">已有证据 (${(n.evidence || []).length})</b>${evs || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无证据，建议补充事实或继续保持“待验证假设”。</div>'}</div>`;
+    } else if (sel.type === 'edge') {
+      const e = graph.edges.find((x) => x.id === sel.id);
+      if (!e) return;
+      headerHtml = `<span class="pill">${e.gate === 'and' ? '多因汇合（且门）' : '单因推导'} · ${esc(e.id)}</span>
+        <h3 style="margin:8px 0 4px;font-size:15px">${esc(e.from.join(' + '))} → ${esc(e.to)}</h3>`;
+      bodyHtml = e.note ? `<p style="font-size:13px;color:#374151;margin:0">${esc(e.note)}</p>` : '';
+      quickPrompts = clrPrompts;
+    }
+  } else {
+    headerHtml = `<div style="display:flex;justify-content:space-between;align-items:center">
+      <span class="pill">多选联合批注 · ${SELECTED_LIST.length} 个对象</span>
+      <button class="zoom-btn" id="clearSel" style="font-size:12px;color:var(--muted)">清空</button>
+    </div>`;
+    bodyHtml = `<div class="chip-list">${SELECTED_LIST.map((s, idx) =>
+      `<span class="chip">${esc(targetLabel(s.type, s.id))}<button data-rm="${idx}" title="移出多选">×</button></span>`
+    ).join('')}</div>`;
     quickPrompts = clrPrompts;
   }
 
-  const anns = graph.annotations.filter((a) => a.targetId === SELECTED.id);
-  const annHtml = anns.map((a) => `<div class="card" style="font-size:12.5px">
-    <div style="color:var(--muted)">${esc(a.kind)} · ${a.status === 'resolved' ? '已处理' : '待 AI 处理'}</div>
-    ${a.clrPrompt ? `<div style="color:var(--accent);margin:3px 0">${esc(a.clrPrompt)}</div>` : ''}
-    <div>${esc(a.text)}</div>
-  </div>`).join('');
+  const selIds = new Set(SELECTED_LIST.map((s) => s.id));
+  const anns = graph.annotations.filter((a) => {
+    const ts = Array.isArray(a.targets) && a.targets.length ? a.targets : [{ type: a.targetType, id: a.targetId }];
+    return ts.some((t) => selIds.has(t.id));
+  });
+  const annHtml = anns.map((a) => {
+    const tgtText = Array.isArray(a.targets) && a.targets.length > 1
+      ? `多选(${a.targets.map((t) => t.id).join('+')})`
+      : a.targetId;
+    return `<div class="card" style="font-size:12.5px">
+      <div style="color:var(--muted)">${esc(tgtText)} · ${esc(a.kind)} · ${a.status === 'resolved' ? '已处理' : '待 AI 处理'}</div>
+      ${a.clrPrompt ? `<div style="color:var(--accent);margin:3px 0">${esc(a.clrPrompt)}</div>` : ''}
+      <div>${esc(a.text)}</div>
+    </div>`;
+  }).join('');
 
   drawer.innerHTML = `${headerHtml}${bodyHtml}
     ${quickPrompts.length ? `<div><b style="font-size:13px">点选白话追问（点击填入下方）：</b>${quickPrompts.map((q) => `<button class="clr-btn" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
     <div style="display:flex;flex-direction:column;gap:8px">
-      <b style="font-size:13px">提交批注 / 喂养新信息</b>
+      <b style="font-size:13px">${SELECTED_LIST.length > 1 ? `针对这 ${SELECTED_LIST.length} 个对象联合批注` : '提交批注 / 喂养新信息'}</b>
       <select id="annKind">
         <option value="question">提出追问 / 质疑因果</option>
         <option value="evidence">补充真实证据 / 数据</option>
@@ -500,7 +666,13 @@ function renderDrawer() {
       <textarea id="annText" rows="3" placeholder="写下你的判断、新数据或质疑..."></textarea>
       <button class="btn primary" id="submitAnn">提交并通知 AI</button>
     </div>
-    <div><b style="font-size:13px">批注记录 (${anns.length})</b>${annHtml || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无批注</div>'}</div>`;
+    <div><b style="font-size:13px">相关批注记录 (${anns.length})</b>${annHtml || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无批注</div>'}</div>`;
+
+  const clearBtn = document.getElementById('clearSel');
+  if (clearBtn) clearBtn.onclick = () => { SELECTED_LIST = []; render(); };
+  drawer.querySelectorAll('[data-rm]').forEach((b) => {
+    b.onclick = () => { SELECTED_LIST.splice(Number(b.dataset.rm), 1); render(); };
+  });
 
   let pickedPrompt = '';
   drawer.querySelectorAll('.clr-btn').forEach((b) => {
@@ -512,9 +684,14 @@ function renderDrawer() {
     try {
       await api('/annotate', {
         method: 'POST',
-        body: JSON.stringify({ targetType: SELECTED.type, targetId: SELECTED.id, kind: document.getElementById('annKind').value, clrPrompt: pickedPrompt, text })
+        body: JSON.stringify({
+          targets: SELECTED_LIST,
+          kind: document.getElementById('annKind').value,
+          clrPrompt: pickedPrompt,
+          text
+        })
       });
-      toast('已保存，AI 运行 inbox 即可读取');
+      toast(`已保存（针对 ${SELECTED_LIST.length} 个对象），AI 运行 inbox 即可读取`);
       await refresh(true);
     } catch (err) { toast('提交失败：' + err.message); }
   };
@@ -542,17 +719,21 @@ async function refresh(force = false) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (ACTIVE_TAB !== 'dag') return;
   if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-  if (e.key === '0') { USER_MOVED_CAM = false; fitWorldBox(0, 0, WORLD_BOUNDS.w, WORLD_BOUNDS.h); }
+  if (e.key === ']') { setDrawerCollapsed(!DRAWER_COLLAPSED); return; }
+  if (ACTIVE_TAB !== 'dag') return;
+  if (e.key === '0') { USER_MOVED_CAM = false; fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY); }
   else if (e.key === '1') zoomAt(1 / CAM.k);
   else if (e.key === '=' || e.key === '+') zoomAt(1.18);
   else if (e.key === '-') zoomAt(0.84);
+  else if (e.key === 'Escape' && SELECTED_LIST.length) { SELECTED_LIST = []; render(); }
 });
 
 window.addEventListener('resize', () => {
-  if (ACTIVE_TAB === 'dag' && !USER_MOVED_CAM) fitWorldBox(0, 0, WORLD_BOUNDS.w, WORLD_BOUNDS.h);
+  if (ACTIVE_TAB === 'dag' && !USER_MOVED_CAM) fitWorldBox(WORLD_BOUNDS.minX, WORLD_BOUNDS.minY, WORLD_BOUNDS.maxX, WORLD_BOUNDS.maxY);
 });
+
+document.getElementById('toggleDrawer').onclick = () => setDrawerCollapsed(!DRAWER_COLLAPSED);
 
 document.querySelectorAll('.tab').forEach((b) => {
   b.onclick = () => {
@@ -565,10 +746,21 @@ document.querySelectorAll('.tab').forEach((b) => {
 
 document.getElementById('copyFeedback').onclick = async () => {
   const open = (STATE?.graph?.annotations || []).filter((a) => a.status === 'open');
-  const md = open.length
-    ? `### 画布反馈 (${STATE.graph.id} v${STATE.graph.version})\n` + open.map((a) => `- [${a.id}] (${a.targetType}:${a.targetId} · ${a.kind}) ${a.clrPrompt ? `[${a.clrPrompt}] ` : ''}${a.text}`).join('\n')
-    : `### 画布反馈 (${STATE.graph.id} v${STATE.graph.version})\n- 当前无新增未处理批注。`;
-  try { await navigator.clipboard.writeText(md); toast('已复制 Markdown，可贴回会话'); } catch { toast('复制失败，请手动查看 CLI inbox'); }
+  const lines = [`### 画布反馈 (${STATE.graph.id} v${STATE.graph.version})`];
+  if (SELECTED_LIST.length) {
+    lines.push(`- 当前选中对象：${SELECTED_LIST.map((s) => targetLabel(s.type, s.id)).join(' + ')}`);
+  }
+  if (open.length) {
+    for (const a of open) {
+      const ts = Array.isArray(a.targets) && a.targets.length ? a.targets : [{ type: a.targetType, id: a.targetId }];
+      const tgtDesc = ts.map((t) => targetLabel(t.type, t.id)).join(' + ');
+      lines.push(`- [${a.id}] (${tgtDesc} · ${a.kind}) ${a.clrPrompt ? `[${a.clrPrompt}] ` : ''}${a.text}`);
+    }
+  } else if (!SELECTED_LIST.length) {
+    lines.push('- 当前无新增未处理批注。');
+  }
+  try { await navigator.clipboard.writeText(lines.join('\n')); toast('已复制结构化批注，可贴回会话给 AI'); }
+  catch { toast('复制失败，请手动查看 CLI inbox'); }
 };
 
 document.getElementById('exportMd').onclick = async () => {

@@ -28,19 +28,91 @@ function segmentsIntersect(p1, p2, p3, p4) {
          ((d3 > 1e-6 && d4 < -1e-6) || (d3 < -1e-6 && d4 > 1e-6));
 }
 
-function segmentIntersectsRect(p1, p2, rx, ry, rw, rh) {
-  const [x1, y1] = p1, [x2, y2] = p2;
-  const xMin = rx + 2, xMax = rx + rw - 2, yMin = ry + 2, yMax = ry + rh - 2;
-  if (Math.max(x1, x2) < xMin || Math.min(x1, x2) > xMax || Math.max(y1, y2) < yMin || Math.min(y1, y2) > yMax) {
-    return false;
+function sampleCubicBezier(p0, c1, c2, p3, steps = 14) {
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const x = mt * mt * mt * p0[0] + 3 * mt * mt * t * c1[0] + 3 * mt * t * t * c2[0] + t * t * t * p3[0];
+    const y = mt * mt * mt * p0[1] + 3 * mt * mt * t * c1[1] + 3 * mt * t * t * c2[1] + t * t * t * p3[1];
+    pts.push([x, y]);
   }
-  const inside = (x, y) => x > xMin && x < xMax && y > yMin && y < yMax;
-  if (inside(x1, y1) || inside(x2, y2)) return true;
-  const corners = [[xMin, yMin], [xMax, yMin], [xMax, yMax], [xMin, yMax]];
-  for (let i = 0; i < 4; i++) {
-    if (segmentsIntersect(p1, p2, corners[i], corners[(i + 1) % 4])) return true;
+  return pts;
+}
+
+export function sampleSmoothCurve(pts, stepsPerSeg = 14) {
+  if (!pts || pts.length < 2) return pts || [];
+  if (pts.length === 2) {
+    const [x1, y1] = pts[0], [x2, y2] = pts[1];
+    const my = (y1 + y2) / 2;
+    return sampleCubicBezier(pts[0], [x1, my], [x2, my], pts[1], stepsPerSeg);
   }
-  return false;
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    const seg = sampleCubicBezier(p1, c1, c2, p2, stepsPerSeg);
+    if (i > 0) seg.shift();
+    out.push(...seg);
+  }
+  return out;
+}
+
+function curveClearsNodes(pts, ignoreIds, nodeRects, margin = 8) {
+  const sampled = sampleSmoothCurve(pts, 16);
+  for (let i = 1; i < sampled.length - 1; i++) {
+    const [x, y] = sampled[i];
+    for (const r of nodeRects) {
+      if (ignoreIds.has(r.id)) continue;
+      if (x > r.x1 - margin && x < r.x2 + margin && y > r.y1 - margin && y < r.y2 + margin) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function simplifyWaypoints(rawPts, ignoreIds, nodeRects) {
+  if (rawPts.length <= 2) return rawPts;
+  // Priority 1: Direct 0-bend Cubic Bezier if completely clear of all intermediate node boxes
+  const p0 = rawPts[0];
+  const pEnd = rawPts[rawPts.length - 1];
+  if (curveClearsNodes([p0, pEnd], ignoreIds, nodeRects, 8)) return [p0, pEnd];
+
+  // Priority 2: Single centered waypoint through an open corridor gap between p0 and pEnd
+  const midY = Math.round((p0[1] + pEnd[1]) / 2);
+  const midX = Math.round((p0[0] + pEnd[0]) / 2);
+  for (const dx of [0, 18, -18, 36, -36, 60, -60]) {
+    const cand = [p0, [midX + dx, midY], pEnd];
+    if (curveClearsNodes(cand, ignoreIds, nodeRects, 6)) return cand;
+  }
+
+  // Priority 3: Greedy String Pulling on Sugiyama dummy waypoints, nudging outward if spline grazes
+  const kept = [p0];
+  let cur = 0;
+  while (cur < rawPts.length - 1) {
+    let next = rawPts.length - 1;
+    while (next > cur + 1) {
+      if (curveClearsNodes([rawPts[cur], rawPts[next]], ignoreIds, nodeRects, 8)) break;
+      next--;
+    }
+    kept.push(rawPts[next]);
+    cur = next;
+  }
+  if (kept.length === 3 && !curveClearsNodes(kept, ignoreIds, nodeRects, 6)) {
+    const [a, m, b] = kept;
+    const yBelow = m[1] + NODE_H / 2 + 10;
+    const yAbove = m[1] - NODE_H / 2 - 14;
+    for (const shift of [-20, 0, 20, -40, 40]) {
+      const wrap = [a, [m[0] + shift, yBelow], [m[0] + shift, yAbove], b];
+      if (curveClearsNodes(wrap, ignoreIds, nodeRects, 4)) return wrap;
+    }
+  }
+  return kept;
 }
 
 function countPairCrossings(upper, lower, adjDown) {
@@ -358,9 +430,16 @@ export function computeSugiyamaLayout(projected) {
     else if (meta.type === 'hub') hubsOut[meta.edgeId] = { x, y, layer: layer.get(id) };
   }
 
-  // Assign staggered horizontal tracks per corridor to prevent channel crossings
-  const corridorHops = new Map();
-  const hopList = [];
+  // Stage 4: Direct Line-of-Sight Cubic Bezier + String-Pulled Smooth Spline routing
+  const nodeRects = Object.entries(nodesOut).map(([id, n]) => ({
+    id,
+    x1: n.x - NODE_W / 2,
+    y1: n.y - NODE_H / 2,
+    x2: n.x + NODE_W / 2,
+    y2: n.y + NODE_H / 2
+  }));
+
+  const routesOut = {};
   for (const [idx, ch] of edgeChains.entries()) {
     const rawPts = ch.chain.map((vid, k) => {
       const [vx, vy] = pos.get(vid);
@@ -375,47 +454,8 @@ export function computeSugiyamaLayout(projected) {
       }
       return [vx, vy];
     });
-    const hops = [];
-    for (let k = 0; k + 1 < rawPts.length; k++) {
-      const a = rawPts[k], b = rawPts[k + 1];
-      const lFrom = layer.get(ch.chain[k]);
-      const uMeta = vMeta.get(ch.chain[k]);
-      const vMetaNext = vMeta.get(ch.chain[k + 1]);
-      const yBot = pos.get(ch.chain[k])[1] - uMeta.h / 2;
-      const yTop = pos.get(ch.chain[k + 1])[1] + vMetaNext.h / 2;
-      const baseMidY = Math.round((yBot + yTop) / 2);
-      const hop = { idx, k, a, b, lFrom, baseMidY, midY: baseMidY, needsBend: Math.abs(a[0] - b[0]) > 40 };
-      hops.push(hop);
-      if (hop.needsBend) {
-        if (!corridorHops.has(lFrom)) corridorHops.set(lFrom, []);
-        corridorHops.get(lFrom).push(hop);
-      }
-    }
-    hopList.push({ ch, rawPts, hops });
-  }
-
-  for (const [lFrom, list] of corridorHops.entries()) {
-    const maxHFrom = Math.max(...orderedLayers[lFrom].map((id) => vMeta.get(id).h));
-    const maxHTo = Math.max(...orderedLayers[lFrom + 1].map((id) => vMeta.get(id).h));
-    const sharedMidY = Math.round(((yByLayer[lFrom] - maxHFrom / 2) + (yByLayer[lFrom + 1] + maxHTo / 2)) / 2);
-    list.sort((h1, h2) => {
-      const dir1 = h1.b[0] > h1.a[0] ? 1 : -1;
-      const dir2 = h2.b[0] > h2.a[0] ? 1 : -1;
-      if (dir1 !== dir2) return dir1 - dir2;
-      return dir1 > 0 ? h2.a[0] - h1.a[0] : h1.a[0] - h2.a[0];
-    });
-    const step = 10;
-    const half = ((list.length - 1) * step) / 2;
-    list.forEach((h, i) => { h.midY = Math.round(sharedMidY + half - i * step); });
-  }
-
-  const routesOut = {};
-  for (const { ch, rawPts, hops } of hopList) {
-    const pts = [rawPts[0]];
-    for (const h of hops) {
-      if (h.needsBend) pts.push([h.a[0], h.midY], [h.b[0], h.midY]);
-      pts.push(h.b);
-    }
+    const ignoreIds = new Set([ch.chain[0], ch.chain[ch.chain.length - 1]]);
+    const pts = simplifyWaypoints(rawPts, ignoreIds, nodeRects);
     if (!routesOut[ch.edgeId]) routesOut[ch.edgeId] = { inLegs: [], outLeg: null };
     if (ch.leg === 'out') routesOut[ch.edgeId].outLeg = pts;
     else routesOut[ch.edgeId].inLegs.push({ from: ch.srcId, points: pts });
@@ -449,36 +489,42 @@ export function measureLayoutQuality(layout) {
     }
   }
 
-  const segments = [];
+  const curves = [];
   for (const [edgeId, r] of Object.entries(layout.routes)) {
     for (const leg of r.inLegs) {
-      for (let i = 0; i + 1 < leg.points.length; i++) {
-        segments.push({ edgeId, owner: `${edgeId}:in:${leg.from}`, p1: leg.points[i], p2: leg.points[i + 1], src: leg.from, dst: null });
-      }
+      curves.push({ owner: `${edgeId}:in:${leg.from}`, sampled: sampleSmoothCurve(leg.points, 14) });
     }
     if (r.outLeg) {
-      for (let i = 0; i + 1 < r.outLeg.length; i++) {
-        segments.push({ edgeId, owner: `${edgeId}:out`, p1: r.outLeg[i], p2: r.outLeg[i + 1], src: null, dst: null });
-      }
+      curves.push({ owner: `${edgeId}:out`, sampled: sampleSmoothCurve(r.outLeg, 14) });
     }
   }
 
   let edgeCrossings = 0;
-  for (let i = 0; i < segments.length; i++) {
-    for (let j = i + 1; j < segments.length; j++) {
-      if (segments[i].owner === segments[j].owner) continue;
-      if (segmentsIntersect(segments[i].p1, segments[i].p2, segments[j].p1, segments[j].p2)) {
-        edgeCrossings++;
+  for (let i = 0; i < curves.length; i++) {
+    for (let j = i + 1; j < curves.length; j++) {
+      const a = curves[i].sampled, b = curves[j].sampled;
+      let crossed = false;
+      for (let p = 0; p + 1 < a.length && !crossed; p++) {
+        for (let q = 0; q + 1 < b.length && !crossed; q++) {
+          if (segmentsIntersect(a[p], a[p + 1], b[q], b[q + 1])) crossed = true;
+        }
       }
+      if (crossed) edgeCrossings++;
     }
   }
 
   let nodePenetrations = 0;
-  for (const seg of segments) {
+  for (const c of curves) {
+    const s = c.sampled;
     for (const [, n] of nodeEntries) {
-      if (segmentIntersectsRect(seg.p1, seg.p2, n.x - nodeW / 2, n.y - nodeH / 2, nodeW, nodeH)) {
-        nodePenetrations++;
+      const x1 = n.x - nodeW / 2 + 2, x2 = n.x + nodeW / 2 - 2;
+      const y1 = n.y - nodeH / 2 + 2, y2 = n.y + nodeH / 2 - 2;
+      let hit = false;
+      for (let k = 1; k < s.length - 1; k++) {
+        const [x, y] = s[k];
+        if (x > x1 && x < x2 && y > y1 && y < y2) { hit = true; break; }
       }
+      if (hit) nodePenetrations++;
     }
   }
 

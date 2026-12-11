@@ -73,6 +73,8 @@
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 30; }
   .toast.show { opacity: 1; }
   svg text { user-select: none; }
+  .cv-dim { opacity: 0.16; transition: opacity .14s ease; }
+  .cv-hi { opacity: 1; transition: opacity .14s ease; }
 </style>
 </head>
 <body>
@@ -283,27 +285,25 @@ function wasDragging() {
   return Date.now() - LAST_DRAG_TIME < 160;
 }
 
-function roundedPath(pts, radius = 16) {
+function smoothSplinePath(pts) {
   if (!pts || pts.length < 2) return '';
   if (pts.length === 2) {
     const [x1, y1] = pts[0], [x2, y2] = pts[1];
     const my = (y1 + y2) / 2;
-    return `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`;
+    return `M ${x1} ${y1} C ${x1} ${my.toFixed(1)}, ${x2} ${my.toFixed(1)}, ${x2} ${y2}`;
   }
   let d = `M ${pts[0][0]} ${pts[0][1]}`;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const prev = pts[i - 1], cur = pts[i], next = pts[i + 1];
-    const v1x = prev[0] - cur[0], v1y = prev[1] - cur[1];
-    const v2x = next[0] - cur[0], v2y = next[1] - cur[1];
-    const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
-    const r = Math.min(radius, l1 / 2, l2 / 2);
-    if (r < 1) { d += ` L ${cur[0]} ${cur[1]}`; continue; }
-    const p1x = cur[0] + (v1x / l1) * r, p1y = cur[1] + (v1y / l1) * r;
-    const p2x = cur[0] + (v2x / l2) * r, p2y = cur[1] + (v2y / l2) * r;
-    d += ` L ${p1x.toFixed(1)} ${p1y.toFixed(1)} Q ${cur[0]} ${cur[1]} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2[0]} ${p2[1]}`;
   }
-  const last = pts[pts.length - 1];
-  d += ` L ${last[0]} ${last[1]}`;
   return d;
 }
 
@@ -445,6 +445,66 @@ function renderDag(stage) {
   const nodesLayer = mk('g');
   svg.append(clustersLayer, edgesLayer, nodesLayer);
 
+  function collectChain(seedType, seedId) {
+    const hiNodes = new Set();
+    const hiEdges = new Set();
+    const qUp = [], qDown = [];
+    if (seedType === 'edge') {
+      const e = activeEdges.find((x) => x.id === seedId);
+      if (e) {
+        hiEdges.add(e.id);
+        hiNodes.add(e.to);
+        qUp.push(e.to);
+        for (const f of e.from) { hiNodes.add(f); qDown.push(f); }
+      }
+    } else {
+      hiNodes.add(seedId);
+      qUp.push(seedId);
+      qDown.push(seedId);
+    }
+    while (qUp.length) {
+      const cur = qUp.shift();
+      for (const e of activeEdges) {
+        if (e.from.includes(cur) && !hiEdges.has(e.id)) {
+          hiEdges.add(e.id);
+          if (!hiNodes.has(e.to)) { hiNodes.add(e.to); qUp.push(e.to); }
+        }
+      }
+    }
+    while (qDown.length) {
+      const cur = qDown.shift();
+      for (const e of activeEdges) {
+        if (e.to === cur && !hiEdges.has(e.id)) {
+          hiEdges.add(e.id);
+          for (const f of e.from) {
+            if (!hiNodes.has(f)) { hiNodes.add(f); qDown.push(f); }
+          }
+        }
+      }
+    }
+    return { hiNodes, hiEdges };
+  }
+
+  function applyHoverFocus(seedType, seedId) {
+    if (!seedId) {
+      svg.querySelectorAll('[data-cv-node], [data-cv-edge]').forEach((el) => {
+        el.classList.remove('cv-dim', 'cv-hi');
+      });
+      return;
+    }
+    const { hiNodes, hiEdges } = collectChain(seedType, seedId);
+    svg.querySelectorAll('[data-cv-node]').forEach((el) => {
+      const on = hiNodes.has(el.dataset.cvNode);
+      el.classList.toggle('cv-hi', on);
+      el.classList.toggle('cv-dim', !on);
+    });
+    svg.querySelectorAll('[data-cv-edge]').forEach((el) => {
+      const on = hiEdges.has(el.dataset.cvEdge);
+      el.classList.toggle('cv-hi', on);
+      el.classList.toggle('cv-dim', !on);
+    });
+  }
+
   function drawClusters() {
     clustersLayer.innerHTML = '';
     for (const g of expandedGroups) {
@@ -506,6 +566,10 @@ function renderDag(stage) {
         toggleSelect('edge', e.id, ev.shiftKey);
       };
 
+      const eg = mk('g', { 'data-cv-edge': e.id });
+      eg.onmouseenter = () => applyHoverFocus('edge', e.id);
+      eg.onmouseleave = () => applyHoverFocus(null, null);
+
       if (e.gate === 'and' && sources.length >= 2) {
         const route = useAutoRoute ? autoLayout.routes[e.id] : null;
         const hub = useAutoRoute && autoLayout.hubs?.[e.id] ? autoLayout.hubs[e.id] : null;
@@ -514,28 +578,28 @@ function renderDag(stage) {
         const hubY = hub ? hub.y : (ty + nodeH / 2 + 44);
         if (route) {
           for (const leg of route.inLegs) {
-            edgesLayer.appendChild(mk('path', { d: roundedPath(leg.points), fill: 'none', stroke, 'stroke-width': sw }));
+            eg.appendChild(mk('path', { d: smoothSplinePath(leg.points), fill: 'none', stroke, 'stroke-width': sw }));
           }
-          const dOut = roundedPath(route.outLeg);
-          edgesLayer.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
+          const dOut = smoothSplinePath(route.outLeg);
+          eg.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
           const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
           hit.onpointerdown = (ev) => ev.stopPropagation();
           hit.onclick = onSelectEdge;
-          edgesLayer.appendChild(hit);
+          eg.appendChild(hit);
         } else {
           for (const sid of sources) {
             const [fx, fy] = pos.get(sid);
             const startY = fy - nodeH / 2;
             const midY = (startY + hubY + 12) / 2;
             const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
-            edgesLayer.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
+            eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
           }
           const dOut = `M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`;
-          edgesLayer.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
+          eg.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
           const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
           hit.onpointerdown = (ev) => ev.stopPropagation();
           hit.onclick = onSelectEdge;
-          edgesLayer.appendChild(hit);
+          eg.appendChild(hit);
         }
         const g = mk('g', { style: 'cursor:pointer' });
         g.appendChild(mk('rect', { x: hubX - 20, y: hubY - 12, width: 40, height: 24, rx: 12, fill: sel ? '#1d4ed8' : '#2563eb', stroke: sel ? '#93c5fd' : 'none', 'stroke-width': 3 }));
@@ -544,15 +608,15 @@ function renderDag(stage) {
         g.appendChild(t);
         g.onpointerdown = (ev) => ev.stopPropagation();
         g.onclick = onSelectEdge;
-        edgesLayer.appendChild(g);
+        eg.appendChild(g);
       } else if (useAutoRoute && autoLayout.routes[e.id]) {
         for (const leg of autoLayout.routes[e.id].inLegs) {
-          const d = roundedPath(leg.points);
-          edgesLayer.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
+          const d = smoothSplinePath(leg.points);
+          eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
           const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
           hit.onpointerdown = (ev) => ev.stopPropagation();
           hit.onclick = onSelectEdge;
-          edgesLayer.appendChild(hit);
+          eg.appendChild(hit);
         }
       } else {
         for (const sid of sources) {
@@ -560,13 +624,14 @@ function renderDag(stage) {
           const startY = fy - nodeH / 2;
           const endY = ty + nodeH / 2 + 3;
           const d = `M ${fx} ${startY} C ${fx} ${(startY + endY) / 2}, ${tx} ${(startY + endY) / 2}, ${tx} ${endY}`;
-          edgesLayer.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
+          eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
           const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
           hit.onpointerdown = (ev) => ev.stopPropagation();
           hit.onclick = onSelectEdge;
-          edgesLayer.appendChild(hit);
+          eg.appendChild(hit);
         }
       }
+      edgesLayer.appendChild(eg);
     }
   }
 
@@ -577,7 +642,9 @@ function renderDag(stage) {
     const [x, y] = pos.get(n.id);
     const selType = n.isGroup ? 'group' : 'node';
     const sel = isSelected(selType, n.id);
-    const g = mk('g', { style: 'cursor:grab', transform: `translate(${x}, ${y})` });
+    const g = mk('g', { style: 'cursor:grab', transform: `translate(${x}, ${y})`, 'data-cv-node': n.id });
+    g.onmouseenter = () => applyHoverFocus('node', n.id);
+    g.onmouseleave = () => applyHoverFocus(null, null);
 
     if (n.isGroup) {
       g.appendChild(mk('rect', {

@@ -16,7 +16,7 @@ disable-model-invocation: true
    - 新议题运行 `cli.mjs init <file> --title <标题> --goal <终局目标>`（建议放在目标项目 `.toc/<topic>/graph.json`）。
    - 已有议题先运行 `cli.mjs status <file>`（只读极简摘要）和 `cli.mjs inbox <file>`（只读未处理批注）；需要某个节点或连线详情时再跑 `cli.mjs inspect <file> <id>`。
 2. **用 CLI 收敛因果主干与核心冲突**（按 [references/toc-rules.md](references/toc-rules.md)）：
-   - 先用 `node add` / `edge add` 搭出主干（活跃节点硬上限 ≤ 12，多因共触发用 `--gate and`，每条标题 ≤ 25 字业务白话）。
+   - 先用 `node add` / `edge add` 搭出主干（多因共触发用 `--gate and`，每条标题 ≤ 25 字业务白话，次级细节放 `--detail`）。
    - 遇到二选一僵局时，用 `cloud set` 和 `cloud add-assumption` 拆出 5 格冲突云与隐含假设，点出破局动作（`injection`）。
    - 破局动作确定后，追加 1–2 个潜在风险节点（`nbr`）和修剪动作，防止治好旧病惹出新坑。
    - **事实与假设强区分**：只有附带真实来源的节点才允许标 `--status verified`；被证伪的旧路径用 `node set-status ... --status refuted` 折叠留痕，不直接删光。

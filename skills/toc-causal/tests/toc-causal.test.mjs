@@ -38,7 +38,7 @@ test('golden case passes check and exports valid standalone Markdown + Mermaid',
   assert.match(md, /## 五、已推翻假设与历史分支/);
 });
 
-test('validateGraph fail-closes all 6 structural invariants', () => {
+test('validateGraph allows arbitrary node counts and fail-closes 5 structural invariants', () => {
   // 1. Cycle detection
   const gCycle = createEmptyGraph({ id: 'c', title: 't', goal: 'g' });
   gCycle.nodes.push(
@@ -59,15 +59,13 @@ test('validateGraph fail-closes all 6 structural invariants', () => {
   );
   assert.ok(validateGraph(gIso).some((e) => e.includes('孤立活跃节点')));
 
-  // 3. Exceeding 12 active nodes (while refuted nodes do not count toward limit)
-  const gMax = createEmptyGraph({ id: 'm', title: 't', goal: 'g' });
-  for (let i = 1; i <= 13; i++) {
-    gMax.nodes.push({ id: `n${i}`, kind: 'intermediate', label: `N${i}`, status: 'assumption', evidence: [] });
-    if (i > 1) gMax.edges.push({ id: `e${i}`, from: [`n${i - 1}`], to: `n${i}`, gate: 'single' });
+  // 3. Large graph (> 12 active nodes) is allowed without artificial cap
+  const gLarge = createEmptyGraph({ id: 'm', title: 't', goal: 'g' });
+  for (let i = 1; i <= 20; i++) {
+    gLarge.nodes.push({ id: `n${i}`, kind: 'intermediate', label: `N${i}`, status: 'assumption', evidence: [] });
+    if (i > 1) gLarge.edges.push({ id: `e${i}`, from: [`n${i - 1}`], to: `n${i}`, gate: 'single' });
   }
-  assert.ok(validateGraph(gMax).some((e) => e.includes('超过硬上限 12')));
-  gMax.nodes[12].status = 'refuted';
-  assert.equal(validateGraph(gMax).length, 0);
+  assert.equal(validateGraph(gLarge).length, 0);
 
   // 4. Verified without evidence
   const gVer = createEmptyGraph({ id: 'v', title: 't', goal: 'g' });

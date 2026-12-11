@@ -6,7 +6,6 @@ export const NODE_STATUSES = ['verified', 'assumption', 'refuted'];
 export const EDGE_GATES = ['single', 'and'];
 export const CLOUD_EDGES = ['B-D', "C-D'", "D-D'"];
 export const ANNOTATION_KINDS = ['question', 'evidence', 'objection', 'suggestion'];
-export const MAX_MAIN_NODES = 12;
 
 export const KIND_LABEL_ZH = {
   ude: '表层痛点',
@@ -143,9 +142,6 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
   }
 
   const active = activeNodes(graph);
-  if (active.length > MAX_MAIN_NODES) {
-    errors.push(`主视图活跃节点数为 ${active.length}，超过硬上限 ${MAX_MAIN_NODES}；请折叠次要节点或归档已推翻分支。`);
-  }
 
   const edgeIds = new Set();
   const connected = new Set();
@@ -226,7 +222,7 @@ export function formatStatusSummary(graph) {
   const lines = [
     `[${graph.id}] ${graph.title} (v${graph.version})`,
     `目标：${graph.goal}`,
-    `节点：活跃 ${active.length}/${MAX_MAIN_NODES} | 已推翻/归档 ${refuted.length} | 连线 ${graph.edges.length} | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
+    `节点：活跃 ${active.length} | 已推翻/归档 ${refuted.length} | 连线 ${graph.edges.length} | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
     `核心卡点：${core.length ? core.map((n) => `${n.id}(${n.label})`).join('；') : '未标定'}`,
     `破局动作：${injections.length ? injections.map((n) => `${n.id}(${n.label})`).join('；') : '未标定'}`,
     `待证假设(${openAssumptions.length})：${openAssumptions.length ? openAssumptions.map((n) => n.id).join(', ') : '无'}`,

@@ -32,3 +32,6 @@ disable-model-invocation: true
 5. **定稿归档至知识库并收尾**：
    - 用户确认定稿后，运行 `cli.mjs export <file> --out <目标知识库路径.md>`（产出不依赖本地服务的纯文本 Markdown + Mermaid `flowchart BT` + 已核实实体表 + 已推翻假设留痕），再运行 `cli.mjs stop <file>` 关闭本地服务。
    - 完成条件：归档 `.md` 文件已生成且本地服务已退出。
+6. **定稿复盘与 Skill 自进化闭环**：
+   - 完成第 5 步归档后，立即自动按 `retro` 复盘本次完整沟通记录、被推翻的旧假设、用户批注纠正与编排失误，提炼可沉淀进 `toc-causal`（规则文档 `references/toc-rules.md` 或确定性校验 `scripts/lib.mjs`）的改进提案，等用户逐条批准。
+   - 若复盘中发现同类因果判断或编排错误已重复出现、需要固化为不可再犯的硬检查，在收口点名请用户运行 `/correct` 将其沉淀为最高层级的确定性规则或门禁。

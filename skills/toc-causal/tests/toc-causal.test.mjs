@@ -386,3 +386,79 @@ test('POOGI out-of-repo KB: first-run config, freeze gates, immutable epochs, ve
     rmSync(fakeHome, { recursive: true, force: true });
   }
 });
+
+test('visual advisor Q&A loop + two-speed UDE coverage gate (soft draft warn, freeze gate + force-reason)', async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), 'toc-qa-home-'));
+  const kbRoot = join(fakeHome, 'kb');
+  const envClean = { HOME: fakeHome, TOC_KB_ROOT: '' };
+  let draftPath = '';
+  try {
+    runCli(['kb', 'config', '--set', kbRoot], false, envClean);
+    runCli(['kb', 'init', 'qa-demo', '--title', '增长转化诊断', '--goal', '跑通首单正ROI'], false, envClean);
+    draftPath = runCli(['kb', 'draft-path', 'qa-demo'], false, envClean).trim();
+
+    // 1 core_problem + 2 UDEs where only 1 UDE (50% < 70%) is covered by core_problem
+    runCli(['node', 'add', draftPath, '--id', 'c1', '--kind', 'core_problem', '--constraint-type', 'policy', '--label', '选品仍靠拍脑袋打分'], false, envClean);
+    runCli(['node', 'add', draftPath, '--id', 'u1', '--kind', 'ude', '--label', '投放前期试错周期长'], false, envClean);
+    runCli(['node', 'add', draftPath, '--id', 'u2', '--kind', 'ude', '--label', '老客复购几乎为零'], false, envClean);
+    runCli(['node', 'add', draftPath, '--id', 'm1', '--kind', 'intermediate', '--label', '缺少私域承接'], false, envClean);
+    runCli(['node', 'add', draftPath, '--id', 'inj1', '--kind', 'injection', '--subordinate', '暂停全量348条素材人工打标', '--label', '只拿Top30长跑素材做快测'], false, envClean);
+    runCli(['edge', 'add', draftPath, '--id', 'e1', '--from', 'c1', '--to', 'u1'], false, envClean);
+    runCli(['edge', 'add', draftPath, '--id', 'e2', '--from', 'm1', '--to', 'u2'], false, envClean);
+    runCli(['edge', 'add', draftPath, '--id', 'e3', '--from', 'c1', '--to', 'inj1'], false, envClean);
+
+    // Draft check passes (exit 0) with soft WARN for 50% UDE coverage
+    const chk = runCli(['check', draftPath], false, envClean);
+    assert.match(chk, /PASS/);
+    assert.match(chk, /udeCoverage 1\/2 \(50%\)/);
+    assert.match(chk, /WARN:/);
+
+    // kb freeze fails without --force-reason when UDE coverage < 70%
+    const freezeFail = runCli(['kb', 'freeze', 'qa-demo', '--solution', '快测', '--criteria', 'ROI>1', '--no-snapshot'], true, envClean);
+    assert.match(freezeFail, /仅覆盖 1\/2（50%）/);
+
+    // Add visual advisor question, answer via HTTP API, read in inbox, and ack
+    runCli([
+      'question', 'add', draftPath,
+      '--id', 'q1',
+      '--title', '确认复购断点根因',
+      '--prompt', '老客复购低，主要是因为没建私域，还是本身买量进来的就是一次性场景？',
+      '--options', '主要是买量选品就是一次性场景|主要是缺私域承接工具|两者都有但选品占比更大',
+      '--recommend', '0',
+      '--anchors', 'c1,u2'
+    ], false, envClean);
+
+    runCli(['serve', draftPath, '--daemon'], false, envClean);
+    const live = JSON.parse(readFileSync(join(dirname(draftPath), '.toc-live.json'), 'utf8'));
+    const ansRes = await fetch(`${live.url}/api/answer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-TOC-Token': live.token },
+      body: JSON.stringify({ questionId: 'q1', choice: '主要是买量选品就是一次性场景', note: '已看过去30天留存数据' })
+    });
+    assert.equal(ansRes.status, 200);
+    const inboxOut = runCli(['inbox', draftPath], false, envClean);
+    assert.match(inboxOut, /\[q1\] \(question-answer anchors\(c1,u2\)\)/);
+    assert.match(inboxOut, /主要是买量选品就是一次性场景/);
+
+    runCli(['ack', draftPath, 'q1'], false, envClean);
+    const inboxAfter = runCli(['inbox', draftPath], false, envClean);
+    assert.match(inboxAfter, /INBOX EMPTY/);
+    runCli(['stop', draftPath], false, envClean);
+
+    // Connect c1 -> m1 -> u2 so UDE coverage reaches 2/2 (100%) and freeze succeeds cleanly
+    runCli(['edge', 'add', draftPath, '--id', 'e4', '--from', 'c1', '--to', 'm1'], false, envClean);
+    const chkFull = runCli(['check', draftPath], false, envClean);
+    assert.match(chkFull, /udeCoverage 2\/2 \(100%\)/);
+    assert.doesNotMatch(chkFull, /WARN:/);
+
+    const freezeOk = runCli(['kb', 'freeze', 'qa-demo', '--solution', 'Top30快测+砍掉全量打标', '--criteria', '14天跑出2个正ROI场景', '--no-snapshot'], false, envClean);
+    assert.match(freezeOk, /OK kb freeze qa-demo -> epoch-001/);
+    const rec = JSON.parse(readFileSync(join(kbRoot, 'projects', 'qa-demo', 'epochs', 'epoch-001', 'record.json'), 'utf8'));
+    assert.equal(rec.constraints[0].constraintType, 'policy');
+    assert.equal(rec.injections[0].subordinate, '暂停全量348条素材人工打标');
+    assert.equal(rec.udeCoverage.ratio, 1);
+  } finally {
+    try { if (draftPath) runCli(['stop', draftPath]); } catch {}
+    rmSync(fakeHome, { recursive: true, force: true });
+  }
+});

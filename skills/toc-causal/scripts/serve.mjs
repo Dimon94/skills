@@ -7,8 +7,11 @@ import { fileURLToPath } from 'node:url';
 import {
   ANNOTATION_KINDS,
   CLR_PROMPTS,
+  CONSTRAINT_TYPE_LABEL_ZH,
   KIND_LABEL_ZH,
   STATUS_LABEL_ZH,
+  computeUdeCoverage,
+  computeWarnings,
   loadGraph,
   projectCollapsedGraph,
   saveGraph,
@@ -88,6 +91,9 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
             projected,
             autoLayout,
             errors: validateGraph(graph),
+            warnings: computeWarnings(graph),
+            udeCoverage: computeUdeCoverage(graph),
+            constraintTypeLabels: CONSTRAINT_TYPE_LABEL_ZH,
             clrPrompts: CLR_PROMPTS,
             kindLabels: KIND_LABEL_ZH,
             statusLabels: STATUS_LABEL_ZH,
@@ -140,6 +146,34 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
           graph.annotations.push(ann);
           saveGraph(absGraph, graph, `新增画布批注 ${ann.id}（${ann.targetId}）`);
           sendJson(res, 200, { ok: true, annotation: ann, version: graph.version });
+        } catch (err) {
+          sendJson(res, 400, { error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/answer') {
+        try {
+          const body = await readBody(req);
+          const { questionId, choice, note } = body;
+          if (!questionId || !choice || !String(choice).trim()) {
+            sendJson(res, 400, { error: 'questionId and choice are required' });
+            return;
+          }
+          const { graph } = loadGraph(absGraph);
+          const q = (graph.questions || []).find((x) => x.id === String(questionId));
+          if (!q) {
+            sendJson(res, 404, { error: `找不到顾问追问：${questionId}` });
+            return;
+          }
+          q.status = 'answered';
+          q.answer = {
+            choice: String(choice).trim(),
+            note: note ? String(note).trim() : '',
+            answeredAt: new Date().toISOString()
+          };
+          saveGraph(absGraph, graph, `回答顾问追问 ${q.id}`);
+          sendJson(res, 200, { ok: true, question: q, version: graph.version });
         } catch (err) {
           sendJson(res, 400, { error: err.message });
         }

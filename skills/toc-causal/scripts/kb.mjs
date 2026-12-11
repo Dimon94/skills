@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { activeNodes, createEmptyGraph, loadGraph, saveGraph, validateGraph } from './lib.mjs';
+import { activeNodes, computeUdeCoverage, createEmptyGraph, loadGraph, saveGraph, validateGraph } from './lib.mjs';
 import { exportMarkdown } from './export-md.mjs';
 
 export const CONFIG_FILE = join(homedir(), '.config', 'toc-causal', 'config.json');
@@ -103,7 +103,7 @@ export function kbInit({ project, title, goal, fromGraph }) {
   return { pDir, draftPath: dPath, index };
 }
 
-export function kbFreeze({ project, solution, criteria }) {
+export function kbFreeze({ project, solution, criteria, forceReason = '' }) {
   const kbRoot = requireKbRoot();
   const { pDir, idxPath, index } = loadProjectIndex(project, kbRoot);
   const dPath = join(pDir, 'draft', 'graph.json');
@@ -113,11 +113,18 @@ export function kbFreeze({ project, solution, criteria }) {
   const active = activeNodes(graph);
   const coreProblems = active.filter((n) => n.kind === 'core_problem');
   const injections = active.filter((n) => n.kind === 'injection');
+  const cov = computeUdeCoverage(graph);
 
   if (coreProblems.length === 0) errs.push('冻结门禁失败：至少需要 1 个活跃的核心卡点（core_problem）。');
   if (injections.length === 0) errs.push('冻结门禁失败：至少需要 1 个活跃的破局动作（injection）。');
   if (!solution || !String(solution).trim()) errs.push('冻结门禁失败：缺少必填 --solution（锁定的解决方案）。');
   if (!criteria || !String(criteria).trim()) errs.push('冻结门禁失败：缺少必填 --criteria（事后判定约束是否解除的验收标准）。');
+  if (cov.totalUdes > 0 && cov.coreCount > 0 && cov.ratio < 0.7 && !String(forceReason || '').trim()) {
+    const pct = Math.round(cov.ratio * 100);
+    errs.push(
+      `冻结门禁失败：核心卡点仅覆盖 ${cov.coveredUdes}/${cov.totalUdes}（${pct}%）项表层痛点（要求 ≥70%，未覆盖：${cov.uncoveredIds.join(', ')}）；请继续深挖共同根因，或传 --force-reason 留痕例外。`
+    );
+  }
   if (errs.length) {
     throw new Error(`无法冻结现状基线：\n${errs.map((e) => '  - ' + e).join('\n')}`);
   }
@@ -138,8 +145,20 @@ export function kbFreeze({ project, solution, criteria }) {
     frozenAt: now,
     supersedes,
     graphVersion: graph.version,
-    constraints: coreProblems.map((n) => ({ id: n.id, label: n.label, status: n.status })),
-    injections: injections.map((n) => ({ id: n.id, label: n.label, status: n.status })),
+    udeCoverage: cov,
+    forceReason: String(forceReason || '').trim() || null,
+    constraints: coreProblems.map((n) => ({
+      id: n.id,
+      label: n.label,
+      status: n.status,
+      constraintType: n.constraintType || null
+    })),
+    injections: injections.map((n) => ({
+      id: n.id,
+      label: n.label,
+      status: n.status,
+      subordinate: n.subordinate || ''
+    })),
     solution: String(solution).trim(),
     criteria: String(criteria).trim(),
     verification: null
@@ -247,6 +266,7 @@ export function kbVerify({ project, epochId, outcome, evidence, note = '' }) {
       .map((g) => ({ ...g, nodeIds: g.nodeIds.filter((id) => !resolvedIds.has(id)) }))
       .filter((g) => g.nodeIds.length >= 2);
     nextDraft.annotations = [];
+    nextDraft.questions = [];
     saveGraph(dPath, nextDraft, `基于 ${targetId}（约束已解除）派生下一纪元草稿`, { resetLayout: true });
     index.draftParentEpoch = targetId;
   } else {

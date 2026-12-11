@@ -3,9 +3,16 @@ import { dirname, resolve } from 'node:path';
 
 export const NODE_KINDS = ['ude', 'intermediate', 'core_problem', 'injection', 'desirable_effect', 'nbr'];
 export const NODE_STATUSES = ['verified', 'assumption', 'refuted'];
+export const CONSTRAINT_TYPES = ['policy', 'physical'];
 export const EDGE_GATES = ['single', 'and'];
 export const CLOUD_EDGES = ['B-D', "C-D'", "D-D'"];
 export const ANNOTATION_KINDS = ['question', 'evidence', 'objection', 'suggestion'];
+export const QUESTION_STATUSES = ['open', 'answered', 'closed'];
+
+export const CONSTRAINT_TYPE_LABEL_ZH = {
+  policy: '政策/规则卡点',
+  physical: '资源/产能卡点'
+};
 
 export const KIND_LABEL_ZH = {
   ude: '表层痛点',
@@ -42,6 +49,7 @@ export function createEmptyGraph({ id, title, goal }) {
     layout: {},
     cloud: null,
     annotations: [],
+    questions: [],
     history: [{ version: 1, at: now, summary: '初始化因果图谱' }]
   };
 }
@@ -59,6 +67,7 @@ export function loadGraph(filePath) {
   data.groups = Array.isArray(data.groups) ? data.groups : [];
   data.layout = data.layout && typeof data.layout === 'object' ? data.layout : {};
   data.annotations = Array.isArray(data.annotations) ? data.annotations : [];
+  data.questions = Array.isArray(data.questions) ? data.questions : [];
   data.history = Array.isArray(data.history) ? data.history : [];
   return { abs, dir: dirname(abs), graph: data };
 }
@@ -170,6 +179,9 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
     if (n.status === 'verified' && (!Array.isArray(n.evidence) || n.evidence.length === 0)) {
       errors.push(`节点 ${n.id} 标记为 verified 但缺少 evidence；请用 evidence add 补充证据或改回 assumption。`);
     }
+    if (n.constraintType && !CONSTRAINT_TYPES.includes(n.constraintType)) {
+      errors.push(`节点 ${n.id} 的 constraintType="${n.constraintType}" 非法，允许值：${CONSTRAINT_TYPES.join(', ')}`);
+    }
   }
 
   const active = activeNodes(graph);
@@ -275,7 +287,71 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
     }
   }
 
+  const questions = Array.isArray(graph.questions) ? graph.questions : [];
+  const qIds = new Set();
+  for (const q of questions) {
+    if (!q.id || typeof q.id !== 'string') {
+      errors.push('存在缺少有效 id 的顾问追问（question）。');
+      continue;
+    }
+    if (qIds.has(q.id)) errors.push(`顾问追问 ID 重复：${q.id}`);
+    qIds.add(q.id);
+    if (!q.prompt || !String(q.prompt).trim()) errors.push(`顾问追问 ${q.id} 缺少 prompt。`);
+    if (!Array.isArray(q.options) || q.options.length < 2) {
+      errors.push(`顾问追问 ${q.id} 至少需要 2 个可选项（options）。`);
+    }
+    if (!QUESTION_STATUSES.includes(q.status)) {
+      errors.push(`顾问追问 ${q.id} 的 status="${q.status}" 非法，允许值：${QUESTION_STATUSES.join(', ')}`);
+    }
+  }
+
   return errors;
+}
+
+export function computeUdeCoverage(graph) {
+  const active = activeNodes(graph);
+  const activeIds = new Set(active.map((n) => n.id));
+  const udes = active.filter((n) => n.kind === 'ude');
+  const cores = active.filter((n) => n.kind === 'core_problem');
+  const adj = new Map([...activeIds].map((id) => [id, []]));
+  for (const e of graph.edges || []) {
+    if (!activeIds.has(e.to)) continue;
+    for (const f of e.from || []) {
+      if (activeIds.has(f)) adj.get(f).push(e.to);
+    }
+  }
+  const visited = new Set(cores.map((n) => n.id));
+  const queue = [...visited];
+  while (queue.length) {
+    const u = queue.shift();
+    for (const v of adj.get(u) || []) {
+      if (!visited.has(v)) {
+        visited.add(v);
+        queue.push(v);
+      }
+    }
+  }
+  const coveredUdes = udes.filter((u) => visited.has(u.id)).length;
+  const uncoveredIds = udes.filter((u) => !visited.has(u.id)).map((u) => u.id);
+  return {
+    totalUdes: udes.length,
+    coveredUdes,
+    uncoveredIds,
+    ratio: udes.length === 0 ? null : coveredUdes / udes.length,
+    coreCount: cores.length
+  };
+}
+
+export function computeWarnings(graph) {
+  const warnings = [];
+  const cov = computeUdeCoverage(graph);
+  if (cov.totalUdes > 0 && cov.coreCount > 0 && cov.ratio < 0.7) {
+    const pct = Math.round(cov.ratio * 100);
+    warnings.push(
+      `核心卡点仅覆盖 ${cov.coveredUdes}/${cov.totalUdes}（${pct}%）项表层痛点（建议 ≥70%，未覆盖：${cov.uncoveredIds.join(', ')}）；可继续通过画布顾问追问深挖共同根因。`
+    );
+  }
+  return warnings;
 }
 
 export function rollupGroupState(members) {
@@ -390,18 +466,28 @@ export function formatStatusSummary(graph) {
   const injections = active.filter((n) => n.kind === 'injection');
   const openAssumptions = active.filter((n) => n.status === 'assumption');
   const openInbox = (graph.annotations || []).filter((a) => a.status === 'open');
+  const openQuestions = (graph.questions || []).filter((q) => q.status === 'open');
+  const answeredQuestions = (graph.questions || []).filter((q) => q.status === 'answered');
   const groups = graph.groups || [];
   const collapsedCount = groups.filter((g) => g.collapsed).length;
+  const cov = computeUdeCoverage(graph);
+  const warnings = computeWarnings(graph);
   const errors = validateGraph(graph);
+  const fmtCore = (n) => `${n.id}(${n.label}${n.constraintType ? ` · ${CONSTRAINT_TYPE_LABEL_ZH[n.constraintType]}` : ''})`;
+  const fmtInj = (n) => `${n.id}(${n.label}${n.subordinate ? ` | 停做：${n.subordinate}` : ''})`;
+  const covLine = cov.totalUdes > 0
+    ? `${cov.coveredUdes}/${cov.totalUdes} (${Math.round(cov.ratio * 100)}%)${cov.ratio < 0.7 ? ' [低于70%建议继续深挖]' : ''}`
+    : '暂无表层痛点(ude)';
   const lines = [
     `[${graph.id}] ${graph.title} (v${graph.version})`,
     `目标：${graph.goal}`,
     `节点：活跃 ${active.length} | 已推翻/归档 ${refuted.length} | 连线 ${graph.edges.length} | 逻辑块 ${groups.length}(收起 ${collapsedCount}) | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
-    `核心卡点：${core.length ? core.map((n) => `${n.id}(${n.label})`).join('；') : '未标定'}`,
-    `破局动作：${injections.length ? injections.map((n) => `${n.id}(${n.label})`).join('；') : '未标定'}`,
+    `核心卡点：${core.length ? core.map(fmtCore).join('；') : '未标定'}`,
+    `痛点覆盖率：${covLine}`,
+    `破局动作：${injections.length ? injections.map(fmtInj).join('；') : '未标定'}`,
     `待证假设(${openAssumptions.length})：${openAssumptions.length ? openAssumptions.map((n) => n.id).join(', ') : '无'}`,
-    `未读批注：${openInbox.length} 条${openInbox.length ? '（运行 inbox 查看）' : ''}`,
-    `校验状态：${errors.length === 0 ? 'PASS' : `FAIL (${errors.length} 项，运行 check 查看)`}`
+    `顾问追问：待答 ${openQuestions.length} | 已答待消费 ${answeredQuestions.length} | 未读批注 ${openInbox.length}${(openInbox.length + answeredQuestions.length) ? '（运行 inbox 查看）' : ''}`,
+    `校验状态：${errors.length === 0 ? (warnings.length ? `PASS (${warnings.length} 项软提示)` : 'PASS') : `FAIL (${errors.length} 项，运行 check 查看)`}`
   ];
   return lines.join('\n');
 }

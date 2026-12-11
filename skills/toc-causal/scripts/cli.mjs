@@ -8,11 +8,14 @@ import { fileURLToPath } from 'node:url';
 import {
   ANNOTATION_KINDS,
   CLOUD_EDGES,
+  CONSTRAINT_TYPES,
   EDGE_GATES,
   KIND_LABEL_ZH,
   NODE_KINDS,
   NODE_STATUSES,
   STATUS_LABEL_ZH,
+  computeUdeCoverage,
+  computeWarnings,
   createEmptyGraph,
   formatStatusSummary,
   loadGraph,
@@ -78,8 +81,8 @@ function printHelp() {
   node cli.mjs check <file>
   node cli.mjs export <file> [--out <mdFile>]
 
-  node cli.mjs node add <file> --id <id> --kind <${NODE_KINDS.join('|')}> --label <白话标题> [--status <${NODE_STATUSES.join('|')}>] [--detail <说明>] [--source <来源> --evidence <摘要>]
-  node cli.mjs node set-status <file> <id> --status <${NODE_STATUSES.join('|')}> [--source <来源> --evidence <摘要>] [--archive]
+  node cli.mjs node add <file> --id <id> --kind <${NODE_KINDS.join('|')}> --label <白话标题> [--status <${NODE_STATUSES.join('|')}>] [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>] [--detail <说明>] [--source <来源> --evidence <摘要>]
+  node cli.mjs node set-status <file> <id> --status <${NODE_STATUSES.join('|')}> [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>] [--source <来源> --evidence <摘要>] [--archive]
   node cli.mjs node rm <file> <id>
 
   node cli.mjs edge add <file> --id <id> --from <id1[,id2]> --to <id> [--gate <${EDGE_GATES.join('|')}>] [--note <说明>]
@@ -95,8 +98,12 @@ function printHelp() {
   node cli.mjs cloud set <file> --goal <A> --need-b <B> --need-c <C> --action-d <D> --action-d-prime <D'>
   node cli.mjs cloud add-assumption <file> --id <id> --edge <${CLOUD_EDGES.join('|')}> --text <假设> [--status <${NODE_STATUSES.join('|')}>] [--injection <破局动作>]
 
+  node cli.mjs question add <file> --id <id> --prompt <白话追问> --options <项1|项2|项3> [--title <短标题>] [--recommend <索引>] [--anchors <id1,id2>] [--intent <意图>] [--no-custom]
+  node cli.mjs question list <file>
+  node cli.mjs question close <file> <qId>
+
   node cli.mjs inbox <file>
-  node cli.mjs ack <file> <annId>
+  node cli.mjs ack <file> <annId|qId>
 
   node cli.mjs serve <file> [--port <p>] [--daemon] [--open]
   node cli.mjs snapshot <file> [--out <pngFile>]
@@ -107,7 +114,7 @@ function printHelp() {
   node cli.mjs kb status <project>
   node cli.mjs kb list <project>
   node cli.mjs kb draft-path <project>
-  node cli.mjs kb freeze <project> --solution <锁定方案> --criteria <验收标准> [--no-snapshot]
+  node cli.mjs kb freeze <project> --solution <锁定方案> --criteria <验收标准> [--force-reason <例外原因>] [--no-snapshot]
   node cli.mjs kb verify <project> --outcome <resolved|unresolved> --evidence <真实结果> [--epoch <id>] [--note <说明>]`);
 }
 
@@ -197,7 +204,11 @@ async function main() {
       for (const e of errs) console.error(`  - ${e}`);
       process.exit(1);
     }
-    console.log(`PASS [${graph.id}] v${graph.version} (${graph.nodes.length} nodes, ${graph.edges.length} edges)`);
+    const cov = computeUdeCoverage(graph);
+    const warnings = computeWarnings(graph);
+    const covStr = cov.totalUdes > 0 ? `, udeCoverage ${cov.coveredUdes}/${cov.totalUdes} (${Math.round(cov.ratio * 100)}%)` : '';
+    console.log(`PASS [${graph.id}] v${graph.version} (${graph.nodes.length} nodes, ${graph.edges.length} edges${covStr})`);
+    for (const w of warnings) console.log(`WARN: ${w}`);
     return;
   }
 
@@ -231,7 +242,7 @@ async function main() {
       if (flags.source && flags.evidence) {
         evidence.push({ id: `ev-${id}-1`, source: String(flags.source), summary: String(flags.evidence), author: 'agent' });
       }
-      graph.nodes.push({
+      const nodeObj = {
         id,
         kind,
         label,
@@ -239,7 +250,14 @@ async function main() {
         status,
         evidence,
         archived: Boolean(flags.archive)
-      });
+      };
+      if (flags['constraint-type'] && flags['constraint-type'] !== true) {
+        nodeObj.constraintType = String(flags['constraint-type']);
+      }
+      if (flags.subordinate && flags.subordinate !== true) {
+        nodeObj.subordinate = String(flags.subordinate);
+      }
+      graph.nodes.push(nodeObj);
       assertWriteValid(graph);
       saveGraph(pos[0], graph, `新增节点 ${id}（${label}）`, { resetLayout: true });
       console.log(`OK node add ${id} (v${graph.version})`);
@@ -251,6 +269,12 @@ async function main() {
       const node = graph.nodes.find((n) => n.id === pos[1]);
       if (!node) fail(`找不到节点：${pos[1]}`);
       node.status = requireFlag(flags, 'status', NODE_STATUSES.join('|'));
+      if (flags['constraint-type'] && flags['constraint-type'] !== true) {
+        node.constraintType = String(flags['constraint-type']);
+      }
+      if (flags.subordinate && flags.subordinate !== true) {
+        node.subordinate = String(flags.subordinate);
+      }
       if (flags.archive) node.archived = true;
       if (flags.source && flags.evidence) {
         node.evidence = node.evidence || [];
@@ -417,13 +441,75 @@ async function main() {
     fail(`未知 cloud 子命令：${sub || '(空)'}`);
   }
 
+  if (cmd === 'question') {
+    const sub = argv[1];
+    const { pos, flags } = parseFlags(argv.slice(2));
+    if (sub === 'add') {
+      if (!pos[0]) fail('用法：question add <file> --id <id> --prompt <问题> --options <项1|项2>');
+      const { graph } = loadGraph(pos[0]);
+      const id = requireFlag(flags, 'id', '追问唯一 ID');
+      const prompt = requireFlag(flags, 'prompt', '面向业务方的白话追问');
+      const options = requireFlag(flags, 'options', '用 | 分隔的选项').split('|').map((s) => s.trim()).filter(Boolean);
+      const title = flags.title && flags.title !== true ? String(flags.title) : prompt.slice(0, 18);
+      const recommendedIndex = flags.recommend !== undefined && flags.recommend !== true ? Number(flags.recommend) : 0;
+      const anchorIds = flags.anchors && flags.anchors !== true
+        ? String(flags.anchors).split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+      const intent = flags.intent && flags.intent !== true ? String(flags.intent) : '';
+      graph.questions = graph.questions || [];
+      graph.questions.push({
+        id,
+        title,
+        prompt,
+        options,
+        recommendedIndex: Number.isFinite(recommendedIndex) ? recommendedIndex : 0,
+        anchorIds,
+        intent,
+        allowCustom: !flags['no-custom'],
+        status: 'open',
+        answer: null,
+        createdAt: new Date().toISOString()
+      });
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `新增顾问追问 ${id}`);
+      console.log(`OK question add ${id} (v${graph.version})`);
+      return;
+    }
+    if (sub === 'list') {
+      if (!pos[0]) fail('用法：question list <file>');
+      const { graph } = loadGraph(pos[0]);
+      const qs = graph.questions || [];
+      if (!qs.length) {
+        console.log('QUESTIONS EMPTY (0)');
+        return;
+      }
+      for (const q of qs) {
+        const ans = q.answer ? ` -> 已选：${q.answer.choice}${q.answer.note ? `（补充：${q.answer.note}）` : ''}` : '';
+        console.log(`[${q.id}] (${q.status}) ${q.title} | ${q.prompt}${ans}`);
+      }
+      return;
+    }
+    if (sub === 'close') {
+      if (!pos[0] || !pos[1]) fail('用法：question close <file> <qId>');
+      const { graph } = loadGraph(pos[0]);
+      const q = (graph.questions || []).find((x) => x.id === pos[1]);
+      if (!q) fail(`找不到追问：${pos[1]}`);
+      q.status = 'closed';
+      saveGraph(pos[0], graph, `关闭顾问追问 ${q.id}`);
+      console.log(`OK question close ${q.id} (v${graph.version})`);
+      return;
+    }
+    fail(`未知 question 子命令：${sub || '(空)'}`);
+  }
+
   if (cmd === 'inbox') {
     const { pos } = parseFlags(argv.slice(1));
     if (!pos[0]) fail('缺少图谱文件路径：<file>');
     const { graph } = loadGraph(pos[0]);
     const open = graph.annotations.filter((a) => a.status === 'open');
-    if (!open.length) {
-      console.log('INBOX EMPTY (0 open annotations)');
+    const answered = (graph.questions || []).filter((q) => q.status === 'answered');
+    if (!open.length && !answered.length) {
+      console.log('INBOX EMPTY (0 open annotations, 0 answered questions)');
       return;
     }
     const fmtTarget = (t) => {
@@ -442,6 +528,11 @@ async function main() {
       }
       return `${t.type}:${t.id}`;
     };
+    for (const q of answered) {
+      const anchors = q.anchorIds?.length ? ` anchors(${q.anchorIds.join(',')})` : '';
+      const note = q.answer?.note ? ` | 补充：${q.answer.note}` : '';
+      console.log(`[${q.id}] (question-answer${anchors}) ${q.prompt} => ${q.answer?.choice || ''}${note}`);
+    }
     for (const a of open) {
       const targetStr = Array.isArray(a.targets) && a.targets.length > 1
         ? `multi(${a.targets.map(fmtTarget).join(' + ')})`
@@ -453,14 +544,23 @@ async function main() {
 
   if (cmd === 'ack') {
     const { pos } = parseFlags(argv.slice(1));
-    if (!pos[0] || !pos[1]) fail('用法：ack <file> <annId>');
+    if (!pos[0] || !pos[1]) fail('用法：ack <file> <annId|qId>');
     const { graph } = loadGraph(pos[0]);
     const ann = graph.annotations.find((a) => a.id === pos[1]);
-    if (!ann) fail(`找不到批注：${pos[1]}`);
-    ann.status = 'resolved';
-    saveGraph(pos[0], graph, `处理批注 ${ann.id}`);
-    console.log(`OK ack ${ann.id} (v${graph.version})`);
-    return;
+    if (ann) {
+      ann.status = 'resolved';
+      saveGraph(pos[0], graph, `处理批注 ${ann.id}`);
+      console.log(`OK ack ${ann.id} (v${graph.version})`);
+      return;
+    }
+    const q = (graph.questions || []).find((x) => x.id === pos[1]);
+    if (q) {
+      q.status = 'closed';
+      saveGraph(pos[0], graph, `消费顾问追问回答 ${q.id}`);
+      console.log(`OK ack ${q.id} (v${graph.version})`);
+      return;
+    }
+    fail(`找不到批注或追问：${pos[1]}`);
   }
 
   if (cmd === 'serve') {
@@ -572,7 +672,8 @@ async function main() {
       if (!pos[0]) fail('用法：kb freeze <project> --solution <方案> --criteria <验收标准>');
       const solution = requireFlag(flags, 'solution', '锁定的解决方案');
       const criteria = requireFlag(flags, 'criteria', '事后判定约束是否解除的验收标准');
-      const res = kbFreeze({ project: pos[0], solution, criteria });
+      const forceReason = flags['force-reason'] && flags['force-reason'] !== true ? String(flags['force-reason']) : '';
+      const res = kbFreeze({ project: pos[0], solution, criteria, forceReason });
       if (!flags['no-snapshot']) {
         const chromePaths = [
           '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

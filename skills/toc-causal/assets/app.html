@@ -75,6 +75,30 @@
   svg text { user-select: none; }
   .cv-dim { opacity: 0.16; transition: opacity .14s ease; }
   .cv-hi { opacity: 1; transition: opacity .14s ease; }
+  .qa-trigger { display: none; border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; font-weight: 600; }
+  .qa-trigger.has-open { display: inline-flex; align-items: center; gap: 6px; }
+  .qa-badge { background: #2563eb; color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 999px; }
+  .qa-panel { position: absolute; right: 16px; top: 14px; width: 390px; max-height: calc(100% - 76px); background: rgba(255,255,255,.98); backdrop-filter: blur(10px); border: 1px solid #cbd5e1; border-radius: 14px; box-shadow: 0 12px 32px rgba(15,23,42,.14); z-index: 12; display: none; flex-direction: column; overflow: hidden; }
+  .qa-panel.open { display: flex; }
+  .qa-head { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; background: #f8fafc; }
+  .qa-head h3 { margin: 0; font-size: 14px; color: var(--text); }
+  .qa-body { padding: 12px 14px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+  .qa-card { border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; background: #fff; transition: border-color .15s, box-shadow .15s; }
+  .qa-card:hover { border-color: #93c5fd; box-shadow: 0 2px 8px rgba(37,99,235,.08); }
+  .qa-card.answered { border-color: #bbf7d0; background: #f0fdf4; }
+  .qa-qtitle { font-size: 12px; font-weight: 700; color: var(--accent); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
+  .qa-prompt { font-size: 13px; color: var(--text); line-height: 1.5; margin-bottom: 9px; font-weight: 500; }
+  .qa-opts { display: flex; flex-direction: column; gap: 6px; }
+  .qa-opt { text-align: left; border: 1px solid var(--border); background: #fff; border-radius: 8px; padding: 7px 10px; font-size: 12.5px; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; transition: all .12s; }
+  .qa-opt:hover { border-color: var(--accent); background: #eff6ff; }
+  .qa-opt.picked { border-color: #16a34a; background: #dcfce7; color: #166534; font-weight: 600; }
+  .qa-rec { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: #dbeafe; color: #1d4ed8; font-weight: 600; flex-shrink: 0; }
+  .qa-note { margin-top: 8px; display: flex; gap: 6px; }
+  .qa-note input { font-size: 12px; padding: 6px 8px; }
+  .qa-foot { padding: 10px 14px; border-top: 1px solid var(--border); background: #f8fafc; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .cov-pill { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .cov-pill.ok { background: #ecfdf5; color: #15803d; }
+  .cov-pill.warn { background: #fffbeb; color: #b45309; }
 </style>
 </head>
 <body>
@@ -90,9 +114,10 @@
     <button class="tab" data-tab="refuted">已推翻历史</button>
   </div>
   <div class="actions">
+    <button class="btn qa-trigger" id="btnAdvisorQa" title="打开顾问追问卡片">顾问追问 <span class="qa-badge" id="qaCount">0</span></button>
     <button class="btn" id="btnTopFit" title="一键居中适应画面 (0)">居中适应</button>
     <button class="btn" id="btnCollapseVerified" title="一键收起全为已核实的逻辑块">收起已核实块</button>
-    <button class="btn" id="copyFeedback">复制批注给 AI</button>
+    <button class="btn" id="copyFeedback">复制反馈给 AI</button>
     <button class="btn primary" id="exportMd">导出知识库归档</button>
     <button class="btn" id="toggleDrawer" title="收起/展开侧栏 (])">展开侧栏</button>
   </div>
@@ -100,6 +125,17 @@
 <div class="epoch-banner" id="epochBanner"></div>
 <main>
   <section class="stage" id="stage"></section>
+  <div class="qa-panel" id="qaPanel">
+    <div class="qa-head">
+      <h3>顾问追问 · 帮我确认几个关键细节</h3>
+      <button class="btn" id="closeQaPanel" style="padding:3px 8px;font-size:12px">收起</button>
+    </div>
+    <div class="qa-body" id="qaBody"></div>
+    <div class="qa-foot">
+      <span id="qaStatusText" style="font-size:12px;color:var(--muted)">点选即保存</span>
+      <button class="btn primary" id="copyQaFeedback">复制回答发给 AI</button>
+    </div>
+  </div>
   <aside class="drawer collapsed" id="drawer">
     <div style="color:var(--muted);font-size:13px;line-height:1.6">
       <div>点击任意<b>节点</b>、<b>逻辑块</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
@@ -111,12 +147,14 @@
 <script>
 const TOKEN = '__TOC_TOKEN__';
 const IS_SNAPSHOT = new URLSearchParams(location.search).get('snapshot') === '1';
+const FORCE_QA_OPEN = new URLSearchParams(location.search).get('qa') === '1';
 if (IS_SNAPSHOT) document.body.classList.add('snapshot-mode');
 
 let STATE = null;
 let ACTIVE_TAB = 'dag';
 let SELECTED_LIST = [];
 let DRAWER_COLLAPSED = true;
+let QA_PANEL_OPEN = FORCE_QA_OPEN;
 let VIEWING_EPOCH = '';
 
 const CAM = { x: 0, y: 0, k: 1 };
@@ -419,6 +457,10 @@ function renderDag(stage) {
   const NS = 'http://www.w3.org/2000/svg';
   const mk = (tag, attrs = {}) => { const n = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); return n; };
 
+  const cov = STATE.udeCoverage;
+  const covHtml = cov && cov.totalUdes > 0
+    ? `<span class="cov-pill ${cov.ratio >= 0.7 ? 'ok' : 'warn'}">痛点覆盖 ${cov.coveredUdes}/${cov.totalUdes} (${Math.round(cov.ratio * 100)}%)</span>`
+    : '';
   stage.innerHTML = `
     <div id="cv-vp"><div id="cv-world"></div></div>
     <div class="legend-bar">
@@ -426,6 +468,7 @@ function renderDag(stage) {
       <span><i class="dot" style="background:var(--assumption)"></i>待验证假设</span>
       <span><i class="dot" style="background:var(--accent)"></i><b>且</b> 门 / 折叠逻辑块</span>
       <span>虚线红箭头：潜在风险</span>
+      ${covHtml}
     </div>
     <div class="zoom-hud">
       <button class="zoom-btn" id="btn-zoom-out" title="缩小 (-)">－</button>
@@ -693,9 +736,12 @@ function renderDag(stage) {
     }));
 
     const fo = mk('foreignObject', { x: -nodeW / 2, y: -nodeH / 2, width: nodeW, height: nodeH });
+    const cTypeLabel = n.constraintType && STATE.constraintTypeLabels?.[n.constraintType]
+      ? ` · ${STATE.constraintTypeLabels[n.constraintType]}`
+      : '';
     const metaTxt = n.isGroup
       ? `逻辑块 · ${n.memberCount} 节点 · ${statusLabels[n.status] || n.status}`
-      : `${kindLabels[n.kind] || n.kind} · ${statusLabels[n.status] || n.status}`;
+      : `${kindLabels[n.kind] || n.kind}${cTypeLabel} · ${statusLabels[n.status] || n.status}`;
     fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="node-fo">
       <div class="node-meta${n.isGroup ? ' group-meta' : ''}">${esc(metaTxt)}</div>
       <div class="node-title">${esc(n.label)}</div>
@@ -1071,6 +1117,115 @@ function renderEpochBar() {
   }
 }
 
+function renderQaPanel() {
+  const qs = (STATE?.graph?.questions || []).filter((q) => q.status === 'open' || q.status === 'answered');
+  const openCount = qs.filter((q) => q.status === 'open').length;
+  const answeredCount = qs.filter((q) => q.status === 'answered').length;
+  const btn = document.getElementById('btnAdvisorQa');
+  const countEl = document.getElementById('qaCount');
+  const panel = document.getElementById('qaPanel');
+  const body = document.getElementById('qaBody');
+  const statusText = document.getElementById('qaStatusText');
+
+  if (!qs.length || STATE?.readonly) {
+    btn.classList.remove('has-open');
+    panel.classList.remove('open');
+    return;
+  }
+  btn.classList.add('has-open');
+  countEl.textContent = openCount > 0 ? String(openCount) : `✓${answeredCount}`;
+  panel.classList.toggle('open', QA_PANEL_OPEN);
+  statusText.textContent = `已答 ${answeredCount}/${qs.length} 题`;
+
+  body.innerHTML = qs.map((q, idx) => {
+    const picked = q.answer?.choice || '';
+    const noteVal = q.answer?.note || '';
+    const optsHtml = (q.options || []).map((opt, oi) => {
+      const isPicked = picked === opt;
+      const isRec = oi === Number(q.recommendedIndex);
+      return `<button class="qa-opt${isPicked ? ' picked' : ''}" data-qid="${esc(q.id)}" data-opt="${esc(opt)}">
+        <span>${isPicked ? '✓ ' : ''}${esc(opt)}</span>
+        ${isRec ? '<span class="qa-rec">推荐</span>' : ''}
+      </button>`;
+    }).join('');
+    const customHtml = q.allowCustom !== false
+      ? `<div class="qa-note">
+          <input type="text" class="qa-note-input" data-qid="${esc(q.id)}" placeholder="补充一句业务背景或自定义说法（可选）" value="${esc(noteVal)}" />
+          <button class="btn qa-note-save" data-qid="${esc(q.id)}" style="padding:5px 9px;font-size:12px">保存</button>
+        </div>`
+      : '';
+    return `<div class="qa-card${q.status === 'answered' ? ' answered' : ''}" data-anchors="${esc((q.anchorIds || []).join(','))}">
+      <div class="qa-qtitle">
+        <span>Q${idx + 1} · ${esc(q.title || '关键确认')}</span>
+        <span>${q.status === 'answered' ? '已确认 ✓' : '待你拍板'}</span>
+      </div>
+      <div class="qa-prompt">${esc(q.prompt)}</div>
+      <div class="qa-opts">${optsHtml}</div>
+      ${customHtml}
+    </div>`;
+  }).join('');
+
+  body.querySelectorAll('.qa-card').forEach((card) => {
+    const anchors = (card.dataset.anchors || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (!anchors.length) return;
+    card.addEventListener('mouseenter', () => highlightCanvasIds(anchors));
+    card.addEventListener('mouseleave', () => highlightCanvasIds([]));
+  });
+
+  body.querySelectorAll('.qa-opt').forEach((b) => {
+    b.onclick = async () => {
+      const qid = b.dataset.qid;
+      const choice = b.dataset.opt;
+      const noteInput = body.querySelector(`.qa-note-input[data-qid="${CSS.escape(qid)}"]`);
+      const note = noteInput ? noteInput.value.trim() : '';
+      try {
+        await api('/answer', { method: 'POST', body: JSON.stringify({ questionId: qid, choice, note }) });
+        toast('已记录你的选择');
+        await refresh(true);
+      } catch (err) { toast('保存失败：' + err.message); }
+    };
+  });
+
+  body.querySelectorAll('.qa-note-save').forEach((b) => {
+    b.onclick = async () => {
+      const qid = b.dataset.qid;
+      const q = qs.find((x) => x.id === qid);
+      const noteInput = body.querySelector(`.qa-note-input[data-qid="${CSS.escape(qid)}"]`);
+      const note = noteInput ? noteInput.value.trim() : '';
+      const choice = q?.answer?.choice || (note ? '自定义补充' : '');
+      if (!choice) return toast('请先点选一个选项或输入补充内容');
+      try {
+        await api('/answer', { method: 'POST', body: JSON.stringify({ questionId: qid, choice, note }) });
+        toast('已保存补充说明');
+        await refresh(true);
+      } catch (err) { toast('保存失败：' + err.message); }
+    };
+  });
+}
+
+function highlightCanvasIds(ids) {
+  const svg = document.querySelector('#cv-world svg');
+  if (!svg) return;
+  const set = new Set(ids || []);
+  const nodes = svg.querySelectorAll('[data-cv-node]');
+  const edges = svg.querySelectorAll('[data-cv-edge]');
+  if (!set.size) {
+    nodes.forEach((el) => el.classList.remove('cv-dim', 'cv-hi'));
+    edges.forEach((el) => el.classList.remove('cv-dim', 'cv-hi'));
+    return;
+  }
+  nodes.forEach((el) => {
+    const hit = set.has(el.dataset.cvNode);
+    el.classList.toggle('cv-hi', hit);
+    el.classList.toggle('cv-dim', !hit);
+  });
+  edges.forEach((el) => {
+    const hit = set.has(el.dataset.cvEdge);
+    el.classList.toggle('cv-hi', hit);
+    el.classList.toggle('cv-dim', !hit);
+  });
+}
+
 function render() {
   if (!STATE) return;
   document.getElementById('title').textContent = STATE.graph.title;
@@ -1081,6 +1236,7 @@ function render() {
   else if (ACTIVE_TAB === 'cloud') renderCloud(stage);
   else renderRefuted(stage);
   renderDrawer();
+  renderQaPanel();
 }
 
 async function refresh(force = false) {
@@ -1120,6 +1276,14 @@ window.addEventListener('resize', () => {
 });
 
 document.getElementById('toggleDrawer').onclick = () => setDrawerCollapsed(!DRAWER_COLLAPSED);
+document.getElementById('btnAdvisorQa').onclick = () => {
+  QA_PANEL_OPEN = !QA_PANEL_OPEN;
+  renderQaPanel();
+};
+document.getElementById('closeQaPanel').onclick = () => {
+  QA_PANEL_OPEN = false;
+  renderQaPanel();
+};
 document.getElementById('btnTopFit').onclick = fitPerfectCenter;
 document.getElementById('btnCollapseVerified').onclick = async () => {
   try {
@@ -1143,24 +1307,36 @@ document.querySelectorAll('.tab').forEach((b) => {
   };
 });
 
-document.getElementById('copyFeedback').onclick = async () => {
+async function copyAllFeedback() {
   const open = (STATE?.graph?.annotations || []).filter((a) => a.status === 'open');
+  const answered = (STATE?.graph?.questions || []).filter((q) => q.status === 'answered');
   const lines = [`### 画布反馈 (${STATE.graph.id} v${STATE.graph.version})`];
+  if (answered.length) {
+    lines.push('#### 顾问追问回答');
+    for (const q of answered) {
+      const note = q.answer?.note ? `（补充：${q.answer.note}）` : '';
+      lines.push(`- [${q.id}] ${q.prompt} => **${q.answer?.choice || ''}**${note}`);
+    }
+  }
   if (SELECTED_LIST.length) {
     lines.push(`- 当前选中对象：${SELECTED_LIST.map((s) => targetLabel(s.type, s.id)).join(' + ')}`);
   }
   if (open.length) {
+    lines.push('#### 画布批注');
     for (const a of open) {
       const ts = Array.isArray(a.targets) && a.targets.length ? a.targets : [{ type: a.targetType, id: a.targetId }];
       const tgtDesc = ts.map((t) => targetLabel(t.type, t.id)).join(' + ');
       lines.push(`- [${a.id}] (${tgtDesc} · ${a.kind}) ${a.clrPrompt ? `[${a.clrPrompt}] ` : ''}${a.text}`);
     }
-  } else if (!SELECTED_LIST.length) {
-    lines.push('- 当前无新增未处理批注。');
+  } else if (!SELECTED_LIST.length && !answered.length) {
+    lines.push('- 当前无新增未处理批注或追问回答。');
   }
-  try { await navigator.clipboard.writeText(lines.join('\n')); toast('已复制结构化批注，可贴回会话给 AI'); }
+  try { await navigator.clipboard.writeText(lines.join('\n')); toast('已复制结构化回答与批注，直接贴回会话给 AI'); }
   catch { toast('复制失败，请手动查看 CLI inbox'); }
-};
+}
+
+document.getElementById('copyFeedback').onclick = copyAllFeedback;
+document.getElementById('copyQaFeedback').onclick = copyAllFeedback;
 
 document.getElementById('exportMd').onclick = async () => {
   try {

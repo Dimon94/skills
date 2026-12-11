@@ -115,10 +115,14 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     const unauth = await fetch(`${live.url}/api/state`);
     assert.equal(unauth.status, 403);
 
-    // Authorized state read + HTML page
+    // Authorized state read + HTML page with pan/zoom/fit canvas and corridor-safe AND gate
     const htmlRes = await fetch(`${live.url}/`);
     assert.equal(htmlRes.status, 200);
-    assert.ok((await htmlRes.text()).includes('TOC 因果诊断工作台'));
+    const html = await htmlRes.text();
+    assert.ok(html.includes('TOC 因果诊断工作台'));
+    assert.ok(html.includes('id="cv-vp"') && html.includes('id="cv-world"'));
+    assert.ok(html.includes('fitWorldBox') && html.includes('zoomAt') && html.includes('btn-fit'));
+    assert.ok(html.includes('foreignObject') && html.includes('ty + nodeH / 2 + 44'));
 
     // Submit edge annotation from browser canvas
     const annRes = await fetch(`${live.url}/api/annotate`, {

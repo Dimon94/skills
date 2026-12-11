@@ -13,8 +13,8 @@
     --accent: #2563eb;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
-  header { height: 56px; background: var(--card); border-bottom: 1px solid var(--border); padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  header { height: 56px; background: var(--card); border-bottom: 1px solid var(--border); padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; z-index: 10; }
   .title-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .title-group h1 { font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: var(--accent); font-weight: 600; }
@@ -26,9 +26,19 @@
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   .btn:hover { opacity: .9; }
   main { flex: 1; display: flex; min-height: 0; }
-  .stage { flex: 1; overflow: auto; position: relative; padding: 20px; }
-  .drawer { width: 360px; background: var(--card); border-left: 1px solid var(--border); padding: 18px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
-  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 10px; align-items: center; flex-wrap: wrap; }
+  .stage { flex: 1; position: relative; overflow: hidden; min-width: 0; }
+  .stage.scroll-mode { overflow: auto; padding: 20px; }
+  #cv-vp { position: absolute; inset: 0; overflow: hidden; cursor: grab; user-select: none; touch-action: none; }
+  #cv-vp.panning { cursor: grabbing; }
+  #cv-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
+  .legend-bar { position: absolute; top: 14px; left: 16px; z-index: 5; display: flex; gap: 12px; font-size: 12px; color: var(--muted); background: rgba(255,255,255,.92); backdrop-filter: blur(6px); border: 1px solid var(--border); border-radius: 9px; padding: 6px 12px; align-items: center; flex-wrap: wrap; pointer-events: none; }
+  .zoom-hud { position: absolute; left: 16px; bottom: 16px; z-index: 6; display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.96); backdrop-filter: blur(8px); border: 1px solid var(--border); border-radius: 10px; padding: 4px; box-shadow: 0 4px 14px rgba(15,23,42,.08); }
+  .zoom-btn { border: 0; background: transparent; padding: 5px 9px; border-radius: 6px; font-size: 12.5px; color: var(--text); cursor: pointer; font-weight: 600; }
+  .zoom-btn:hover { background: #f3f4f6; }
+  .zoom-val { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+  .zoom-sep { width: 1px; height: 16px; background: var(--border); margin: 0 2px; }
+  .zoom-hint { position: absolute; right: 16px; bottom: 18px; z-index: 5; font-size: 11.5px; color: var(--muted); background: rgba(255,255,255,.88); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; pointer-events: none; }
+  .drawer { width: 360px; background: var(--card); border-left: 1px solid var(--border); padding: 18px; overflow: auto; display: flex; flex-direction: column; gap: 14px; flex-shrink: 0; z-index: 8; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; }
   .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
   .badge.verified { background: var(--verified-bg); color: var(--verified); }
@@ -43,7 +53,10 @@
   .cloud-box.goal { border-color: var(--accent); grid-row: span 2; }
   .cloud-box h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
   .cloud-box p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
-  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .node-fo { width: 100%; height: 100%; padding: 10px 13px; display: flex; flex-direction: column; justify-content: center; gap: 4px; font-family: inherit; pointer-events: none; }
+  .node-meta { font-size: 11px; color: #6b7280; font-weight: 600; line-height: 1.2; }
+  .node-title { font-size: 13px; color: #111827; font-weight: 600; line-height: 1.38; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 30; }
   .toast.show { opacity: 1; }
   svg text { user-select: none; }
 </style>
@@ -77,6 +90,11 @@ let STATE = null;
 let ACTIVE_TAB = 'dag';
 let SELECTED = null;
 
+const CAM = { x: 0, y: 0, k: 1 };
+let USER_MOVED_CAM = false;
+let WORLD_BOUNDS = { w: 960, h: 640 };
+let LAST_DRAG_TIME = 0;
+
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -92,6 +110,113 @@ async function api(path, opts = {}) {
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || 'Request failed');
   return data;
+}
+
+function applyCamera() {
+  const vp = document.getElementById('cv-vp');
+  const world = document.getElementById('cv-world');
+  if (!vp || !world) return;
+  world.style.transform = `translate3d(${CAM.x}px, ${CAM.y}px, 0) scale(${CAM.k})`;
+  let baseStep = 24;
+  while (baseStep * CAM.k < 18) baseStep *= 2;
+  while (baseStep * CAM.k > 44 && baseStep > 8) baseStep /= 2;
+  const step = baseStep * CAM.k;
+  vp.style.backgroundImage = 'radial-gradient(rgba(15, 23, 42, .14) 1px, transparent 1px)';
+  vp.style.backgroundSize = `${step.toFixed(2)}px ${step.toFixed(2)}px`;
+  vp.style.backgroundPosition = `${CAM.x.toFixed(1)}px ${CAM.y.toFixed(1)}px`;
+  const zl = document.getElementById('cv-zoom-val');
+  if (zl) zl.textContent = Math.round(CAM.k * 100) + '%';
+}
+
+function fitWorldBox(minX, minY, maxX, maxY, opts = {}) {
+  const vp = document.getElementById('cv-vp');
+  if (!vp) return;
+  const vr = vp.getBoundingClientRect();
+  const padTop = 58, padBottom = 64, padSide = 36;
+  const availW = Math.max(200, vr.width - padSide * 2);
+  const availH = Math.max(200, vr.height - padTop - padBottom);
+  const bw = Math.max(120, maxX - minX);
+  const bh = Math.max(120, maxY - minY);
+  const k = Math.max(0.2, Math.min(opts.maxK || 1.05, availW / bw, availH / bh));
+  CAM.k = k;
+  CAM.x = Math.round(padSide + (availW - bw * k) / 2 - minX * k);
+  CAM.y = Math.round(padTop + Math.max(0, (availH - bh * k) / 2) - minY * k);
+  applyCamera();
+}
+
+function zoomAt(factor, clientX, clientY) {
+  const vp = document.getElementById('cv-vp');
+  if (!vp) return;
+  USER_MOVED_CAM = true;
+  const vr = vp.getBoundingClientRect();
+  const px = (clientX != null ? clientX : vr.left + vr.width / 2) - vr.left;
+  const py = (clientY != null ? clientY : vr.top + vr.height / 2) - vr.top;
+  const oldK = CAM.k;
+  const newK = Math.max(0.2, Math.min(2.5, oldK * factor));
+  const ratio = newK / oldK;
+  CAM.k = newK;
+  CAM.x = px - (px - CAM.x) * ratio;
+  CAM.y = py - (py - CAM.y) * ratio;
+  applyCamera();
+}
+
+function bindViewportEvents(vp) {
+  let dragging = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0;
+
+  vp.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    if (e.target.closest('.zoom-hud')) return;
+    dragging = true;
+    moved = false;
+    sx = e.clientX;
+    sy = e.clientY;
+    ox = CAM.x;
+    oy = CAM.y;
+    vp.setPointerCapture?.(e.pointerId);
+  });
+
+  vp.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - sx;
+    const dy = e.clientY - sy;
+    if (!moved && Math.hypot(dx, dy) > 4) {
+      moved = true;
+      vp.classList.add('panning');
+    }
+    if (moved) {
+      USER_MOVED_CAM = true;
+      CAM.x = ox + dx;
+      CAM.y = oy + dy;
+      applyCamera();
+    }
+  });
+
+  const endPan = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    vp.classList.remove('panning');
+    if (moved) LAST_DRAG_TIME = Date.now();
+    try { vp.releasePointerCapture?.(e.pointerId); } catch {}
+  };
+  vp.addEventListener('pointerup', endPan);
+  vp.addEventListener('pointercancel', endPan);
+
+  vp.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    USER_MOVED_CAM = true;
+    if (e.ctrlKey || e.metaKey) {
+      const factor = Math.exp(-e.deltaY * 0.008);
+      zoomAt(factor, e.clientX, e.clientY);
+    } else {
+      CAM.x -= e.deltaX;
+      CAM.y -= e.deltaY;
+      applyCamera();
+    }
+  }, { passive: false });
+}
+
+function wasDragging() {
+  return Date.now() - LAST_DRAG_TIME < 160;
 }
 
 function computeLayers(nodes, edges) {
@@ -117,16 +242,16 @@ function computeLayers(nodes, edges) {
     layers.get(row).push(n);
   }
   const pos = new Map();
-  const colW = 270, rowH = 155, padX = 160, padY = 85;
+  const nodeW = 256, nodeH = 88, colW = 296, rowH = 196, padY = 74;
   let maxCols = 1;
   for (const list of layers.values()) maxCols = Math.max(maxCols, list.length);
-  const width = Math.max(820, maxCols * colW + 120);
-  const height = Math.max(460, (maxD + 1) * rowH + 100);
+  const width = Math.max(760, maxCols * colW + 120);
+  const height = Math.max(420, (maxD + 1) * rowH + 80);
   for (const [row, list] of layers.entries()) {
     const startX = (width - (list.length - 1) * colW) / 2;
     list.forEach((n, idx) => pos.set(n.id, [startX + idx * colW, padY + row * rowH]));
   }
-  return { pos, width, height };
+  return { pos, width, height, nodeW, nodeH };
 }
 
 function esc(s) {
@@ -134,22 +259,46 @@ function esc(s) {
 }
 
 function renderDag(stage) {
+  stage.classList.remove('scroll-mode');
   const { graph, kindLabels, statusLabels } = STATE;
   const active = graph.nodes.filter((n) => !n.archived && n.status !== 'refuted');
   const activeIds = new Set(active.map((n) => n.id));
   const activeEdges = graph.edges.filter((e) => activeIds.has(e.to) && e.from.some((f) => activeIds.has(f)));
-  const { pos, width, height } = computeLayers(active, activeEdges);
+  const { pos, width, height, nodeW, nodeH } = computeLayers(active, activeEdges);
+  WORLD_BOUNDS = { w: width, h: height };
   const NS = 'http://www.w3.org/2000/svg';
   const mk = (tag, attrs = {}) => { const n = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); return n; };
 
-  stage.innerHTML = `<div class="legend">
-    <span><i class="dot" style="background:var(--verified)"></i>已核实事实</span>
-    <span><i class="dot" style="background:var(--assumption)"></i>待验证假设</span>
-    <span><i class="dot" style="background:var(--accent)"></i><b>且</b> 门（多个原因共同触发）</span>
-    <span>虚线红箭头：需提前修剪的潜在风险</span>
-  </div>`;
+  stage.innerHTML = `
+    <div id="cv-vp"><div id="cv-world"></div></div>
+    <div class="legend-bar">
+      <span><i class="dot" style="background:var(--verified)"></i>已核实事实</span>
+      <span><i class="dot" style="background:var(--assumption)"></i>待验证假设</span>
+      <span><i class="dot" style="background:var(--accent)"></i><b>且</b> 门（多因共触发）</span>
+      <span>虚线红箭头：潜在风险</span>
+    </div>
+    <div class="zoom-hud">
+      <button class="zoom-btn" id="btn-zoom-out" title="缩小 (-)">－</button>
+      <button class="zoom-btn zoom-val" id="cv-zoom-val" title="重置 100% (1)">100%</button>
+      <button class="zoom-btn" id="btn-zoom-in" title="放大 (+)">＋</button>
+      <span class="zoom-sep"></span>
+      <button class="zoom-btn" id="btn-fit" title="适应画面 (0)">适应画面</button>
+    </div>
+    <div class="zoom-hint">拖动平移 · 双指/滚轮平移 · 捏合或 ⌘/Ctrl+滚轮缩放</div>`;
 
-  const svg = mk('svg', { width, height, viewBox: `0 0 ${width} ${height}` });
+  const vp = document.getElementById('cv-vp');
+  const world = document.getElementById('cv-world');
+  bindViewportEvents(vp);
+
+  document.getElementById('btn-zoom-out').onclick = () => zoomAt(0.84);
+  document.getElementById('btn-zoom-in').onclick = () => zoomAt(1.18);
+  document.getElementById('cv-zoom-val').onclick = () => zoomAt(1 / CAM.k);
+  document.getElementById('btn-fit').onclick = () => {
+    USER_MOVED_CAM = false;
+    fitWorldBox(0, 0, WORLD_BOUNDS.w, WORLD_BOUNDS.h);
+  };
+
+  const svg = mk('svg', { width, height, viewBox: `0 0 ${width} ${height}`, style: 'display:block' });
   const defs = mk('defs');
   const addMarker = (id, color) => {
     const m = mk('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
@@ -174,24 +323,31 @@ function renderDag(stage) {
     const marker = isRisk ? 'url(#arrow-risk)' : 'url(#arrow-norm)';
     const sources = e.from.filter((id) => activeIds.has(id));
 
-    const onSelectEdge = () => { SELECTED = { type: 'edge', id: e.id }; renderDrawer(); };
+    const onSelectEdge = (ev) => {
+      if (wasDragging()) return;
+      ev.stopPropagation();
+      SELECTED = { type: 'edge', id: e.id };
+      renderDrawer();
+    };
 
     if (e.gate === 'and' && sources.length >= 2) {
       const avgX = sources.reduce((s, id) => s + pos.get(id)[0], 0) / sources.length;
-      const avgY = sources.reduce((s, id) => s + pos.get(id)[1], 0) / sources.length;
-      const hubY = (avgY + ty) / 2;
+      const hubX = Math.max(tx - 90, Math.min(tx + 90, avgX));
+      const hubY = ty + nodeH / 2 + 44;
       for (const sid of sources) {
         const [fx, fy] = pos.get(sid);
-        const d = `M ${fx} ${fy - 34} C ${fx} ${(fy + hubY) / 2}, ${avgX} ${(fy + hubY) / 2}, ${avgX} ${hubY + 13}`;
+        const startY = fy - nodeH / 2;
+        const midY = (startY + hubY + 12) / 2;
+        const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
         svg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': 2 }));
       }
-      const dOut = `M ${avgX} ${hubY - 13} L ${tx} ${ty + 36}`;
+      const dOut = `M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`;
       svg.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': 2, 'stroke-dasharray': dash, 'marker-end': marker }));
-      const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 18, style: 'cursor:pointer' });
+      const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
       hit.onclick = onSelectEdge;
       const g = mk('g', { style: 'cursor:pointer' });
-      g.appendChild(mk('rect', { x: avgX - 20, y: hubY - 12, width: 40, height: 24, rx: 12, fill: '#2563eb' }));
-      const t = mk('text', { x: avgX, y: hubY + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700 });
+      g.appendChild(mk('rect', { x: hubX - 20, y: hubY - 12, width: 40, height: 24, rx: 12, fill: '#2563eb' }));
+      const t = mk('text', { x: hubX, y: hubY + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700 });
       t.textContent = '且';
       g.appendChild(t);
       g.onclick = onSelectEdge;
@@ -199,9 +355,11 @@ function renderDag(stage) {
     } else {
       for (const sid of sources) {
         const [fx, fy] = pos.get(sid);
-        const d = `M ${fx} ${fy - 34} C ${fx} ${(fy + ty) / 2}, ${tx} ${(fy + ty) / 2}, ${tx} ${ty + 36}`;
+        const startY = fy - nodeH / 2;
+        const endY = ty + nodeH / 2 + 3;
+        const d = `M ${fx} ${startY} C ${fx} ${(startY + endY) / 2}, ${tx} ${(startY + endY) / 2}, ${tx} ${endY}`;
         svg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': 2, 'stroke-dasharray': dash, 'marker-end': marker }));
-        const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 18, style: 'cursor:pointer' });
+        const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
         hit.onclick = onSelectEdge;
         svg.appendChild(hit);
       }
@@ -214,35 +372,43 @@ function renderDag(stage) {
   for (const n of active) {
     const [x, y] = pos.get(n.id);
     const g = mk('g', { style: 'cursor:pointer' });
-    const w = 236, h = 68;
     g.appendChild(mk('rect', {
-      x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 11,
+      x: x - nodeW / 2, y: y - nodeH / 2, width: nodeW, height: nodeH, rx: 12,
       fill: fillBg[n.kind] || '#fff',
       stroke: SELECTED?.id === n.id ? '#2563eb' : (borderColor[n.status] || '#cbd5e1'),
       'stroke-width': SELECTED?.id === n.id ? 3 : 2
     }));
-    const meta = mk('text', { x: x - w / 2 + 12, y: y - 12, 'font-size': 11, fill: '#6b7280', 'font-weight': 600 });
-    meta.textContent = `${kindLabels[n.kind] || n.kind} · ${statusLabels[n.status] || n.status}`;
-    g.appendChild(meta);
 
-    const lbl = mk('text', { x: x - w / 2 + 12, y: y + 12, 'font-size': 13, fill: '#111827', 'font-weight': 600 });
-    lbl.textContent = n.label.length > 17 ? n.label.slice(0, 16) + '…' : n.label;
-    g.appendChild(lbl);
+    const fo = mk('foreignObject', { x: x - nodeW / 2, y: y - nodeH / 2, width: nodeW, height: nodeH });
+    fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="node-fo">
+      <div class="node-meta">${esc(kindLabels[n.kind] || n.kind)} · ${esc(statusLabels[n.status] || n.status)}</div>
+      <div class="node-title">${esc(n.label)}</div>
+    </div>`;
+    g.appendChild(fo);
 
     const cnt = openByTarget.get(n.id) || 0;
     if (cnt > 0) {
-      g.appendChild(mk('circle', { cx: x + w / 2 - 10, cy: y - h / 2 + 10, r: 9, fill: '#ef4444' }));
-      const bt = mk('text', { x: x + w / 2 - 10, y: y - h / 2 + 14, 'text-anchor': 'middle', fill: '#fff', 'font-size': 10, 'font-weight': 700 });
+      g.appendChild(mk('circle', { cx: x + nodeW / 2 - 10, cy: y - nodeH / 2 + 10, r: 9, fill: '#ef4444' }));
+      const bt = mk('text', { x: x + nodeW / 2 - 10, y: y - nodeH / 2 + 14, 'text-anchor': 'middle', fill: '#fff', 'font-size': 10, 'font-weight': 700 });
       bt.textContent = String(cnt);
       g.appendChild(bt);
     }
-    g.onclick = () => { SELECTED = { type: 'node', id: n.id }; render(); };
+    g.onclick = (ev) => {
+      if (wasDragging()) return;
+      ev.stopPropagation();
+      SELECTED = { type: 'node', id: n.id };
+      render();
+    };
     svg.appendChild(g);
   }
-  stage.appendChild(svg);
+
+  world.appendChild(svg);
+  if (!USER_MOVED_CAM) fitWorldBox(0, 0, width, height);
+  else applyCamera();
 }
 
 function renderCloud(stage) {
+  stage.classList.add('scroll-mode');
   const c = STATE.graph.cloud;
   if (!c) {
     stage.innerHTML = '<div class="card">尚未建立核心冲突云（由 AI 通过 CLI <code>cloud set</code> 创建）。</div>';
@@ -273,6 +439,7 @@ function renderCloud(stage) {
 }
 
 function renderRefuted(stage) {
+  stage.classList.add('scroll-mode');
   const list = STATE.graph.nodes.filter((n) => n.status === 'refuted' || n.archived);
   if (!list.length) {
     stage.innerHTML = '<div class="card">目前没有已推翻或归档的历史分支。</div>';
@@ -373,6 +540,19 @@ async function refresh(force = false) {
     }
   } catch {}
 }
+
+window.addEventListener('keydown', (e) => {
+  if (ACTIVE_TAB !== 'dag') return;
+  if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if (e.key === '0') { USER_MOVED_CAM = false; fitWorldBox(0, 0, WORLD_BOUNDS.w, WORLD_BOUNDS.h); }
+  else if (e.key === '1') zoomAt(1 / CAM.k);
+  else if (e.key === '=' || e.key === '+') zoomAt(1.18);
+  else if (e.key === '-') zoomAt(0.84);
+});
+
+window.addEventListener('resize', () => {
+  if (ACTIVE_TAB === 'dag' && !USER_MOVED_CAM) fitWorldBox(0, 0, WORLD_BOUNDS.w, WORLD_BOUNDS.h);
+});
 
 document.querySelectorAll('.tab').forEach((b) => {
   b.onclick = () => {

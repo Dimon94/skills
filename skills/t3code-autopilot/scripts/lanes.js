@@ -169,7 +169,7 @@ function topCallbackPrompt(owner, stage) {
   const base = `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按无人值守自动调度执行（planning_mode: auto、spec_review: auto）。PR/MR 就绪时回报总控登记 awaiting_merge；依赖和合入门禁通过后自动合入，回报落地证据并收尾。人类确认归 Epic 最终 Review。按 t3code-autopilot 的「分诊」与「Epic 最终 Review」执行。`;
+    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）：Spec 方案预览须经 smyw 打开并等用户人工确认（未确认时附已探活地址交回 blocked-human）；PR/MR 就绪时按 closeout.md#预览门 生成 compare/plan.json 并经 smyw 打开对比页，回报总控登记 awaiting_merge 等用户确认差异后再合入与收尾。`;
   }
   return base + routing;
 }

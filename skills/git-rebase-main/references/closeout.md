@@ -6,7 +6,7 @@
 
 ## 预览门
 
-- 由 [T3Code Autopilot](../../t3code-autopilot/SKILL.md#3-分诊) 无人值守交付的 Epic MMF，按下列分支生成、核验并归档预览证据。当前 head 有完整证据，且独立审查确认符合已批合同，即可自动推进。缺失、锁不一致或偏离合同时先修复并复验。预览证据纳入 [Epic 最终 Review](../../t3code-autopilot/SKILL.md#epic-最终-review)，由用户统一确认。其余任务逐次走下列人工确认。
+- **单层确认不重复**：所有任务（含 [T3Code Autopilot](../../t3code-autopilot/SKILL.md#3-分诊) 调度的 MMF）合入前一律走下列预览门人工确认；同一已审 head 已在当前对比页或变更预览取得用户确认且代码未变化时，直接复用该次确认结果，不在推送与合并间重复索取第二次确认。
 - 关联 Spec 有 `Preview:` 锁定行时，在推送 PR 分支、合并 PR 或快进本地 `main` 前调用
   [`spec-preview`](../../spec-preview/SKILL.md) 的
   `compare <repo> <issue> <version> <sha256> <as-built-file> <verdicts-json>`。

@@ -25,3 +25,10 @@ test('MMF-2 合入收尾合同在关闭直接 Issue 前执行 refresh-design 并
   assert.match(gate, /refresh-design/);
   assert.match(gate, /DesignBaselineError.*BLOCKED/);
 });
+
+test('预览门禁止 autopilot 自动跳过人工确认，且同一已审 head 不重复确认', () => {
+  const closeout = read('../references/closeout.md');
+  const gate = closeout.split('## 预览门\n')[1].split('\n## 1.')[0];
+  assert.doesNotMatch(gate, /即可自动推进|Epic 最终 Review/);
+  assert.match(gate, /单层确认不重复[\s\S]*?直接复用该次确认结果/);
+});

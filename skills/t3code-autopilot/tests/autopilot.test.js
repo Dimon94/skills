@@ -392,9 +392,11 @@ test('[反例8] 调度者发起调度前未按规范改名时 register 拒绝；
   const h = harness();
   const plan = h.run('plan', '--stage', 'mmf', '--seq', '1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '命令行 M2-CLI', '--group-label', 'M2并行替换').output;
   assert.equal(plan.owner_title, '[Coord] #182 M2并行替换');
-  assert.match(plan.callback_prompt, /spec_review:\s*auto/);
+  assert.doesNotMatch(plan.callback_prompt, /spec_review:\s*auto/);
+  assert.doesNotMatch(plan.callback_prompt, /自动合入|Epic 最终 Review/);
+  assert.match(plan.callback_prompt, /smyw.*人工确认/);
+  assert.match(plan.callback_prompt, /compare\/plan\.json/);
   assert.match(plan.callback_prompt, /awaiting_merge/);
-  assert.match(plan.callback_prompt, /自动合入/);
 
   // 真实旧错误重放：总控入组但仍保留默认标题 "Resolve Wayfinder Issue 182..."
   h.threads[EPIC_OWNER] = topThread(plan.group.id, 'Resolve Wayfinder Issue 182');

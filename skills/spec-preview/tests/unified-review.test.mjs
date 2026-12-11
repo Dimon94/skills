@@ -128,26 +128,27 @@ test('S6 无 UI Spec（pages: []）端到端 build → confirm → changes，无
   assert.deepEqual(items.map((item) => item.id), ['flow-cli', 'mod-cli']);
 });
 
-test('S7 confirm --auto 在 build 双归档后直接签发双锁，未 build 时仍报 MissingEvidence', (t) => {
+test('S7 confirm 拒绝 --auto 等绕过参数，必须提供真实人工确认文件才签发双锁', (t) => {
   const work = mkdtempSync(join(tmpdir(), 'auto-confirm-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   const cache = join(work, 'cache');
   const env = { ...process.env, HOME: work, XDG_CACHE_HOME: cache, SMYW_DIR: realSmyw };
   const dir = runCli(work, env, 'init', 'demo-auto', 'DD-4').stdout.trim();
-  const plan = { ...JSON.parse(planFixture), version: 1 };
+  const plan = { ...JSON.parse(planFixture), version: 2 };
   writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan, null, 2));
-  writeFileSync(join(dir, 'spec-draft.md'), '## Problem Statement\n自动确认\n## Business Flow\nN/A\n');
+  writeFileSync(join(dir, 'spec-draft.md'), '## Problem Statement\n必须人工确认\n## Business Flow\nN/A\n');
 
-  // 未 build 归档前，--auto 仍被拒绝
-  const beforeBuild = runCli(work, env, 'confirm', 'demo-auto', 'DD-4', '--auto');
-  assert.equal(beforeBuild.status, 1);
-  assert.match(beforeBuild.stderr, /^MissingEvidence\t/);
-
-  // build 归档后，--auto 直接签发双锁并能通过 changes 双锁校验
   assert.equal(runCli(work, env, 'build', 'demo-auto', 'DD-4').status, 0);
-  const autoLock = runCli(work, env, 'confirm', 'demo-auto', 'DD-4', '--auto');
-  assert.equal(autoLock.status, 0, autoLock.stderr);
-  const match = /Preview: v1 sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(autoLock.stdout.trim());
-  assert.ok(match, autoLock.stdout);
-  assert.equal(runCli(work, env, 'changes', 'demo-auto', 'DD-4', '1', match[1], match[2]).status, 0);
+
+  // 旧错误重放：即使已 build 双归档，传入 --auto 也必须拒绝
+  const bypassed = runCli(work, env, 'confirm', 'demo-auto', 'DD-4', '--auto');
+  assert.equal(bypassed.status, 1);
+  assert.match(bypassed.stderr, /^MissingEvidence\t/);
+
+  // 真实人工确认文件才能签发双锁
+  const lock = runCli(work, env, 'confirm', 'demo-auto', 'DD-4', confirmFeedback);
+  assert.equal(lock.status, 0, lock.stderr);
+  const match = /Preview: v2 sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(lock.stdout.trim());
+  assert.ok(match, lock.stdout);
+  assert.equal(runCli(work, env, 'changes', 'demo-auto', 'DD-4', '2', match[1], match[2]).status, 0);
 });

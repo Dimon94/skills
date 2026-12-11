@@ -1,6 +1,6 @@
 ---
 name: t3code-autopilot
-description: 在 T3 Code 里按 Map / Epic / Fix 分组调度。Epic 下各 MMF 自动合入与收尾，全体交付后在 Epic 最终 Review 等用户确认。
+description: 在 T3 Code 里按 Map / Epic / Fix 分组调度。MMF 在 Spec 方案预览与合入对比预览经 smyw 人工确认后落地并收尾，全体 MMF 落地后直接收口 Epic。
 disable-model-invocation: true
 ---
 
@@ -90,33 +90,32 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
 
 ### 3. 分诊
 
-- **自动推进**：用户调用本 Skill 推进指定 Epic 的交付，授权该 Epic 已确认范围内的 MMF 推远程、建 PR/MR 和常规合入。执行前核对账本、目标仓库和分支。沿依赖顺序自动推进规划、Spec 审核（`spec_review: auto`）、拆票、实施、合入与收尾。自动回复前跑 `ap record-reply --id <lane_id> --note "<摘要>"`，退出码 `0` 再发 `t3_thread_send`（待回答提问用 `t3_pending_request`）。退出码 `2` 时上报卡点。
-- **阶段边界**：阶段切换只能在同拓扑内进行；Spec 进入实施后，由原 MMF 会话按登记的波次派出叶子。
-- **PR/MR 待合入**：建 PR/MR 后，由总控登记 `ap set-stage --id <lane_id> --stage awaiting_merge`。该命令先核对当前原生票和各票已收口的 Dev lane，再同步 In Review。接续旧账本中待合入的 MMF 时，合入前重跑此命令。缺派或读取失败时停在此步。按 `autopilot-full.md` 核对独立审查、最新目标分支、当前 head 的验证和平台必过门禁。按[预览门](../git-rebase-main/references/closeout.md#预览门)核验、保全该 head 的预览证据。合入门禁通过后由 MMF owner 自动合入并读回落地结果。独立 Fix 的 `awaiting_merge` 继续等用户确认。
-- **人工节点**：Epic 交付的常规确认点是[最终 Review](#epic-最终-review)。Map 决策票与异常（缺权限或密钥、超出已批范围、强推共享分支、删除数据、发布、熔断、同类失败连续两次无根因）走 `ap escalate --id <lane_id> --reason "<一句话>"`。收到用户批复后把原文 `t3_thread_send` 给目标线程，再 `ap resolve --id <lane_id>`。
+- **自动推进**：沿依赖顺序自动推进规划、拆票、实施与收尾。Spec 方案预览按 [to-spec](../to-spec/SKILL.md) 经 `smyw` 打开；MMF 交回 `blocked-human` 与已探活审阅地址时，总控跑 `ap escalate` 交给用户，收到确认后把原文 `t3_thread_send` 给目标线程并 `ap resolve`。其余自动回复前跑 `ap record-reply --id <lane_id> --note "<摘要>"`，退出码 `0` 再发 `t3_thread_send`（待回答提问用 `t3_pending_request`）；退出码 `2` 时上报卡点。
+- **阶段边界**：阶段切换只能在同拓扑内进行；Spec 获人工确认并进入实施后，由原 MMF 会话按登记的波次派出叶子。
+- **PR/MR 待合入**：建 PR/MR 后，由总控登记 `ap set-stage --id <lane_id> --stage awaiting_merge`。该命令先核对当前原生票和各票已收口的 Dev lane，再同步 In Review。接续旧账本中待合入的 MMF 时，合入前重跑此命令。缺派或读取失败时停在此步。按 `autopilot-full.md` 核对独立审查、最新目标分支、当前 head 的验证和平台必过门禁，再按[预览门](../git-rebase-main/references/closeout.md#预览门)生成 `compare/plan.json` 并经 `smyw` 打开对比页，通过 `ap escalate` 把对比地址交给用户；用户确认后由 MMF owner 合入并读回落地结果。独立 Fix 的 `awaiting_merge` 同样等用户确认。
+- **人工节点**：MMF 交付的常规确认点只有两处——Spec 方案预览确认与 PR/MR 合入对比预览确认（均复用同一个 `smyw` 审阅壳），不另设第二层 Epic 人工 Review。Map 决策票与异常（缺权限或密钥、超出已批范围、强推共享分支、删除数据、发布、熔断、同类失败连续两次无根因）走 `ap escalate --id <lane_id> --reason "<一句话>"`。收到用户批复后把原文 `t3_thread_send` 给目标线程，再 `ap resolve --id <lane_id>`。
 
 ### 4. MMF / 非搜索顶层会话收口与归档
 
 1. **MMF 自清理**：PR/MR 的关闭关系只指向直接 Spec issue。合入后，MMF 会话在本地主干跟进远端，清理本 MMF 的工作树与本地分支，关闭直接 Spec issue（`ap set-stage --id <lane_id> --stage done`），然后用 `t3_thread_send` 回复所属 `[Epic]` 总控线程报告「已合入 + 已清理 + 请求归档」。
-2. **Epic / Map 总控归档与续推**：收到下属顶层会话（Epic / MMF / Grill / Proto）的回报或哨兵唤醒后，核对账本与 issue 状态，归档已收口顶层会话（`t3_thread_organize({ action: "archive", threadId })`），随即派出下一个解锁的 MMF 或 `frontier` 票。当前 Epic 全部 MMF 落地后进入最终 Review。
+2. **Epic / Map 总控归档与续推**：收到下属顶层会话（Epic / MMF / Grill / Proto）的回报或哨兵唤醒后，核对账本与 issue 状态，归档已收口顶层会话（`t3_thread_organize({ action: "archive", threadId })`），随即派出下一个解锁的 MMF 或 `frontier` 票。当前 Epic 全部 MMF 落地后执行 [Epic 收口](#epic-收口)。
 3. **保留例外**：需暂缓关 issue 或留树作证据时，分别加 `--keep-issue-open --reason "<原因>"` 或 `--keep-tree --reason "<原因>"`。
 
-完成条件：已合入的工作树/分支已回收，已收口会话已归档，已派出解锁工作或进入 Epic 最终 Review。
+完成条件：已合入的工作树/分支已回收，已收口会话已归档，已派出解锁工作或完成 Epic 收口。
 
-### Epic 最终 Review
+### Epic 收口
 
-1. Epic 总控读回 Epic 的 MMF 清单及各项合入、验收证据。全部落地后固定目标主干 SHA，复用 `review` 叶子角色跑 `whole-change` 审查和跨 MMF 验收。以 Epic issue 登记一条只读 `review` lane 作为收口坐标。发现阻断先修复并复审。
-2. 把 Epic 调到 In Review（`ap sync-issue --issue <Epic> --target review`）。通过 `ap escalate --id <review_lane_id> --reason "Epic 最终 Review 待确认 <SHA> <报告坐标>"` 记录等待。向用户提交绑定该 SHA 的结论、已合入 PR/MR、验收证据和未决项。哨兵唤醒与交接时沿同一记录等待用户明确确认这份报告。
-3. 收到确认后读回目标主干 SHA。与获确认报告一致时，执行 `ap set-stage --id <review_lane_id> --stage done`，读回 Epic Done 并按总控归属归档。用户退回或主干 SHA 变化时，重验受影响项，更新报告并重新确认。已获持续推进授权的路线图在此后才启动下一个解锁的 Epic。
+1. Epic 总控读回 Epic 的 MMF 清单及各项合入、预览附件与验收证据，确认全部 MMF 已 `Done` 且目标主干包含全部落地提交；若有跨 MMF 集成检查则在目标主干运行一次自动验证，发现阻断先修复。
+2. 全部通过后直接执行 `ap sync-issue --issue <Epic> --target done`，读回 Epic Done 并按总控归属归档（各 MMF 均已逐次完成人工预览与合入确认，不再增设第二层人工 Review 等待）。已获持续推进授权的路线图随即启动下一个解锁的 Epic。
 
-完成条件：用户确认当前 Epic Review，Epic 已读回 Done，总控已按归属归档。
+完成条件：Epic 全部 MMF 已读回 Done、Epic 已读回 Done，总控已按归属归档。
 
 ### 5. 汇报
 
 只报本轮 `poll` 的变化项，线程引用一律用原样 `link`：
 - 本轮推进或归档的 lane（`lane_id`、`issue`、动作）。
 - `escalated`：每条写「卡点 + 推荐项 + 理由」。
-- `awaiting_merge`：PR/MR 坐标、验收状态与自动合入进度。独立 Fix 标明人工确认。
+- `awaiting_merge`：PR/MR 坐标、验收状态与 `smyw` 对比页确认进度。
 
 ## 交接
 

@@ -229,6 +229,49 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
     if (isolated.length > 0) {
       errors.push(`存在孤立活跃节点：${isolated.join(', ')}；请用 edge add 接入因果链或归档。`);
     }
+    const activeIds = new Set(active.map((n) => n.id));
+    const undirected = new Map([...activeIds].map((id) => [id, new Set()]));
+    for (const e of graph.edges) {
+      if (!activeIds.has(e.to)) continue;
+      for (const f of e.from) {
+        if (!activeIds.has(f)) continue;
+        undirected.get(f).add(e.to);
+        undirected.get(e.to).add(f);
+      }
+    }
+    const seen = new Set();
+    const components = [];
+    for (const id of activeIds) {
+      if (seen.has(id)) continue;
+      const comp = [];
+      const queue = [id];
+      seen.add(id);
+      while (queue.length) {
+        const cur = queue.shift();
+        comp.push(cur);
+        for (const nxt of undirected.get(cur) || []) {
+          if (!seen.has(nxt)) {
+            seen.add(nxt);
+            queue.push(nxt);
+          }
+        }
+      }
+      components.push(comp);
+    }
+    if (components.length > 1) {
+      const hasCore = active.some((n) => n.kind === 'core_problem');
+      const frtKinds = new Set(['injection', 'desirable_effect', 'nbr']);
+      for (const comp of components) {
+        if (comp.length < 2) continue;
+        const compHasCore = comp.some((id) => nodeMap.get(id)?.kind === 'core_problem');
+        const compHasFrt = comp.some((id) => frtKinds.has(nodeMap.get(id)?.kind));
+        if (hasCore && compHasFrt && !compHasCore) {
+          errors.push(
+            `破局/结果分支 [${comp.join(', ')}] 与核心卡点互不连通，形成孤岛子图；请用 edge add 补齐因果桥接边（如 core_problem -> injection）将全图串通。`
+          );
+        }
+      }
+    }
   }
 
   const groups = Array.isArray(graph.groups) ? graph.groups : [];

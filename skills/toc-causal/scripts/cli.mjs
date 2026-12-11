@@ -76,12 +76,14 @@ function printHelp() {
 
 用法：
   node cli.mjs init <file> --title <标题> --goal <目标> [--id <id>]
+  node cli.mjs meta set <file> [--title <标题>] [--goal <目标>]
   node cli.mjs status <file>
   node cli.mjs inspect <file> <nodeId|edgeId>
   node cli.mjs check <file>
   node cli.mjs export <file> [--out <mdFile>]
 
   node cli.mjs node add <file> --id <id> --kind <${NODE_KINDS.join('|')}> --label <白话标题> [--status <${NODE_STATUSES.join('|')}>] [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>] [--detail <说明>] [--source <来源> --evidence <摘要>]
+  node cli.mjs node edit <file> <id> [--label <白话标题>] [--detail <说明>] [--kind <${NODE_KINDS.join('|')}>] [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>]
   node cli.mjs node set-status <file> <id> --status <${NODE_STATUSES.join('|')}> [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>] [--source <来源> --evidence <摘要>] [--archive]
   node cli.mjs node rm <file> <id>
 
@@ -142,6 +144,30 @@ async function main() {
     saveGraph(pos[0], graph);
     console.log(`OK init ${resolve(pos[0])} (v${graph.version})`);
     return;
+  }
+
+  if (cmd === 'meta') {
+    const sub = argv[1];
+    const { pos, flags } = parseFlags(argv.slice(2));
+    if (sub === 'set') {
+      if (!pos[0]) fail('用法：meta set <file> [--title <标题>] [--goal <目标>]');
+      const { graph } = loadGraph(pos[0]);
+      let changed = false;
+      if (flags.title && flags.title !== true) {
+        graph.title = String(flags.title);
+        changed = true;
+      }
+      if (flags.goal && flags.goal !== true) {
+        graph.goal = String(flags.goal);
+        changed = true;
+      }
+      if (!changed) fail('请至少提供 --title 或 --goal 之一');
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, '原地更新图谱标题/目标');
+      console.log(`OK meta set ${resolve(pos[0])} (v${graph.version})`);
+      return;
+    }
+    fail(`未知 meta 子命令：${sub || '(空)'}`);
   }
 
   if (cmd === 'status') {
@@ -261,6 +287,41 @@ async function main() {
       assertWriteValid(graph);
       saveGraph(pos[0], graph, `新增节点 ${id}（${label}）`, { resetLayout: true });
       console.log(`OK node add ${id} (v${graph.version})`);
+      return;
+    }
+    if (sub === 'edit') {
+      if (!pos[0] || !pos[1]) fail('用法：node edit <file> <id> [--label <l>] [--detail <d>] [--kind <k>] [--constraint-type <t>] [--subordinate <s>]');
+      const { graph } = loadGraph(pos[0]);
+      const node = graph.nodes.find((n) => n.id === pos[1]);
+      if (!node) fail(`找不到节点：${pos[1]}`);
+      let changed = false;
+      let resetLayout = false;
+      if (flags.label && flags.label !== true) {
+        node.label = String(flags.label);
+        changed = true;
+        resetLayout = true;
+      }
+      if (flags.detail !== undefined && flags.detail !== true) {
+        node.detail = String(flags.detail);
+        changed = true;
+      }
+      if (flags.kind && flags.kind !== true) {
+        node.kind = String(flags.kind);
+        changed = true;
+        resetLayout = true;
+      }
+      if (flags['constraint-type'] && flags['constraint-type'] !== true) {
+        node.constraintType = String(flags['constraint-type']);
+        changed = true;
+      }
+      if (flags.subordinate !== undefined && flags.subordinate !== true) {
+        node.subordinate = String(flags.subordinate);
+        changed = true;
+      }
+      if (!changed) fail('请至少提供一个可编辑字段（--label / --detail / --kind / --constraint-type / --subordinate）');
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `原地编辑节点 ${node.id}`, { resetLayout });
+      console.log(`OK node edit ${node.id} (v${graph.version})`);
       return;
     }
     if (sub === 'set-status') {

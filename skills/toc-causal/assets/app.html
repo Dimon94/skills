@@ -293,15 +293,40 @@ function smoothSplinePath(pts) {
     return `M ${x1} ${y1} C ${x1} ${my.toFixed(1)}, ${x2} ${my.toFixed(1)}, ${x2} ${y2}`;
   }
   let d = `M ${pts[0][0]} ${pts[0][1]}`;
-  for (let i = 0; i < pts.length - 1; i++) {
+  const n = pts.length;
+  for (let i = 0; i < n - 1; i++) {
     const p0 = pts[Math.max(0, i - 1)];
     const p1 = pts[i];
     const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    const c1x = p1[0] + (p2[0] - p0[0]) / 6;
-    const c1y = p1[1] + (p2[1] - p0[1]) / 6;
-    const c2x = p2[0] - (p3[0] - p1[0]) / 6;
-    const c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    const p3 = pts[Math.min(n - 1, i + 2)];
+    const d12 = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    const minY = Math.min(p1[1], p2[1]);
+    const maxY = Math.max(p1[1], p2[1]);
+    const clampY = (y) => Math.max(minY, Math.min(maxY, y));
+    let c1x, c1y;
+    if (i === 0) {
+      c1x = p1[0];
+      c1y = (p1[1] + p2[1]) / 2;
+    } else {
+      const d01 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      const tx = p2[0] - p0[0], ty = p2[1] - p0[1];
+      const tl = Math.hypot(tx, ty) || 1;
+      const mag = Math.min(d12, d01) * 0.35;
+      c1x = p1[0] + (tx / tl) * mag;
+      c1y = clampY(p1[1] + (ty / tl) * mag);
+    }
+    let c2x, c2y;
+    if (i === n - 2) {
+      c2x = p2[0];
+      c2y = (p1[1] + p2[1]) / 2;
+    } else {
+      const d23 = Math.hypot(p3[0] - p2[0], p3[1] - p2[1]);
+      const tx = p3[0] - p1[0], ty = p3[1] - p1[1];
+      const tl = Math.hypot(tx, ty) || 1;
+      const mag = Math.min(d12, d23) * 0.35;
+      c2x = p2[0] - (tx / tl) * mag;
+      c2y = clampY(p2[1] - (ty / tl) * mag);
+    }
     d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2[0]} ${p2[1]}`;
   }
   return d;

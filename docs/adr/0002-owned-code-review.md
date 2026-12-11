@@ -1,6 +1,8 @@
 # code-review 转为本仓自有 Skill
 
-Status: superseded by [0005](0005-code-review-upstream-severity.md)
+Status: superseded (by ADR 0005)
+
+取代记录：[0005](0005-code-review-upstream-severity.md)
 
 ## 决定
 

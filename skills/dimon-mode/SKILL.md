@@ -173,7 +173,7 @@ disable-model-invocation: true
 | 写或改 Skill | 按 `playbooks/authoring-a-skill.md` |
 | 写正式汇报、方案提案、内部对齐文档或重构过密方案 | `pyramid-golden-circle-brief` |
 | 创建或迭代个人工作方式 Skill | `automate-me`（用户调用） |
-| 定义或改领域术语、写或改 ADR | `mattpocock-skills:domain-modeling`；执行前先读项目 `GLOSSARY.md` 的使用规则与词汇索引，再按任务读相关词条 |
+| 定义或改领域术语、写或改 ADR | `mattpocock-skills:domain-modeling`；术语先读项目 `GLOSSARY.md` 索引；写或改 ADR 前必先过 [references/adr-gate.md](references/adr-gate.md) 前置拒绝闸门，不满足直接跳过不立 ADR |
 | 调研 | `investigate`、`how`、`why`；选型要业界做法用 `best-practice-scout`；要图示讲清用 `show-me`（用户调用） |
 | 审查 | `code-review`；测试专项用 `test-review`；严苛可维护性审查用 `thermo-nuclear-code-quality-review`（用户调用） |
 | 为项目建立测试规范或装测试门禁 | `test-discipline` |

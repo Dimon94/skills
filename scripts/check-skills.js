@@ -12,6 +12,8 @@
 //   FAIL: 来源清单 knownBrokenLinks 里登记的链接已能解析 → error（登记过期）
 //   FAIL: .md 里手写 `herdr agent start … --kind` → error（harness 与模型只由配置解析）
 //   FAIL: 自有 Skill 目录存在第二份说明 README.md → error（唯一公开合同是 SKILL.md）
+//   FAIL: 自有 Skill 引导写 ADR 但未引用 adr-gate.md 前置闸门 → error
+//   FAIL: docs/adr/NNNN-*.md 缺合法 Status:（superseded 须指明取代编号）或 4 位编号重号 → error
 //   FAIL: 非上游快照的 AGENTS.md 缺少内容为 `@AGENTS.md` 的同目录 CLAUDE.md → error
 //   FAIL: 根 AGENTS.md 的 `repo://` 指针指向不存在路径 → error
 // L6
@@ -58,15 +60,21 @@ function relativeLinks(text) {
 
 // lane 启动参数只由 model_config.py 生成；文档里照抄的启动命令会绕过模型配置
 const HAND_START = /herdr agent start\b[^\n]*--kind/;
+const ADR_WRITE_GUIDE = /(?:写或改|新建|创建|写入)\s*ADR|^\s*-\s*`docs\/adr\/`/m;
+const ADR_STATUS_RE = /^Status:[ \t]*(?:proposed|accepted|rejected|superseded \(by ADR \d{4}\))[ \t]*$/;
 
 function checkSkill(name, isSnapshot, known, report) {
   const dir = path.join(skillsDir, name);
-  const fm = frontmatter(fs.readFileSync(path.join(dir, "SKILL.md"), "utf8"));
+  const skillText = fs.readFileSync(path.join(dir, "SKILL.md"), "utf8");
+  const fm = frontmatter(skillText);
   const rel = `skills/${name}/SKILL.md`;
   if (fm.name !== name) report("error", rel, `name 是 ${fm.name || "空"}，应等于目录名 ${name}`);
   if (!fm.description) report("error", rel, "缺 description");
   if (!isSnapshot && fs.existsSync(path.join(dir, "README.md"))) {
     report("error", `skills/${name}/README.md`, "自有 Skill 不建第二份说明 README.md；运行时行为归 SKILL.md");
+  }
+  if (!isSnapshot && ADR_WRITE_GUIDE.test(skillText) && !skillText.includes("adr-gate.md")) {
+    report("error", rel, "引导写入 docs/adr/ 但缺少 adr-gate.md 前置闸门引用");
   }
   const seen = new Set();
   for (const file of mdFiles(dir)) {
@@ -109,6 +117,24 @@ function checkRepoGuards(snapshots, report) {
   walk(root);
 }
 
+function checkAdrFiles(report) {
+  const adrDir = path.join(root, "docs/adr");
+  if (!fs.existsSync(adrDir)) return;
+  const seen = new Map();
+  const files = fs.readdirSync(adrDir).filter((f) => /^\d{4}-.*\.md$/.test(f)).sort();
+  for (const file of files) {
+    const num = file.slice(0, 4);
+    const rel = `docs/adr/${file}`;
+    if (seen.has(num)) report("error", rel, `ADR 编号重号 ${num}：与 ${seen.get(num)} 冲突`);
+    else seen.set(num, file);
+    const text = fs.readFileSync(path.join(adrDir, file), "utf8");
+    const statuses = text.split(/\r?\n/).filter((line) => line.startsWith("Status:"));
+    if (statuses.length !== 1 || !ADR_STATUS_RE.test(statuses[0])) {
+      report("error", rel, "缺少合法 Status: 行（须为 proposed | accepted | superseded (by ADR NNNN) | rejected）");
+    }
+  }
+}
+
 function main() {
   const { snapshots, known } = manifestInfo();
   let errors = 0;
@@ -119,6 +145,7 @@ function main() {
   const names = fs.readdirSync(skillsDir).filter((n) => fs.existsSync(path.join(skillsDir, n, "SKILL.md")));
   for (const name of names) checkSkill(name, snapshots.has(name), known.get(name) || new Set(), report);
   checkRepoGuards(snapshots, report);
+  checkAdrFiles(report);
   console.log(`checked ${names.length} skills, ${errors} errors`);
   process.exit(errors ? 1 : 0);
 }

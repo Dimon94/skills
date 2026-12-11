@@ -10,7 +10,7 @@ The issue tracker and triage label vocabulary should have been provided to you. 
 
 ## Process
 
-1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect any ADRs in the area you're touching. 按运行时目录定位并完整读取 `codebase-design/SKILL.md`，结合项目目标（含所属 Epic 目标与系统演进方向）评估触及的 Module、Interface、Depth 与 Seam；依赖缺失时点名路径和受影响决定，把 Spec 标为未就绪。MMF 来自 Epic 时，按 Epic Issue 链接与 MMF 标识读回已确认范围、决定、`Blocked by` 和下游候选，写进 Spec。先查同一标识的已发布 Spec；已有坐标就复用。新建 Epic 下的 Spec 由持有 Epic claim 的交付 coordinator 派发唯一工作项。用户直接给 Epic 和 MMF 时，从该 Epic 的交付入口接续，复用同一认领与依赖 gate。
+1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect accepted ADRs in the area you're touching (不把单票或 Spec 实现规格另立 ADR；确需立 ADR 先过 [adr-gate](../dimon-mode/references/adr-gate.md)). 按运行时目录定位并完整读取 `codebase-design/SKILL.md`，结合项目目标（含所属 Epic 目标与系统演进方向）评估触及的 Module、Interface、Depth 与 Seam；依赖缺失时点名路径和受影响决定，把 Spec 标为未就绪。MMF 来自 Epic 时，按 Epic Issue 链接与 MMF 标识读回已确认范围、决定、`Blocked by` 和下游候选，写进 Spec。先查同一标识的已发布 Spec；已有坐标就复用。新建 Epic 下的 Spec 由持有 Epic claim 的交付 coordinator 派发唯一工作项。用户直接给 Epic 和 MMF 时，从该 Epic 的交付入口接续，复用同一认领与依赖 gate。
 
 2. 判定 MMF。Spec 描述一个 MMF：验收、合入与上线的单位，对应一个 MR。用两个问题判定需求：切成两半，存在一种切法让每半都能单独上线且单独有人用吗；整体单独上线有人用吗。结果取其一：
    - 切得开 → 多个 MMF：停下，以 `NEXT: to-epic <理由>` 交回调用方（独立调用时请用户运行 `/to-epic`），列出已识别的 MMF 候选及各自的用户结果。

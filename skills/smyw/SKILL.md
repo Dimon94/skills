@@ -16,7 +16,7 @@ metadata:
 ## 工作流
 
 1. **对齐项目目标、代码架构与原页面结构**：
-   - 结合项目目标（仓库 instructions、GLOSSARY、ADR 与相关源码）并读取运行时目录的 `codebase-design/SKILL.md`，理清本次改动触及的深 Module、小 Interface、真实 Seam 与状态归属；来自 Spec 时直接沿用其 Implementation Decisions。
+   - 结合项目目标（仓库 instructions、GLOSSARY、相关 accepted ADR 与相关源码）并读取运行时目录的 `codebase-design/SKILL.md`，理清本次改动触及的深 Module、小 Interface、真实 Seam 与状态归属；来自 Spec 时直接沿用其 Implementation Decisions。
    - 找到目标页面对应的源码与本地开发服务 URL（如 `http://localhost:3000/risk/orders`；如果还没起，先确认端口或让用户告知，或者对无现成页面的新需求使用独立 `html` 页）。
    - 记录原页面可直接复用的 DOM 选择器 / id 与框架 CSS 类名（如 `.ant-card`、`.el-button`、Tailwind 类等），**不需通读整套设计系统 CSS**。
 2. **编写方案清单与最小增量 Patch**（格式见 [references/plan-format.md](references/plan-format.md)）：

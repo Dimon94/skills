@@ -11,6 +11,9 @@
 //   FAIL: name 不等于目录名、缺 description、相对链接指向的文件不存在 → error
 //   FAIL: 来源清单 knownBrokenLinks 里登记的链接已能解析 → error（登记过期）
 //   FAIL: .md 里手写 `herdr agent start … --kind` → error（harness 与模型只由配置解析）
+//   FAIL: 自有 Skill 目录存在第二份说明 README.md → error（唯一公开合同是 SKILL.md）
+//   FAIL: 非上游快照的 AGENTS.md 缺少内容为 `@AGENTS.md` 的同目录 CLAUDE.md → error
+//   FAIL: 根 AGENTS.md 的 `repo://` 指针指向不存在路径 → error
 // L6
 //   CHAIN: 上游快照的正文由来源清单哈希锁定，本仓不改；它的断链登记在
 //          该 Skill 条目的 knownBrokenLinks 里，只报告为 known，新断链照样失败
@@ -22,12 +25,15 @@ const root = path.resolve(process.argv[2] || path.join(__dirname, ".."));
 const skillsDir = path.join(root, "skills");
 const manifest = path.join(skillsDir, "sync-upstream-skills/references/sources.json");
 
-// 来源清单里登记的已知断链：skill 名 → 链接集合
-function knownBroken() {
-  if (!fs.existsSync(manifest)) return new Map();
+// 来源清单里的上游快照集合与已知断链：skill 名 → 链接集合
+function manifestInfo() {
+  if (!fs.existsSync(manifest)) return { snapshots: new Set(), known: new Map() };
   const { sources } = JSON.parse(fs.readFileSync(manifest, "utf8"));
-  const entries = sources.flatMap((s) => s.skills).map((k) => [k.name, new Set(k.knownBrokenLinks || [])]);
-  return new Map(entries);
+  const skills = sources.flatMap((s) => s.skills);
+  return {
+    snapshots: new Set(skills.map((k) => k.name)),
+    known: new Map(skills.map((k) => [k.name, new Set(k.knownBrokenLinks || [])])),
+  };
 }
 
 function frontmatter(text) {
@@ -53,12 +59,15 @@ function relativeLinks(text) {
 // lane 启动参数只由 model_config.py 生成；文档里照抄的启动命令会绕过模型配置
 const HAND_START = /herdr agent start\b[^\n]*--kind/;
 
-function checkSkill(name, known, report) {
+function checkSkill(name, isSnapshot, known, report) {
   const dir = path.join(skillsDir, name);
   const fm = frontmatter(fs.readFileSync(path.join(dir, "SKILL.md"), "utf8"));
   const rel = `skills/${name}/SKILL.md`;
   if (fm.name !== name) report("error", rel, `name 是 ${fm.name || "空"}，应等于目录名 ${name}`);
   if (!fm.description) report("error", rel, "缺 description");
+  if (!isSnapshot && fs.existsSync(path.join(dir, "README.md"))) {
+    report("error", `skills/${name}/README.md`, "自有 Skill 不建第二份说明 README.md；运行时行为归 SKILL.md");
+  }
   const seen = new Set();
   for (const file of mdFiles(dir)) {
     const text = fs.readFileSync(file, "utf8");
@@ -74,15 +83,42 @@ function checkSkill(name, known, report) {
   for (const link of known) if (!seen.has(link)) report("error", rel, `knownBrokenLinks 已过期：${link}`);
 }
 
+function checkRepoGuards(snapshots, report) {
+  const rootAgents = path.join(root, "AGENTS.md");
+  if (!fs.existsSync(rootAgents)) return;
+  const text = fs.readFileSync(rootAgents, "utf8");
+  for (const [, target] of text.matchAll(/repo:\/\/([A-Za-z0-9._/-]+)/g)) {
+    if (!fs.existsSync(path.join(root, target))) report("error", "AGENTS.md", `悬空指针 repo://${target}`);
+  }
+  const skip = new Set([".git", "node_modules", ".tmp"]);
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (skip.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        const rel = path.relative(skillsDir, full);
+        if (!rel.startsWith("..") && snapshots.has(rel.split(path.sep)[0])) continue;
+        walk(full);
+      } else if (e.name === "AGENTS.md") {
+        const sibling = path.join(dir, "CLAUDE.md");
+        const content = fs.existsSync(sibling) ? fs.readFileSync(sibling, "utf8").trim() : "";
+        if (content !== "@AGENTS.md") report("error", path.relative(root, full), "同目录缺少内容为 @AGENTS.md 的 CLAUDE.md");
+      }
+    }
+  };
+  walk(root);
+}
+
 function main() {
-  const known = knownBroken();
+  const { snapshots, known } = manifestInfo();
   let errors = 0;
   const report = (level, file, msg) => {
     if (level === "error") errors++;
     console.log(`${level}\t${file}\t${msg}`);
   };
   const names = fs.readdirSync(skillsDir).filter((n) => fs.existsSync(path.join(skillsDir, n, "SKILL.md")));
-  for (const name of names) checkSkill(name, known.get(name) || new Set(), report);
+  for (const name of names) checkSkill(name, snapshots.has(name), known.get(name) || new Set(), report);
+  checkRepoGuards(snapshots, report);
   console.log(`checked ${names.length} skills, ${errors} errors`);
   process.exit(errors ? 1 : 0);
 }

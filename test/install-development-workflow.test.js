@@ -13,8 +13,7 @@ test("重装链接本仓 smyw，链接依赖仍按最终来源检查", (t) => {
   const sources = path.join(home, "sources");
   const projects = {
     "mattpocock-skills": ["mattpocock/skills", [
-      ...["wayfinder", "research", "grill-with-docs", "improve-codebase-architecture",
-        "diagnosing-bugs", "domain-modeling"].map((name) => `skills/engineering/${name}`),
+      ...["research", "domain-modeling", "wayfinder"].map((name) => `skills/engineering/${name}`),
       "skills/productivity/grilling",
     ]],
     "brainstorming-only": ["Dimon94/brainstorming-only", ["brainstorming-only", "office-hours-only"]],
@@ -65,9 +64,11 @@ test("重装链接本仓 smyw，链接依赖仍按最终来源检查", (t) => {
   assert.equal(fs.readFileSync(upstreamSkill, "utf8"), "old upstream\n");
   fs.renameSync(env.SMYW_REPO_DIR, path.join(home, "retired-smyw-source"));
   delete env.SMYW_REPO_DIR;
-  const intermediate = path.join(home, "library-wayfinder");
-  fs.symlinkSync("sources/mattpocock-skills/skills/engineering/wayfinder", intermediate);
-  const target = path.join(agents, "wayfinder");
+  // 4 个 0 打开的 mattpocock Skill 不再默认链接
+  assert.equal(fs.lstatSync(path.join(agents, "wayfinder"), { throwIfNoEntry: false }), undefined);
+  const intermediate = path.join(home, "library-domain-modeling");
+  fs.symlinkSync("sources/mattpocock-skills/skills/engineering/domain-modeling", intermediate);
+  const target = path.join(agents, "domain-modeling");
   fs.unlinkSync(target);
   fs.symlinkSync(intermediate, target);
 
@@ -82,6 +83,6 @@ test("重装链接本仓 smyw，链接依赖仍按最终来源检查", (t) => {
   fs.symlinkSync("sources/mattpocock-skills/skills/engineering/research", intermediate);
   result = run("--check");
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(result.stderr.replace(/\s+/g, " "), /expected symlink .*wayfinder/);
+  assert.match(result.stderr.replace(/\s+/g, " "), /expected symlink .*domain-modeling/);
   assert.equal(fs.readlinkSync(target), intermediate);
 });

@@ -66,3 +66,29 @@ test("Skill 文档手写 herdr agent start --kind 让检查失败", () => {
   assert.match(r.stdout, /error\tskills\/bad\/SKILL\.md\t手写 herdr agent start --kind/);
   assert.doesNotMatch(r.stdout, /skills\/ok\//);
 });
+
+// 期望值来源：GLOSSARY.md SKILL.md 词条与 current-system-map.md 不变量——自有 Skill 禁止建 README.md；上游快照豁免。
+test("自有 Skill 存在 README.md 让检查失败，上游快照豁免", () => {
+  const root = suite({ own: skill("own"), snap: skill("snap") }, []);
+  fs.writeFileSync(path.join(root, "skills/own/README.md"), "# dup\n");
+  fs.writeFileSync(path.join(root, "skills/snap/README.md"), "# upstream\n");
+  const r = check(root);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /error\tskills\/own\/README\.md\t自有 Skill 不建第二份说明 README\.md/);
+  assert.doesNotMatch(r.stdout, /skills\/snap\/README\.md/);
+});
+
+// 期望值来源：AGENTS.md layer_contracts 规则下沉——AGENTS.md 须配同目录 @AGENTS.md 的 CLAUDE.md，且 repo:// 指针不得悬空。
+test("AGENTS.md 缺 CLAUDE.md 或含悬空 repo:// 指针让检查失败，补齐后通过", () => {
+  const root = suite({ own: skill("own") }, []);
+  fs.writeFileSync(path.join(root, "AGENTS.md"), "见 repo://skills/own/SKILL.md 与 repo://docs/missing.md\n");
+  let r = check(root);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /error\tAGENTS\.md\t悬空指针 repo:\/\/docs\/missing\.md/);
+  assert.match(r.stdout, /error\tAGENTS\.md\t同目录缺少内容为 @AGENTS\.md 的 CLAUDE\.md/);
+
+  fs.writeFileSync(path.join(root, "AGENTS.md"), "见 repo://skills/own/SKILL.md\n");
+  fs.writeFileSync(path.join(root, "CLAUDE.md"), "@AGENTS.md\n");
+  r = check(root);
+  assert.equal(r.status, 0, r.stdout);
+});

@@ -49,6 +49,9 @@
 - **开发者**：按派发合同实现并交回本片证据的人。
 - **As-Built UI Baseline**：目标项目以真实源码、组件与 Design Tokens 为唯一真相源的 UI 现状基线，落点为 `DESIGN.md`（多应用仓经仓根 `AGENTS.md` 的 `设计基线：` 指针索引）。
 - **Wireflow**：描述多页面、弹层（`panels[]`）与流程步骤（`flows[]`）之间触发与跳转关系的机械可校验交互连线。
+- **Harness Engineering**：把约束 agent 的机制分为前馈引导（Guides）与反馈传感器（Sensors），并优先将推理型规则下沉为确定性计算型检查的工程实践。
+- **Context File Ablation Study**：通过系统性移除或缩减仓库指令与 Skill 文本，在隔离条件下实测其对任务结果与推理成本净影响的消融实验。
+- **Outcome vs. Transcript Grading**：把 agent 评测拆为结果判分（验证环境最终状态、diff 与产物）与轨迹审计（核查完整工具调用与实际读取文件）两层。
 
 ## 词条详情
 
@@ -171,6 +174,18 @@
 **Wireflow**
 : 预览方案中描述页面、弹层（`panels[]` 的 `from` / `fromSelector` / `parent`）与流程步骤（`flows[].steps[]` 的 `page` / `target`）之间触发与联动关系的机械可校验交互连线。多页面或含弹层方案由 `smyw --check` 与 `spec-preview build` 强制校验无悬空、无环且不可省略。
 : _Avoid_: 线框图、页面跳转草图、手绘连线。
+
+**Harness Engineering**
+: 围绕编码 agent 构建外层约束与反馈系统的工程实践：区分事前引导的前馈控制（Guides）与事后纠偏的反馈传感器（Sensors），并尽量将依赖模型自觉的推理型（Inferential）规则下沉为由代码确定性执行的计算型（Computational）检查（类型、lint、契约脚本、hook 与测试）。
+: _Avoid_: Prompt 工程（泛指）、规则堆砌、外挂脚本（泛指）。
+
+**Context File Ablation Study**
+: 在除待测指令/Skill 文本外其余条件完全一致的隔离环境中，对比多组上下文配置（如全量、仅领域、极简根指令）的任务通过率、盲评质量与推理成本，并按实验前预注册的裁决规则淘汰无效或有害文本的实证实验。
+: _Avoid_: 体感评估、单次试跑、事后改门槛。
+
+**Outcome vs. Transcript Grading**
+: 将 agent 评测拆分为两个独立层面：Outcome Grading 只检查环境最终状态（git diff、构建产物、确定性探针测试与脱敏盲评），不轻信 agent 口头结论；Transcript Grading 审计完整工具调用与文件读取轨迹，识别未打开文档、泄露通道与失败归因。
+: _Avoid_: 只看最终回复打分、把轨迹当结果。
 
 ## 待确认词汇
 

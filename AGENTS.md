@@ -60,7 +60,7 @@ main 只接收已验证提交，一次合一棵树；合完在主目录跑 `work
 状态只能有一个 canonical owner。agent 目录的投影、文档转述和来源清单外副本不能成为第二真相。上游快照的来源、commit 与内容 hash 由 sync-upstream-skills 清单拥有。
 跨 skill 复用只经指针，不复制内容。
 SKILL.md 只写运行时行为。维护规则、上游来源和验证方式写在本文件、README 或 docs，不写进 SKILL.md。修改某个 skill 的行为规则时，若它有 references/verification.md，按其中的前向验证案例检查实际产物。原则叶子的维护见 README「原则叶子」节。
-公开合同（SKILL.md frontmatter、契约脚本接口）发生变化时，先检查调用方、回滚和 ADR。
+公开合同（SKILL.md frontmatter、契约脚本接口）发生变化时，先检查调用方与回滚；仅难回退且代码看不出「为什么不选 B」时才补极短 ADR（见 repo://docs/adr/README.md）。
 详细规则见 repo://docs/agents/architecture-standards.md。触发：新增 skill、改变依赖、公开 interface、契约脚本接口。
 </architecture>
 
@@ -69,7 +69,7 @@ SKILL.md 只写运行时行为。维护规则、上游来源和验证方式写�
 落点：L1 = repo://docs/architecture/current-system-map.md；L2 = 各 skill 的 SKILL.md；L3-L6 = 契约脚本内注释块。
 规则、读写触发与模板见 repo://docs/agents/layer-contracts.md；改目标、结构、skill 职责、公开导出、契约脚本接口或关键流程前必读。
 删除或移动 skill 时，更新 L1 的模块表并重跑 repo://scripts/link-skills.sh。
-新增 AGENTS.md 时，同目录创建 CLAUDE.md，内容只写 @AGENTS.md。
+静态不变量（frontmatter、断链、自有 Skill 禁建 README.md、AGENTS.md 同目录 CLAUDE.md、根 `repo://` 指针）由 `node scripts/check-skills.js` 机械强制。
 </layer_contracts>
 
 <code_style>

@@ -141,8 +141,7 @@ for skill_md in "$ROOT"/skills/*/SKILL.md; do
 done
 
 for name in \
-  wayfinder research grill-with-docs improve-codebase-architecture \
-  diagnosing-bugs \
+  research \
   domain-modeling
 do
   link_named_skill "$name" "$MATTPOCOCK_SKILLS_DIR/skills/engineering/$name"

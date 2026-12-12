@@ -28,14 +28,11 @@ function fail(rule, message, cause) {
 }
 
 function changedIds(spec) {
-  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
-    fail('spec-invalid', '请传入锁定版 Spec 的 JSON 对象。');
-  }
   try {
     return new Set(changeItems(spec).map(({ id }) => id));
   } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
-    fail('spec-invalid', '无法读取 Spec 改动项。请核对锁定版 JSON。', error);
+    if (error.code !== 'BLOCKED') throw error;
+    fail('spec-invalid', error.message, error);
   }
 }
 

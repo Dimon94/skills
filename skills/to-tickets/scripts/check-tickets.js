@@ -127,11 +127,11 @@ function lockedPreview(specText, { planBytes, confirmedText }) {
     sha256: sha256Hex(planBytes),
     specSha256: sha256Hex(confirmedText),
   });
-  return plan;
+  return changeItems(plan);
 }
 
-function checkPreviewCoverage(preview, tickets) {
-  const owners = new Map(changeItems(preview).map(({ id }) => [id, new Set()]));
+function checkPreviewCoverage(items, tickets) {
+  const owners = new Map(items.map(({ id }) => [id, new Set()]));
   const errors = [];
   for (const ticket of tickets) {
     for (const id of ticket.preview ?? []) {

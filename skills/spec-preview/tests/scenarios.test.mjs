@@ -225,6 +225,23 @@ test('S4 拆票拒绝漏认领、重复认领与未知改动项', (t) => {
   }
 });
 
+const runnableChanges = /\bnode\s[^\n`]*\bchanges\b[^\n`]*/g;
+const changesSection = guide => /^## changes\n[\s\S]*?(?=^## |(?![\s\S]))/m.exec(guide)?.[0] ?? '';
+
+test('S7 指南只在 spec-preview 的 changes 小节保留可运行的 changes 命令', () => {
+  const read = file => readFileSync(join(repo, 'skills', file), 'utf8');
+  for (const file of ['to-spec/SKILL.md', 'to-tickets/SKILL.md', 'code-review/SKILL.md', 'code-review/references/preview-verdicts.md']) {
+    assert.doesNotMatch(read(file), runnableChanges, file);
+  }
+  for (const file of ['to-spec/SKILL.md', 'to-tickets/SKILL.md', 'code-review/references/preview-verdicts.md']) {
+    assert.match(read(file), /\]\((?:\.\.\/)+spec-preview\/SKILL\.md#changes\)/, file);
+  }
+  const guide = read('spec-preview/SKILL.md');
+  const section = changesSection(guide);
+  assert.deepEqual(guide.match(runnableChanges), section.match(runnableChanges));
+  assert.equal(section.match(runnableChanges)?.length, 1);
+});
+
 test('S5 已确认预览变更后旧锁失效', (t) => {
   const session = previewSession(t);
   const { directory, run } = session;
@@ -237,11 +254,23 @@ test('S5 已确认预览变更后旧锁失效', (t) => {
   const frozen = join(directory, 'plan-v2.json');
   const frozenBytes = readFileSync(frozen);
   const published = specFixture + lock;
-  assert.deepEqual(JSON.parse(stdoutOf(session.changes(published, '2', sha256, specSha256))), [
+  const publishedBody = join(session.home, 'published.md');
+  writeFileSync(publishedBody, published);
+  const [example] = changesSection(readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')).match(runnableChanges);
+  const documented = spawnSync('sh', ['-eu', '-c', example], {
+    cwd: repo, encoding: 'utf8', timeout: 15_000,
+    env: {
+      PATH: process.env.PATH, HOME: session.home, XDG_CACHE_HOME: session.env.XDG_CACHE_HOME,
+      preview: cli, repo: ref[0], issue: ref[1], version: '2', sha256, specSha256, published_body: publishedBody,
+    },
+  });
+  assert.deepEqual(JSON.parse(stdoutOf(documented)), [
     { id: 'task-note', kind: 'page', change: 'added' },
     { id: 'submit-note', kind: 'step', change: 'added' },
     { id: 'persist-note', kind: 'backend', change: 'added' },
   ]);
+  rejectsWith(session.changes(published, '2', sha256), 'BLOCKED');
+  rejectsWith(session.changes('', '2', sha256, specSha256), 'BLOCKED');
   const wrongSha = (sha256[0] === '0' ? '1' : '0') + sha256.slice(1);
   rejectsWith(session.changes(published, '2', wrongSha, specSha256), 'PreviewLockMismatch');
   const wrongSpecSha = (specSha256[0] === '0' ? '1' : '0') + specSha256.slice(1);

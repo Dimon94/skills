@@ -75,7 +75,7 @@
 - 核对 `plan.json` 的 `flows` 与 `backend` 与 Implementation Decisions 的 Module、Interface、Seam 和状态归属一致。
 - 在当前版本交入同时含确认标记和「必须改」的反馈。CLI 报 `NotConfirmed`。核对 Dependencies 还没有锁定行，tracker 也没有写入。
 - 落实反馈并呈现新版本。用新版本的确认反馈继续。Dependencies 的锁定行与冻结文件的 SHA-256 一致，发布前 `check-spec.js --require-scenarios --require-preview` 输出 `ok`。
-- 读回 Spec Issue 后，确认原草稿目录已移到 Spec 标识下，预览和各版本归档都能读取。读回正文经 `--require-preview` 检查仍输出 `ok`。
+- 读回 Spec Issue 后，确认原草稿目录已移到 Spec 标识下，预览和各版本归档都能读取。GraphQL 读回的正文经 `--require-preview` 检查仍输出 `ok`，按 [changes](../../spec-preview/SKILL.md#changes) 示例核对退出 0。把读回正文 S1 的预期改一个字后再跑 changes，报 `SpecBodyDrift` 并点名该行，发布步骤不算完成。
 
 ## 留存证据
 

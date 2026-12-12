@@ -6,6 +6,8 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { checkSpec } from '../../to-spec/scripts/check-spec.js';
+import { checkTickets } from '../../to-tickets/scripts/check-tickets.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const cli = fileURLToPath(new URL('../spec-preview.mjs', import.meta.url));
@@ -24,12 +26,13 @@ function previewSession(t, cwd = repo) {
   const cache = join(home, 'cache');
   const env = { ...testEnv, HOME: home, XDG_CACHE_HOME: cache, SMYW_DIR: smywDir };
   const directory = join(cache, 'dverity', 'spec-preview', ...ref);
-  const invoke = (args, overrides) => spawnSync(process.execPath, args, {
-    cwd, env: { ...env, ...overrides }, encoding: 'utf8', timeout: 15_000,
+  const invoke = (args, overrides, input) => spawnSync(process.execPath, args, {
+    cwd, env: { ...env, ...overrides }, input, encoding: 'utf8', timeout: 15_000,
   });
   const run = (command, overrides, ...args) => invoke([cli, command, ...ref, ...args], overrides);
   const archive = files => invoke([closeout, ...ref, JSON.stringify(files)]);
-  return { env, home, directory, run, archive };
+  const changes = (input, ...args) => invoke([cli, 'changes', ...ref, ...args], {}, input);
+  return { env, home, directory, run, archive, changes };
 }
 
 function stdoutOf(result) {
@@ -47,10 +50,10 @@ function rejectsWith(result, code) {
 
 const specFixture = Buffer.from('## Business Flow\nT1\n## Dependencies\n- Blocked by: 无\n- Blocks: 无\n');
 
-function buildV1({ directory, run }) {
+function buildV1({ directory, run }, draft = specFixture) {
   assert.equal(stdoutOf(run('init')), directory);
   writeFileSync(join(directory, 'plan.json'), fixture);
-  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
+  writeFileSync(join(directory, 'spec-draft.md'), draft);
   assert.equal(stdoutOf(run('build')), join(directory, 'plan.json'));
 }
 
@@ -184,15 +187,16 @@ test('S3 拒绝未处理的必须改与未绑定当前版本的确认', (t) => {
   }
 });
 
-function checkPreviewTickets({ home, env }, source, lock, claims) {
+function checkPreviewTickets({ home, env }, source, lock, claims, confirmed = specFixture) {
   const specPath = join(home, 'spec.md');
+  const confirmedPath = join(home, 'confirmed.md');
   const ticketsPath = join(home, 'tickets.md');
-  const transitions = claims.map((_, index) => `T${index + 1}`);
-  writeFileSync(specPath, `## Business Flow\n${transitions.join('\n')}\n## Dependencies\n- ${lock}\n`);
+  writeFileSync(confirmedPath, confirmed);
+  writeFileSync(specPath, `${confirmed}- ${lock}\n`);
   writeFileSync(ticketsPath, claims.map((claim, index) =>
-    `## DD-${index + 1}: 草稿\n- Owns: ${transitions[index]}\n- Blocked by: None\n- Preview: ${claim}\n`).join('\n'));
+    `## DD-${index + 1}: 草稿\n- Owns: T${index + 1}\n- Blocked by: None\n- Preview: ${claim}\n`).join('\n'));
   const checker = join(repo, 'skills/to-tickets/scripts/check-tickets.js');
-  return spawnSync(process.execPath, [checker, '--preview', source, specPath, ticketsPath], {
+  return spawnSync(process.execPath, [checker, '--preview', source, '--confirmed', confirmedPath, specPath, ticketsPath], {
     cwd: repo, env, encoding: 'utf8', timeout: 15_000,
   });
 }
@@ -204,12 +208,42 @@ function ticketErrors(result, status) {
   return result.stdout.split('\n').filter(line => line.startsWith('error\t'));
 }
 
+test('R1 发布、changes 和拆票接受相同的加粗、缩进及列表锁行，忽略代码中的示例', t => {
+  const session = previewSession(t);
+  const sample = name => readFileSync(join(repo, 'skills/to-tickets/references/stop-turn', name), 'utf8');
+  const ticket = sample('ticket.md');
+  const claims = ticket.replace('### What to build', '- Preview: task-note submit-note persist-note\n\n### What to build');
+  const example = `Preview: v1 sha256:${'a'.repeat(64)} spec-sha256:${'b'.repeat(64)}`;
+  const confirmedText = sample('spec.md').replace('Repo: stop-turn-example',
+    `Repo: stop-turn-example\n\n~~~\n${example}\n~~~\n\n    ${example}`);
+  buildV1(session, confirmedText);
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  const hashes = [hash(fixture), hash(confirmedText)];
+  const lock = `Preview: v1 sha256:${hashes[0]} spec-sha256:${hashes[1]}`;
+  const confirmed = { planBytes: fixture, confirmedText };
+  const errors = lines => lines.filter(([level]) => level === 'error');
+  assert.deepEqual(checkSpec(confirmedText, true, undefined, true).map(([rule]) => rule), ['preview']);
+  assert.deepEqual(errors(checkTickets(confirmedText, ticket, true)), []);
+  for (const line of [lock.replace('Preview:', '* **Preview:**'), `  ${lock}`, `    ${lock}`, `* ${lock}`, '- `' + lock + '`']) {
+    const body = confirmedText.replace('## Dependencies\n', `## Dependencies\n${line}\n`);
+    assert.deepEqual(checkSpec(body, true, undefined, true), []);
+    assert.equal(JSON.parse(stdoutOf(session.changes(body, '1', ...hashes))).length, 3);
+    assert.deepEqual(errors(checkTickets(body, claims, true, confirmed)), []);
+    assert.deepEqual(checkTickets(body, ticket, true).map(([, rule]) => rule), ['preview-required']);
+  }
+});
+
 test('S4 拆票拒绝漏认领、重复认领与未知改动项', (t) => {
   const session = previewSession(t);
   const source = join(session.home, 'plan-v1.json');
   writeFileSync(source, fixture);
-  const lock = `Preview: v1 sha256:${createHash('sha256').update(fixture).digest('hex')}`;
-  const check = claims => checkPreviewTickets(session, source, lock, claims);
+  const sha256 = createHash('sha256').update(fixture).digest('hex');
+  const check = claims => {
+    const transitions = claims.map((_, index) => `T${index + 1}`);
+    const confirmed = `## Business Flow\n${transitions.join('\n')}\n## Dependencies\n`;
+    const specSha256 = createHash('sha256').update(confirmed).digest('hex');
+    return checkPreviewTickets(session, source, `Preview: v1 sha256:${sha256} spec-sha256:${specSha256}`, claims, confirmed);
+  };
   assert.deepEqual(ticketErrors(check(['task-note', 'submit-note', 'persist-note']), 0), []);
 
   const cases = [
@@ -224,6 +258,23 @@ test('S4 拆票拒绝漏认领、重复认领与未知改动项', (t) => {
   }
 });
 
+const runnableChanges = /\bnode\s[^\n`]*\bchanges\b[^\n`]*/g;
+const changesSection = guide => /^## changes\n[\s\S]*?(?=^## |(?![\s\S]))/m.exec(guide)?.[0] ?? '';
+
+test('S7 指南只在 spec-preview 的 changes 小节保留可运行的 changes 命令', () => {
+  const read = file => readFileSync(join(repo, 'skills', file), 'utf8');
+  for (const file of ['to-spec/SKILL.md', 'to-tickets/SKILL.md', 'code-review/SKILL.md', 'code-review/references/preview-verdicts.md']) {
+    assert.doesNotMatch(read(file), runnableChanges, file);
+  }
+  for (const file of ['to-spec/SKILL.md', 'to-tickets/SKILL.md', 'code-review/references/preview-verdicts.md']) {
+    assert.match(read(file), /\]\((?:\.\.\/)+spec-preview\/SKILL\.md#changes\)/, file);
+  }
+  const guide = read('spec-preview/SKILL.md');
+  const section = changesSection(guide);
+  assert.deepEqual(guide.match(runnableChanges), section.match(runnableChanges));
+  assert.equal(section.match(runnableChanges)?.length, 1);
+});
+
 test('S5 已确认预览变更后旧锁失效', (t) => {
   const session = previewSession(t);
   const { directory, run } = session;
@@ -235,20 +286,33 @@ test('S5 已确认预览变更后旧锁失效', (t) => {
   const [, sha256, specSha256] = /sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(lock);
   const frozen = join(directory, 'plan-v2.json');
   const frozenBytes = readFileSync(frozen);
-  assert.deepEqual(JSON.parse(stdoutOf(run('changes', {}, '2', sha256, specSha256))), [
+  const published = specFixture + lock;
+  const publishedBody = join(session.home, 'published.md');
+  writeFileSync(publishedBody, published);
+  const [example] = changesSection(readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')).match(runnableChanges);
+  const documented = spawnSync('sh', ['-eu', '-c', example], {
+    cwd: repo, encoding: 'utf8', timeout: 15_000,
+    env: {
+      PATH: process.env.PATH, HOME: session.home, XDG_CACHE_HOME: session.env.XDG_CACHE_HOME,
+      preview: cli, repo: ref[0], issue: ref[1], version: '2', sha256, specSha256, published_body: publishedBody,
+    },
+  });
+  assert.deepEqual(JSON.parse(stdoutOf(documented)), [
     { id: 'task-note', kind: 'page', change: 'added' },
     { id: 'submit-note', kind: 'step', change: 'added' },
     { id: 'persist-note', kind: 'backend', change: 'added' },
   ]);
+  rejectsWith(session.changes(published, '2', sha256), 'BLOCKED');
+  rejectsWith(session.changes('', '2', sha256, specSha256), 'BLOCKED');
   const wrongSha = (sha256[0] === '0' ? '1' : '0') + sha256.slice(1);
-  rejectsWith(run('changes', {}, '2', wrongSha, specSha256), 'PreviewLockMismatch');
+  rejectsWith(session.changes(published, '2', wrongSha, specSha256), 'PreviewLockMismatch');
   const wrongSpecSha = (specSha256[0] === '0' ? '1' : '0') + specSha256.slice(1);
-  rejectsWith(run('changes', {}, '2', sha256, wrongSpecSha), 'PreviewLockMismatch');
+  rejectsWith(session.changes(published, '2', sha256, wrongSpecSha), 'PreviewLockMismatch');
 
   const v3 = { ...JSON.parse(frozenBytes), version: 3 };
   writeFileSync(join(directory, 'plan.json'), JSON.stringify(v3, null, 2) + '\n');
   assert.deepEqual(readFileSync(frozen), frozenBytes);
-  rejectsWith(run('changes', {}, '2', sha256, specSha256), 'PreviewLockMismatch');
+  rejectsWith(session.changes(published, '2', sha256, specSha256), 'PreviewLockMismatch');
   const check = checkPreviewTickets(session, join(directory, 'plan.json'), lock, ['extra-note']);
   const errors = ticketErrors(check, 1);
   assert.equal(errors.length, 1, errors.join('\n'));

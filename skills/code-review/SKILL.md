@@ -21,7 +21,7 @@ description: "Two-axis diff review (Spec + conditional Standards) since a fixed 
 - **Standards 来源**：收集仓内规范文档（含 `CODING_STANDARDS.md`、`CONTRIBUTING.md`、相关 `AGENTS.md`）。仅当 diff 触及**权限、数据外泄、持久状态/schema 或外部合同**且无机械检查/形式验证覆盖，或用户点名 OCR native 时才启用 Standards 轴；否则写 `Standards: skipped` 及理由。
 - **按需扩展**（仅命中条件时读取）：
   - diff 含应用代码（非纯 Markdown）或用户点名 OCR native → 读 [references/ocr.md](references/ocr.md)。
-  - Spec Dependencies 含 `Preview: v<N> sha256:<hex>` 锁定行 → 读 [references/preview-verdicts.md](references/preview-verdicts.md)。
+  - Spec Dependencies 含 `Preview:` 锁定行 → 读 [references/preview-verdicts.md](references/preview-verdicts.md)。
 
 ## 3. 并行派发子代理
 

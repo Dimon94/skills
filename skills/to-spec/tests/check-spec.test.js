@@ -4,7 +4,7 @@
  */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { checkSpec } = require('../scripts/check-spec.js');
+const { checkSpec, readPreviewLock, splitSections } = require('../scripts/check-spec.js');
 
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -131,10 +131,14 @@ test('CLI --require-preview 只接受 Dependencies 中有效的双锁行，并�
   const lock = `Preview: v2 sha256:${hash} spec-sha256:${specHash}`;
   const addLock = (line) => STOP.replace('## Dependencies\n', `## Dependencies\n${line}\n`);
   assert.equal(run(STOP).stdout.trim(), 'ok');
+  const legacy = addLock(`Preview: v2 sha256:${hash}`);
+  assert.deepEqual(readPreviewLock(splitSections(legacy)), { version: 2, sha256: hash });
+  assert.deepEqual(readPreviewLock(splitSections(addLock(lock).replaceAll('\n', '\r\n'))),
+    { version: 2, sha256: hash, specSha256: specHash });
   for (const text of [
     STOP,
     `${STOP}\n${lock}`,
-    addLock(`Preview: v2 sha256:${hash}`),
+    legacy,
     addLock(`Preview: v0 sha256:${hash} spec-sha256:${specHash}`),
     addLock(`Preview: v2 sha256:${hash.toUpperCase()} spec-sha256:${specHash}`),
     addLock(lock.slice(0, -1)),

@@ -41,9 +41,45 @@ test("合格草稿：每条 T/R 恰有一个 owner，合同票单独成第 1 波
   assert.equal(info(draft(), "waves"), "1:C  2:01,02");
 });
 
-test("同一 T 被两张票 Owns，或无人 Owns，都报 owner", () => {
-  assert.deepEqual(rules(draft({ "01": { ...GOOD["01"], Owns: "T1, T2" } })), ["owner"]);
-  assert.deepEqual(rules(draft({ "02": { ...GOOD["02"], Owns: "T2" } })), ["owner"]);
+test("T2 重复认领时指出两张票，漏分时指出已核对的票", () => {
+  const duplicate = draft({ "01": { ...GOOD["01"], Owns: "T1, T2" } });
+  const missing = draft({ "02": { ...GOOD["02"], Owns: "R1" } });
+  for (const [text, rule] of [[duplicate, "owner-duplicate"], [missing, "owner-missing"]]) {
+    assert.deepEqual(rules(text), [rule]);
+    assert.match(checkTickets(SPEC, text).find(([, r]) => r === rule)[2], /T2.*01.*02/);
+  }
+});
+
+test("S6 R1 的唯一行为归属：只放行 01 或 02 单独认领，其他票可以遵守", () => {
+  const missing = ["owner-missing", /R1.*01.*02/];
+  const allocations = forbidden => [
+    [[], [missing]],
+    [["01"], []],
+    [["02"], []],
+    [["01", "02"], [["owner-duplicate", /R1.*01.*02/]]],
+    [["C"], [missing, forbidden]],
+    [["C", "01"], [["owner-duplicate", /R1.*C.*01/], forbidden]],
+    [["C", "02"], [["owner-duplicate", /R1.*C.*02/], forbidden]],
+    [["C", "01", "02"], [["owner-duplicate", /R1.*C.*01.*02/], forbidden]],
+  ];
+  const check = (kind, owners) => {
+    const claim = (id, ...transitions) => owners.includes(id)
+      ? { Owns: [...transitions, "R1"].join(", "), Respects: "无" }
+      : { Owns: transitions.join(", ") || "无", Respects: "R1" };
+    const text = draft({
+      C: { ...GOOD.C, Kind: kind, ...claim("C") },
+      "01": { ...GOOD["01"], ...claim("01", "T1") },
+      "02": { ...GOOD["02"], ...claim("02", "T2") },
+    });
+    return checkTickets(SPEC, text).filter(([level]) => level === "error");
+  };
+  for (const [kind, violation] of [["contract", "contract"], ["structure", "owner"], ["spike", "owner"]]) {
+    for (const [owners, expected] of allocations([violation, /C.*R1/])) {
+      const errors = check(kind, owners);
+      assert.deepEqual(errors.map(([, rule]) => rule), expected.map(([rule]) => rule), `${kind} / ${owners}`);
+      expected.forEach(([, pattern], index) => assert.match(errors[index][2], pattern));
+    }
+  }
 });
 
 test("Respects 不算覆盖；引用未定义编号报 undefined", () => {
@@ -113,7 +149,7 @@ test('停止回合票保留场景引用、验收入口和唯一归属；共同�
   assert.equal(info(legacy, 'waves', spec), '1:TURN-1');
   assert.ok(checkTickets(spec, legacy, true).some(([level, , detail]) => level === 'error' && detail.includes('Scenarios')));
   const duplicate = complete.replace('TURN-1:', 'TURN-2:');
-  assert.ok(rules(complete + '\n' + duplicate, spec).includes('owner'));
+  assert.ok(rules(complete + '\n' + duplicate, spec).includes('owner-duplicate'));
 });
 
 // ---- DD-455 回放：旧切法 vs 合同先行 --------------------------------------
@@ -123,7 +159,7 @@ test("DD-455 旧切法：7 波，R 贯穿多票导致 owner 不唯一，Story �
   const spec = fixture("dd455-spec.md");
   const old = fixture("dd455-old.md");
   assert.equal(info(old, "critical-path", spec), "470 → 471 → 473 → 474 → 476 → 480 → 484（7 波）");
-  assert.deepEqual(rules(old, spec), ["overlap", "owner", "stories"]);
+  assert.deepEqual(rules(old, spec), ["overlap", "owner-duplicate", "stories"]);
 });
 
 test("DD-455 合同先行：无 error，关键路径 6 波，同波 Module 重叠只剩 1 处", () => {
@@ -181,14 +217,36 @@ const preview = Buffer.from(JSON.stringify({
   backend: [{ id: 'module', items: [{ id: 'field', change: 'added' }, { id: 'api', change: 'removed' }] }],
 }));
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const lock = `* **Preview:** v2 sha256:${hash(preview)}`;
-const lockedSpec = `${SPEC}\n## Dependencies\n${lock}\n`;
-const previewErrors = (spec, text, bytes) => checkTickets(spec, text, false, bytes).filter(([level]) => level === 'error');
+const lockFor = text => `* Preview: v2 sha256:${hash(preview)} spec-sha256:${hash(text)}`;
+const confirmed = { planBytes: preview, confirmedText: `${SPEC}\n## Dependencies\n` };
+const lockedSpec = confirmed.confirmedText + lockFor(confirmed.confirmedText) + '\n';
+const previewErrors = text => checkTickets(lockedSpec, text, false, confirmed).filter(([level]) => level === 'error');
+
+test('S1/S2 DD-839 真实回读通过，只改 then 时仅报 spec-drift 并定位 S1', () => {
+  const sample = require('../../spec-preview/tests/fixtures/confirmed-bodies.json')['DD-839'];
+  // 片段只含 R1，在两侧的空行补齐 S1 引用的其余编号，保留回读行号。
+  const body = lines => lines.join('\n').replace('## Business Flow\n\n', '## Business Flow\nT1 T3 R4 R5 R6\n');
+  const confirmedText = body(sample.confirmed);
+  const planBytes = fs.readFileSync(require.resolve('../../spec-preview/tests/fixtures/plan.json'));
+  const published = body(sample.published).replace('{sha256}', hash(planBytes)).replace('{specSha256}', hash(confirmedText));
+  const text = ticket('01', {
+    Owns: 'T1 T3 R1 R4 R5 R6', Preview: 'task-note submit-note persist-note', 'Blocked by': 'None',
+  });
+  const check = (spec, tickets) => checkTickets(spec, tickets, false, { planBytes, confirmedText });
+  const lines = check(published, text);
+  assert.deepEqual(lines.filter(([level]) => level === 'error'), []);
+  assert.ok(lines.some(([, rule, detail]) => rule === 'waves' && detail === '1:01'));
+
+  const then = sample.published[8].split('|')[5];
+  const rejected = check(published.replace(then, ' 详情清空 '), '');
+  assert.deepEqual(rejected.map(([level, rule]) => [level, rule]), [['error', 'spec-drift']]);
+  assert.match(rejected[0][2], /SpecBodyDrift.*第 9 行.*Testing Decisions.*S1/);
+});
 
 test('Preview 只在启用时读取票头。不同分隔符均可用，同一张票内重复 id 只算一票', () => {
   const full = draft({ '01': { ...GOOD['01'], '**Preview**': 'page, step、field api page' } });
   const text = `${full}### What to build\n- Preview: unrelated-prose\n`;
-  assert.deepEqual(previewErrors(lockedSpec, text, preview), []);
+  assert.deepEqual(previewErrors(text), []);
   const repeated = `${draft()}- Preview: unknown-id\n- Preview: other-id\n`;
   assert.deepEqual(checkTickets(SPEC, repeated), checkTickets(SPEC, draft()));
 });
@@ -198,46 +256,74 @@ test('Preview 定位漏认领、跨票重复和未知 id', () => {
     '01': { ...GOOD['01'], Preview: 'page, step' },
     '02': { ...GOOD['02'], Preview: 'page、api extra' },
   });
-  const errors = previewErrors(lockedSpec, text, preview);
+  const errors = previewErrors(text);
   const items = errors.map(([, rule, message]) => `${rule} ${message.split(' ')[0]}`).sort();
   assert.deepEqual(items, ['preview-duplicate page', 'preview-uncovered field', 'preview-unknown extra']);
   assert.match(errors.find(([, rule]) => rule === 'preview-duplicate')[2], /01.*02/);
   assert.match(errors.find(([, rule]) => rule === 'preview-unknown')[2], /02/);
 });
 
-test('锁缺失、放错章节、版本不符或原始字节变更时只报 preview-lock', () => {
-  const text = draft({ '01': { ...GOOD['01'], Preview: 'extra' } });
+test('锁缺失、放错章节、版本或双摘要不符时只报 preview-lock 并指出原因', () => {
   const cases = [
-    [SPEC, preview],
-    [`${SPEC}\n${lock}`, preview],
-    [lockedSpec.replace('v2 sha256:', 'v3 sha256:'), preview],
-    [lockedSpec, Buffer.concat([preview, Buffer.from('\n')])],
+    [SPEC, confirmed, /Preview/],
+    [confirmed.confirmedText.replace('## Dependencies', `${lockFor(confirmed.confirmedText)}\n## Dependencies`), confirmed, /Dependencies/],
+    [lockedSpec.replace(/ sha256:\w+/, ''), confirmed, /BLOCKED.*缺少 sha256/],
+    [lockedSpec.replace(/ spec-sha256:.*/, ''), confirmed, /BLOCKED.*spec-sha256/],
+    [lockedSpec.replace('v2 sha256:', 'v1 sha256:'), confirmed, /version/],
+    [lockedSpec, { ...confirmed, planBytes: Buffer.concat([preview, Buffer.from('\n')]) }, /sha256/],
+    [lockedSpec, { ...confirmed, confirmedText: confirmed.confirmedText.trimEnd() }, /spec-sha256/],
+    [lockedSpec.replace('下单', '<issue id="1" />'), confirmed, /WrongChannel.*GraphQL/],
   ];
-  for (const [spec, bytes] of cases) {
-    assert.deepEqual(previewErrors(spec, text, bytes).map(([, rule]) => rule), ['preview-lock']);
+  for (const [spec, input, reason] of cases) {
+    const lines = checkTickets(spec, '', false, input);
+    assert.deepEqual(lines.map(([level, rule]) => [level, rule]), [['error', 'preview-lock']]);
+    assert.match(lines[0][2], reason);
   }
 });
 
-test('CLI 两种选项顺序都执行场景与预览检查', (t) => {
+test('S9 带锁 Spec 缺任一输入时拒绝，旧的单个 Buffer 也不能绕过', () => {
+  for (const input of [undefined, preview, { planBytes: preview }, { confirmedText: confirmed.confirmedText }]) {
+    const lines = checkTickets(lockedSpec, '', true, input);
+    assert.deepEqual(lines.map(([level, rule]) => [level, rule]), [['error', 'preview-required']]);
+  }
+  const broken = lockedSpec.replace(/ sha256:\w+/, '');
+  assert.deepEqual(checkTickets(broken, '').map(([, rule]) => rule), ['preview-required']);
+});
+
+test('CLI 两种选项顺序都执行场景与预览检查，S9 缺任一选项时只报 preview-required', (t) => {
   const directory = fs.mkdtempSync(path.join(tmpdir(), 'check-tickets-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const source = path.join(directory, 'plan-v2.json');
+  const original = path.join(directory, 'spec-draft-v2.md');
   const specPath = path.join(directory, 'spec.md');
   const ticketsPath = path.join(directory, 'tickets.md');
   fs.writeFileSync(source, preview);
-  fs.writeFileSync(specPath, stopTurn('spec.md').replace('## Dependencies\n', `## Dependencies\n${lock}\n`));
+  const spec = stopTurn('spec.md');
+  fs.writeFileSync(original, spec);
+  fs.writeFileSync(specPath, spec.replace('## Dependencies\n', `## Dependencies\n${lockFor(spec)}\n`));
   fs.writeFileSync(ticketsPath, stopTurn('ticket.md').replace('### What to build', '- Preview: page step field api\n\n### What to build'));
   const cli = require.resolve('../scripts/check-tickets.js');
   const run = options => spawnSync(process.execPath, [cli, ...options, specPath, ticketsPath], { encoding: 'utf8' });
-  const scopes = [['--require-scenarios', '--preview', source], ['--preview', source, '--require-scenarios']];
+  for (const options of [[], ['--preview', source], ['--confirmed', original]]) {
+    const result = run(options);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.equal(result.stderr, '');
+    assert.match(result.stdout, /^error\tpreview-required\t[^\n]+\n$/);
+  }
+  const scopes = [
+    ['--require-scenarios', '--preview', source, '--confirmed', original],
+    ['--confirmed', original, '--preview', source, '--require-scenarios'],
+  ];
   for (const options of scopes) {
     const result = run(options);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /^info\twaves\t1:TURN-1$/m);
+    assert.match(result.stdout, /^ok$/m);
   }
   fs.writeFileSync(ticketsPath, stopTurn('ticket.md').replace('- Scenarios: S1\n', ''));
   const result = run(scopes[1]);
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stdout, /^error\tscenario\t/m);
   assert.match(result.stdout, /^error\tpreview-uncovered\tpage /m);
+  assert.doesNotMatch(result.stdout, /^ok$/m);
 });

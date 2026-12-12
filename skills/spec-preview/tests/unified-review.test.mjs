@@ -15,6 +15,12 @@ function runCli(cwd, env, ...args) {
   return spawnSync(process.execPath, [cli, ...args], { cwd, env, encoding: 'utf8', timeout: 15_000 });
 }
 
+function runChanges(cwd, env, repo, issue, lock, input) {
+  const [, version, planSha, specSha] = /^Preview: v(\d+) sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})$/.exec(lock);
+  return spawnSync(process.execPath, [cli, 'changes', repo, issue, version, planSha, specSha],
+    { cwd, env, input, encoding: 'utf8', timeout: 15_000 });
+}
+
 test('S3 DESIGN.md 初始化零悬空引用，悬空引用报 DesignBaselineError 阻断归档（含 Monorepo 指针）', (t) => {
   const work = mkdtempSync(join(tmpdir(), 'design-baseline-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));
@@ -65,21 +71,26 @@ test('S5 双锁漂移检测：篡改 spec-draft.md 后旧锁立即报 PreviewLoc
   assert.equal(runCli(work, env, 'build', 'demo-app', 'DD-2').status, 0);
 
   const lock = runCli(work, env, 'confirm', 'demo-app', 'DD-2', confirmFeedback).stdout.trim();
-  const [, planSha, specSha] = /Preview: v2 sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(lock);
-  assert.equal(runCli(work, env, 'changes', 'demo-app', 'DD-2', '2', planSha, specSha).status, 0);
+  const published = readFileSync(join(dir, 'spec-draft-v2.md'), 'utf8') + lock;
+  const changes = (key, body) => runChanges(work, env, 'demo-app', 'DD-2', key, body);
+  assert.equal(changes(lock, published).status, 0);
 
   // 仅修改 spec-draft.md 原始字节 → 旧双锁立即失效
   writeFileSync(join(dir, 'spec-draft.md'), '## Business Flow\nT1\n- R1：新增规则\n');
-  const drifted = runCli(work, env, 'changes', 'demo-app', 'DD-2', '2', planSha, specSha);
+  const drifted = changes(lock, published);
   assert.equal(drifted.status, 1);
   assert.match(drifted.stderr, /^PreviewLockMismatch\t/);
 
-  // 修正并重跑 build → confirm 产出新双锁通过校验
+  writeFileSync(join(dir, 'plan.json'), JSON.stringify({ ...v2, version: 3 }));
+  const feedback = join(work, 'feedback-v3.md');
+  writeFileSync(feedback, readFileSync(confirmFeedback, 'utf8').replace('(v2)', '(v3)'));
   assert.equal(runCli(work, env, 'build', 'demo-app', 'DD-2').status, 0);
-  const newLock = runCli(work, env, 'confirm', 'demo-app', 'DD-2', confirmFeedback).stdout.trim();
-  const [, newPlanSha, newSpecSha] = /Preview: v2 sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(newLock);
-  assert.notEqual(newSpecSha, specSha);
-  assert.equal(runCli(work, env, 'changes', 'demo-app', 'DD-2', '2', newPlanSha, newSpecSha).status, 0);
+  const newLock = runCli(work, env, 'confirm', 'demo-app', 'DD-2', feedback).stdout.trim();
+  const republished = readFileSync(join(dir, 'spec-draft-v3.md'), 'utf8') + newLock;
+  assert.equal(changes(newLock, republished).status, 0);
+  const stale = changes(lock, republished);
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /^PreviewLockMismatch\t.*version/);
 });
 
 test('S6 无 UI Spec（pages: []）端到端 build → confirm → changes，无需伪造占位页面', (t) => {
@@ -120,8 +131,8 @@ test('S6 无 UI Spec（pages: []）端到端 build → confirm → changes，无
   assert.equal(built.status, 0, built.stderr);
 
   const lock = runCli(work, env, 'confirm', 'demo-cli', 'DD-3', confirmFeedback).stdout.trim();
-  const [, planSha, specSha] = /Preview: v2 sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(lock);
-  const chg = runCli(work, env, 'changes', 'demo-cli', 'DD-3', '2', planSha, specSha);
+  const published = readFileSync(join(dir, 'spec-draft-v2.md'), 'utf8') + lock;
+  const chg = runChanges(work, env, 'demo-cli', 'DD-3', lock, published);
   assert.equal(chg.status, 0, chg.stderr);
   const items = JSON.parse(chg.stdout);
   assert.equal(items.some((item) => item.kind === 'page' || item.kind === 'node'), false);
@@ -148,7 +159,6 @@ test('S7 confirm 拒绝 --auto 等绕过参数，必须提供真实人工确认�
   // 真实人工确认文件才能签发双锁
   const lock = runCli(work, env, 'confirm', 'demo-auto', 'DD-4', confirmFeedback);
   assert.equal(lock.status, 0, lock.stderr);
-  const match = /Preview: v2 sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(lock.stdout.trim());
-  assert.ok(match, lock.stdout);
-  assert.equal(runCli(work, env, 'changes', 'demo-auto', 'DD-4', '2', match[1], match[2]).status, 0);
+  const published = readFileSync(join(dir, 'spec-draft-v2.md'), 'utf8') + lock.stdout;
+  assert.equal(runChanges(work, env, 'demo-auto', 'DD-4', lock.stdout.trim(), published).status, 0);
 });

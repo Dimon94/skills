@@ -2,27 +2,29 @@
 // ==========================================================================
 // L3
 //   COORD: skills/to-tickets/scripts/check-tickets.js
-//   INPUT: [--require-scenarios] [--preview <锁定版 JSON>] <Spec Markdown> <票草稿 Markdown>
-//   OUTPUT: 每行 "<error|warn|info>\t<规则>\t<说明>"；有 error 退出 1，否则退出 0
+//   INPUT: [--require-scenarios] [--preview <锁定版 JSON> --confirmed <确认版原文>] <Spec Markdown> <票草稿 Markdown>
+//   OUTPUT: 诊断行 "<error|warn|info>\t<规则>\t<说明>"；有 error 退出 1，否则退出 0，带锁核对通过时末行输出 ok
 //   POS: to-tickets 发布前的确定性核对；只读，不改文件、不访问 tracker
-//   DEPS: check-spec.js 的 splitSections、ids、readScenarios、readPreviewLock；spec-preview 的 changeItems
-//   EXPORT: checkTickets(specText, ticketText, requireScenarios?, previewBytes?) -> [level, rule, message][]
+//   DEPS: check-spec.js 的 splitSections、ids、readScenarios、readPreviewLock；spec-preview 的 inspectPreviewLock、verifyConfirmedBody、sha256Hex、changeItems
+//   EXPORT: checkTickets(specText, ticketText, requireScenarios?, confirmed?) -> [level, rule, message][]
 //   EXPORT: parseTicket、ticketFindings、readScenarioContract、isUnknownDependency 供派发入口读回同一份票面合同
 //   TEST: node --test skills/to-tickets/tests/check-tickets.test.js
 // L4
-//   INVARIANT: 核对预览时，每个改动项恰好由一张已列出的票认领。
+//   INVARIANT: 每条 T/R 恰有一张行为票认领。核对预览时，每个改动项恰好由一张已列出的票认领。
 // L5
 //   PARAM: 票字段 = 每个块首个 ### 小节之前，以 Kind/Owns/Respects/Stories/Modules/Blocked by 加冒号开头的行，字段名忽略大小写
 //   PARAM: 字段名或字段名连冒号可用 Markdown 加粗；正文同名行不作字段，仍检查 token 数字
 //   PARAM: Kind ∈ contract | behavior | structure | spike，缺省 behavior
 //   PARAM: Blocked by 取值 = 票 id 列表、None/无，或 Unknown（非空原因）
 //   PARAM: Spec 侧 T/R 取自 Business Flow，User Story 编号取自 User Stories 的有序列表
-//   FAIL: Spec 的 T/R 不恰好出现在一张行为票的 Owns → owner
+//   FAIL: T/R 没有行为票认领 → owner-missing；多张票认领 → owner-duplicate
 //   FAIL: Owns/Respects 引用 Spec 未定义的 T/R → undefined
 //   FAIL: 场景表、What to build 的场景或接口字段、验收小节的场景与 T/R 覆盖有缺口 → scenario
 //   PARAM: 没有场景表与场景字段的历史输入沿原规则读回；新草稿用 --require-scenarios
-//   PARAM: --preview 启用票头 Preview 字段，改动项 id 用逗号、顿号或空白分隔。
-//   FAIL: 锁缺失或 JSON 字节哈希、版本不符 → preview-lock
+//   PAIR: confirmed = {planBytes: Buffer, confirmedText: string} 对应 --preview 与 --confirmed。
+//   PARAM: 核对确认版时读取票头 Preview 字段，改动项 id 用逗号、顿号或空白分隔。
+//   FAIL: 正文带锁或提供任一输入时，缺另一项 → preview-required
+//   FAIL: 锁、版本、摘要或原文通道不符 → preview-lock；正文有差异 → spec-drift
 //   FAIL: 漏认领、跨票重复或认领未知改动项 → preview-uncovered、preview-duplicate、preview-unknown
 //   FAIL: Spec 的 User Story 没有任何票的 Stories 指向 → stories
 //   FAIL: Kind 不在取值范围 → kind；同一字段行出现多次 → field
@@ -34,12 +36,13 @@
 //   WARN: 同一波次两张非合同票声明同一 Module → overlap
 //   INFO: waves（每波的票）、critical-path（最长依赖链）
 // L6
-//   CHAIN: 先核验 Spec 的锁与 JSON，再检查票面及改动项归属。锁不符时停止核对。
+//   CHAIN: 带锁 Spec 先核验锁定方案、确认版原文与已发布正文，失败只报首错。通过后再检查票面与归属。
 // ==========================================================================
-const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const { splitSections, ids, readScenarios, readPreviewLock } = require("../../to-spec/scripts/check-spec.js");
 const { changeItems } = require("../../spec-preview/lib/change-items.cjs");
+const { inspectPreviewLock, sha256Hex, verifyConfirmedBody } = require("../../spec-preview/lib/confirmed-body.cjs");
+const { PreviewError } = require("../../spec-preview/lib/preview-error.cjs");
 
 const fieldNames = ['Kind', 'Owns', 'Respects', 'Stories', 'Modules', 'Blocked by'];
 const previewFields = [...fieldNames, 'Preview'];
@@ -95,8 +98,13 @@ function specItems(sections, required) {
 function checkCoverage(spec, tickets) {
   const errors = [];
   for (const id of spec.flow) {
-    const owners = tickets.filter((t) => t.kind === "behavior" && t.owns.has(id)).map((t) => t.id);
-    if (owners.length !== 1) errors.push(["error", "owner", `${id} 应恰有一张行为票 Owns，实际 ${owners.length}：${owners.join(", ") || "无"}`]);
+    const owners = tickets.filter(t => t.owns.has(id));
+    if (!owners.some(t => t.kind === "behavior")) {
+      errors.push(["error", "owner-missing", `${id} 没有行为票认领。已核对 ${tickets.map(t => t.id).join(", ")}。请把它写入一张行为票的 Owns。`]);
+    }
+    if (owners.length > 1) {
+      errors.push(["error", "owner-duplicate", `${id} 被 ${owners.map(t => t.id).join(", ")} 重复认领。请只留一张行为票认领，其他票改用 Respects。`]);
+    }
   }
   for (const t of tickets)
     for (const id of [...t.owns, ...t.respects])
@@ -106,16 +114,20 @@ function checkCoverage(spec, tickets) {
   return errors;
 }
 
-function lockedPreview(bytes, lock) {
-  if (!lock || createHash('sha256').update(bytes).digest('hex') !== lock.sha256) return;
-  let spec;
+function lockedPreview(specText, { planBytes, confirmedText }) {
+  let plan;
   try {
-    spec = JSON.parse(bytes);
+    plan = JSON.parse(planBytes);
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
-    return;
+    throw new PreviewError('BLOCKED', '无法解析 --preview 的 JSON。请传入锁定版方案。');
   }
-  if (spec?.version === lock.version) return spec;
+  verifyConfirmedBody(specText, confirmedText, {
+    version: plan?.version,
+    sha256: sha256Hex(planBytes),
+    specSha256: sha256Hex(confirmedText),
+  });
+  return plan;
 }
 
 function checkPreviewCoverage(preview, tickets) {
@@ -298,11 +310,21 @@ function overlaps(tickets, waves) {
 }
 
 // ---- 入口 ---------------------------------------------------------------
-function checkTickets(specText, ticketText, requireScenarios = false, previewBytes) {
+function checkTickets(specText, ticketText, requireScenarios = false, confirmed) {
   const sections = splitSections(specText);
-  const preview = previewBytes === undefined ? undefined : lockedPreview(previewBytes, readPreviewLock(sections));
-  if (previewBytes !== undefined && !preview) {
-    return [['error', 'preview-lock', 'Spec Dependencies 缺少有效锁定行，或 JSON 的版本、SHA-256 与锁定行不一致。请核对锁定版。']];
+  let preview;
+  if (confirmed !== undefined || inspectPreviewLock(specText)) {
+    if (!Buffer.isBuffer(confirmed?.planBytes) || typeof confirmed?.confirmedText !== 'string') {
+      return [['error', 'preview-required', '请同时传入 --preview <锁定版 JSON> 和 --confirmed <确认版原文>。']];
+    }
+    try {
+      preview = lockedPreview(specText, confirmed);
+    } catch (error) {
+      if (!(error instanceof PreviewError)) throw error;
+      const rule = error.code === 'SpecBodyDrift' ? 'spec-drift' : 'preview-lock';
+      return [['error', rule, `${error.code}：${error.message}`]];
+    }
+    if (!readPreviewLock(sections)) return [['error', 'preview-lock', '请把 confirm 签发的 Preview 锁行放在 Dependencies 章节。']];
   }
   const spec = specItems(sections, requireScenarios);
   const tickets = parseTickets(ticketText, Boolean(preview));
@@ -315,28 +337,35 @@ function checkTickets(specText, ticketText, requireScenarios = false, previewByt
 function main(args) {
   let required = false;
   let previewPath;
-  while (args[0] === '--require-scenarios' || args[0] === '--preview') {
-    if (args.shift() === '--require-scenarios') required = true;
-    else previewPath = args.shift() ?? '';
+  let confirmedPath;
+  while (['--require-scenarios', '--preview', '--confirmed'].includes(args[0])) {
+    const flag = args.shift();
+    if (flag === '--require-scenarios') required = true;
+    else if (flag === '--preview') previewPath = args.shift() ?? '';
+    else confirmedPath = args.shift() ?? '';
   }
   const [specPath, ticketPath] = args;
-  if (!specPath || !ticketPath || previewPath === '' || previewPath?.startsWith('--')) {
-    console.error("usage: check-tickets.js [--require-scenarios] [--preview <plan-vN.json>] <spec.md> <tickets.md>");
+  if (!specPath || !ticketPath || [previewPath, confirmedPath].some(p => p === '' || p?.startsWith('--'))) {
+    console.error("usage: check-tickets.js [--require-scenarios] [--preview <plan-vN.json> --confirmed <spec-draft-vN.md>] <spec.md> <tickets.md>");
     return 2;
   }
-  let previewBytes;
-  if (previewPath) {
+  let confirmed;
+  if (previewPath && confirmedPath) {
     try {
-      previewBytes = fs.readFileSync(previewPath);
+      confirmed = { planBytes: fs.readFileSync(previewPath), confirmedText: fs.readFileSync(confirmedPath, 'utf8') };
     } catch (error) {
       if (!error.code) throw error;
-      console.log(`error\tpreview-lock\t无法读取 ${previewPath}（${error.code}）。请传入锁定版 JSON 路径。`);
+      console.log(`error\tpreview-lock\t无法读取 ${error.path}（${error.code}）。请核对 --preview 和 --confirmed 路径。`);
       return 1;
     }
+  } else if (previewPath || confirmedPath) {
+    confirmed = {};
   }
-  const lines = checkTickets(fs.readFileSync(specPath, "utf8"), fs.readFileSync(ticketPath, "utf8"), required, previewBytes);
+  const lines = checkTickets(fs.readFileSync(specPath, "utf8"), fs.readFileSync(ticketPath, "utf8"), required, confirmed);
   for (const line of lines) console.log(line.join("\t"));
-  return lines.some(([level]) => level === "error") ? 1 : 0;
+  if (lines.some(([level]) => level === "error")) return 1;
+  if (confirmed) console.log('ok');
+  return 0;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

@@ -5,6 +5,7 @@
 //   INPUT: 一份 Spec 草稿（Markdown 文件路径；缺省读 stdin）
 //   OUTPUT: 每个问题一行 "error\t<规则>\t<说明>"，有问题退出 1；无问题打印 ok 退出 0
 //   POS: to-spec 第 6 步发布前的确定性核对；只读，不改文件、不访问 tracker
+//   DEPS: 锁行识别与代码块边界归 spec-preview 的 inspectPreviewLock。
 //   EXPORT: checkSpec、splitSections、ids、readScenarios、readPreviewLock；to-tickets 复用解析函数读取同一份 Spec
 //   INPUT: 新建 Spec 用 --require-scenarios；缺省仍可读历史正文
 //   INPUT: 写入锁定行后的发布检查用 --require-preview
@@ -31,6 +32,7 @@
 //   FAIL: 给了 --parent，正文有 Epic 行，读回父项为空或不是该 Epic → parent（正文链接只生成 related，不是父子关系）
 // ==========================================================================
 const fs = require("node:fs");
+const { inspectPreviewLock } = require("../../spec-preview/lib/confirmed-body.cjs");
 
 const SECTIONS = [
   "Problem Statement",
@@ -44,7 +46,6 @@ const SECTIONS = [
   "Further Notes",
 ];
 const EDGE_LINE = /^[\s>*-]*`?\**(Blocked by|Blocks)\**`?\s*[:：]/;
-const PREVIEW_LINE = /^[ \t]*(?:[-*][ \t]+)?[`*]*Preview[`*]*:[`*]*[ \t]+[`*]*v([1-9]\d*)[ \t]+sha256:([a-f0-9]{64})(?:[ \t]+spec-sha256:([a-f0-9]{64}))?[`*]*[ \t]*$/;
 const ID = /\b([TR])(\d+)\b/g;
 const RANGE = /\b([TR])(\d+)\s*[–-]\s*\1?(\d+)\b/g;
 const OWNER_LINE = /^[\s>*-]*\**(Owns|Owner|拥有)\**\s*[:：]\**(.*)$/;
@@ -145,14 +146,8 @@ function checkDependencies(sections) {
 }
 
 function readPreviewLock(sections) {
-  const lines = (sections.get("Dependencies") || "").split(/\r?\n/);
-  for (const line of lines) {
-    const match = PREVIEW_LINE.exec(line);
-    const version = Number(match?.[1]);
-    if (Number.isSafeInteger(version)) {
-      return match[3] ? { version, sha256: match[2], specSha256: match[3] } : { version, sha256: match[2] };
-    }
-  }
+  // 保留标题这行上下文，紧跟标题的缩进锁行和空行后的代码示例含义不同。
+  return inspectPreviewLock(`## Dependencies\n${sections.get("Dependencies") || ""}`)?.lock;
 }
 
 function checkPreview(sections) {

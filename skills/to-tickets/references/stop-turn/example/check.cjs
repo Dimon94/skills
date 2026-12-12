@@ -2,7 +2,8 @@ const { isDeepStrictEqual } = require('node:util');
 const { stop } = require('./turn.js');
 
 const scope = process.argv[2];
-const scenario = { all: 'S1', results: 'S2', status: 'state' }[scope];
+// S1 是整体验收，S2、S3 是结果和状态的独立检查场景。
+const scenario = { all: 'S1', results: 'S2', status: 'S3' }[scope];
 if (typeof scenario !== 'string') throw Error('用法：node check.cjs status|results|all');
 
 // R1 的独立预期是停止前的列表，保留顺序和重复次数。给产品单独的副本。

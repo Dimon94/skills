@@ -93,7 +93,7 @@ declare function implement(input: MmfPlan, record?: MmfRecord): MmfVerdict;
 ### 冻结与交回
 
 1. 技术负责人在取得观察前按原场景绑定唯一的检查。照录 `id`、`seam`、完整 `covers` 和 `then`（存入 `expected`）。批准命令参数数组、正整数超时毫秒数和判据文件的仓库相对路径。可安全重跑的本地检查用 `local`。有外部副作用的检查用 `external`，另行批准只读 `readback`。只接受可信来源的冻结计划。导出副本隔离工作树，不能限制命令的系统权限。
-2. 把冻结提交写入 `frozen.at`。对每个 `sources` 文件用 `git rev-parse <冻结提交>:<路径>` 取得 blob，按路径写入 `frozen.sources`。把 `prepare` 的完整返回清单放进 `{mode: 'split', briefs}`。已确认免拆票时用 `{mode: 'waived', decision: '确认依据'}`，`evidence` 为空数组。
+2. 把冻结提交写入 `frozen.at`。每条检查的 `sources` 至少列出一个判据源，必须包含本地 `check` 或外部 `readback` 实际运行的入口脚本。内联代码或包装命令间接加载的判据也由批准人列全。对每个文件用 `git rev-parse <冻结提交>:<路径>` 取得 blob，按路径写入 `frozen.sources`。清单为空、漏列入口或缺失 blob 时以 `tampered` 退回，不执行场景命令。把 `prepare` 的完整返回清单放进 `{mode: 'split', briefs}`。已确认免拆票时用 `{mode: 'waived', decision: '确认依据'}`，`evidence` 为空数组。
 3. 开发者在交付提交执行片级命令，把当时的 HEAD、命令、结果和实际读回写入 `record.run`。片级回执的 `base` 是派发基线，`commit` 是交付提交。技术负责人收齐 `evidence`，把待验集成提交写入 `MmfPlan.base`，保留冻结内容。
 4. 在目标仓库根把计划与门禁回执传给 `implement`。每项门禁都要有一份绑定集成提交的 `pass` 回执和 `detail`，仅 E2E、消融允许 `n/a` 并说明依据。裁决中这些检查的来源均为 `receipt`。
 
@@ -107,7 +107,8 @@ declare function implement(input: MmfPlan, record?: MmfRecord): MmfVerdict;
 {"scenario":"S1","cases":[{"input":42,"seen":{"locator":"turn/42","observed":"stopped"},"ok":true}]}
 ```
 
-- `scenario` 必须等于场景编号，每组都交回 `input`、`seen` 与布尔值 `ok`。本地未启动、超时、协议错误或零用例为 `not-run`。有效报告中逐组记录失败和实际读回，全部用例通过且退出 0 才算成功。
+- `scenario` 必须等于场景编号，每组都交回 `input`、`seen` 与布尔值 `ok`。有效报告中逐组记录失败和实际读回，全部用例通过且退出 0 才算成功。
+- 每条命令独占一个进程组，标准输出和标准错误合计上限为 1 MiB（1,048,576 字节）。超时或输出超限时先终止整个进程组，再删除副本。本地未启动、超时、输出超限、协议错误或零用例均记 `not-run`。外部回查因此无法取得有效读回时记 `no-readback`。
 - 外部回查的各组 `seen` 给出同一对非空 `locator`、`observed`。没有独立回查命令、未执行或没有有效读回都记 `no-readback`。没有观察时只返回缺口。输出摘要取完整标准输出的 SHA-256。
 - `record.observations` 可省略。声明只用于比对，本地 `Run.observed` 填去掉首尾空白的标准输出，外部填读回位置与内容。不符记 `claim-mismatch`，局部命令冒充整场景记 `unbound`。每条真实观察都绑定裁决的 `head` 和 `planDigest`。摘要仅对场景检查（包括回查）、判据源 blob 映射和派发清单做规范化 SHA-256，保留命令参数顺序。换提交或换计划均重新执行，执行后 HEAD 变化记 `stale`。
 - `gaps` 为空才返回 `pass`。退回时按 `kind` 处理，在 `scenarios[].evidence` 查关联片和提交。缺口标出受验提交和复验命令。没有可重跑命令时 `rerun` 为空数组。
@@ -124,4 +125,5 @@ declare function implement(input: MmfPlan, record?: MmfRecord): MmfVerdict;
 
 1. 从本仓根运行 `node skills/to-spec/scripts/check-spec.js --require-scenarios skills/to-tickets/references/stop-turn/spec.md`。再运行 `node skills/to-tickets/scripts/check-tickets.js --require-scenarios skills/to-tickets/references/stop-turn/spec.md skills/to-tickets/references/stop-turn/ticket.md`。预期 `ok`、第 1 波 `TURN-1`。旧输入回归入口为 `node --test skills/to-spec/tests/check-spec.test.js skills/to-tickets/tests/check-tickets.test.js`。
 2. 将 [例子项目的公开入口](stop-turn/example/turn.js) 所在目录作为目标仓库根。`require('./skills/to-tickets/references/stop-turn/briefs.cjs')()` 从本仓读出三组 `site.slices` 草案。用例子项目的实际提交调用 `prepare(ticket, scenarios, base, {slices})`。`single` 产出一份合同，`split` 产出两份，票号与场景相同。`missingResult` 的两片都检查状态，交齐也缺 R1。运行 `node skills/to-tickets/references/stop-turn/verify-contract.cjs`，预期输出包含 `TURN-1 / S1 ok`。加 `--json` 可从输出的 `prepareInput` 取得完整派发输入样例。输出中的 `bad`、`verdict` 与 `comparisons` 给出坏集成、修复版和各组对照的实际裁决或缺口。`base` 属于本次临时例子仓库，复用时替换为目标仓库的提交，并按现场调整文件路径和命令。样例以真实 Git 和子进程验证片级交付与同 Seam 的场景观察。弱票案例传入人工对账指出的遗漏，验证缺项回传。门禁与双轴审查使用模拟回执。
-3. 在例子项目根分别运行 `node check.cjs status`、`node check.cjs results`。未实施时分别在 `running` 和空结果处报红。两个开发者可各自只改 `status.js` 或 `results.js` 并重跑本片命令。整票执行 `node check.cjs all`，逐组读回「第一段」、不同文字、两段和重复两段，核对状态、顺序和重复次数。这些是样例项目的检查；真实实施回执填写实际基线、提交和命令结果。
+3. 在例子项目根分别运行 `node check.cjs status`、`node check.cjs results`。未实施时分别在 `running` 和空结果处报红。两个开发者可各自只改 `status.js` 或 `results.js` 并重跑本片命令。整票执行 `node check.cjs all`，逐组读回「第一段」、不同文字、两段和重复两段，核对状态、顺序和重复次数。报告用场景号 S1（整票）、S2（结果）、S3（状态）。片号 `state` 和 `results` 只标识派发合同。
+4. 从本仓根运行 `node skills/to-tickets/references/stop-turn/verify-contract.cjs --json`，读取 `ablation` 对同一坏提交和计划的裁决。真实核收返回 `return`。仅在临时副本移除实跑后，成功声明得到 `pass`，负向声明仍为 `return`，两次填报比对共执行零次场景命令。

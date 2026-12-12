@@ -14,6 +14,8 @@ const { covers } = require('../../delegate-ticket/scripts/prepare.js');
 const text = value => typeof value === 'string' && value.trim() !== '';
 const revision = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const command = value => Array.isArray(value) && value.length > 0 && value.every(arg => text(arg) && !arg.includes('\0'));
+const scenarioCommand = binding => binding?.effect === 'external' ? binding.readback : binding?.check;
+const maxOutputBytes = 1024 * 1024;
 function git(...args) {
   const result = spawnSync('git', args);
   return result.status === 0 ? result.stdout : null;
@@ -140,7 +142,7 @@ function approvedChecks(plan, gaps) {
       && list(s?.covers).some(ref => !list(brief?.owns).includes(ref)));
     if (!text(s?.id) || !b || !text(s.seam) || b.seam !== s.seam || !text(s.then) || b.expected !== s.then
         || !Array.isArray(s.covers) || !Array.isArray(b.covers) || !equal(new Set(b.covers), new Set(s.covers))
-        || !command(b.check) || !['local', 'external'].includes(b.effect) || !Array.isArray(b.sources)
+        || !command(b.check) || !['local', 'external'].includes(b.effect)
         || !Number.isSafeInteger(b.timeoutMs) || b.timeoutMs <= 0 || partial) {
       gaps.push({ kind: 'unbound', scenario: s?.id, expected: s?.then, actual: '缺覆盖原场景的批准检查', rerun: [] });
     }
@@ -148,14 +150,51 @@ function approvedChecks(plan, gaps) {
   return bindings;
 }
 
+// 核对命令行显式指定的脚本，包含预加载和内联命令里的字面路径。
+function entryScripts(argv) {
+  if (!command(argv)) return [];
+  const [program, ...args] = argv;
+  const script = /\.(?:[cm]?[jt]sx?|py|rb|pl|(?:ba|z|k)?sh)$/i;
+  if (script.test(program) || (program.includes('/') && !path.isAbsolute(program))) return [path.normalize(program)];
+  const interpreter = /^(?:node|python[\d.]*|ruby|perl|(?:ba|z|k)?sh)$/.test(path.basename(program));
+  const files = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (['-e', '--eval', '-c', '-p', '--print'].includes(arg)) {
+      const literals = (args[i + 1] || '').split(/[\s()'"`;&|]+/);
+      files.push(...literals.filter(file => script.test(file)));
+      break;
+    }
+    if (['--require', '-r', '--import'].includes(arg)) {
+      const preload = args[++i];
+      if (script.test(preload)) files.push(preload);
+      continue;
+    }
+    if (arg.startsWith('-')) continue;
+    if (!interpreter && !script.test(arg)) continue;
+    files.push(arg);
+    break;
+  }
+  return files.map(file => path.normalize(file));
+}
+
 function verifySources(frozen, bindings, head, gaps) {
   const sources = frozen?.sources;
   if (!revision(frozen?.at) || !git('cat-file', '-e', `${frozen.at}^{commit}`)
-      || !sources || typeof sources !== 'object' || Array.isArray(sources)) {
+      || !sources || typeof sources !== 'object' || Array.isArray(sources) || !Object.keys(sources).length) {
     gaps.push({ kind: 'tampered', actual: '缺冻结提交或判据源 blob', rerun: [] });
     return;
   }
-  const paths = new Set([...Object.keys(sources), ...bindings.flatMap(b => list(b?.sources))]);
+  const paths = new Set(Object.keys(sources));
+  for (const binding of bindings) {
+    const declared = list(binding?.sources);
+    const missing = entryScripts(scenarioCommand(binding)).filter(file => !declared.includes(file));
+    if (!declared.length || missing.length) {
+      gaps.push({ kind: 'tampered', scenario: binding?.id, rerun: [],
+        actual: missing.length ? `未冻结入口脚本 ${missing.join('、')}` : '场景缺判据源' });
+    }
+    for (const file of declared) paths.add(file);
+  }
   for (const file of paths) {
     const blob = sources[file];
     const valid = text(file) && !file.includes('\0') && file.split('/').every(part => part && part !== '.' && part !== '..');
@@ -213,9 +252,18 @@ function execute(check, timeoutMs, head, sources) {
     }
     const start = performance.now();
     const result = spawnSync(check[0], check.slice(1), {
-      cwd, timeout: timeoutMs, killSignal: 'SIGKILL', env: { PATH: process.env.PATH },
+      cwd, detached: true, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: maxOutputBytes,
+      env: { PATH: process.env.PATH },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    // spawnSync 超时或超限时只终止组长。删除副本前一并终止仍在使用它的后代。
+    if (result.error && result.pid > 1) {
+      try {
+        process.kill(-result.pid, 'SIGKILL');
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+      }
+    }
     return { exit: result.status, stdout: result.stdout, durationMs: Math.round(performance.now() - start),
       error: result.error?.code || result.signal };
   } finally {
@@ -242,7 +290,7 @@ function compareClaims(claims, observation, stdout, passed, gap) {
 function observe(binding, identity, plan, claims, gaps) {
   const { id, expected, effect, timeoutMs } = binding;
   const external = effect === 'external';
-  const check = external ? binding.readback : binding.check;
+  const check = scenarioCommand(binding);
   const runnable = command(check) && !plan.scenarioChecks.some(b => b.effect === 'external' && equal(check, b.check));
   const linked = plan.evidence.filter(e => e.scenarios.includes(id));
   const gap = (kind, actual) => gaps.push({ kind, scenario: id, expected, actual,

@@ -43,6 +43,26 @@ function cli(script, payload, status = 0, label) {
   return JSON.parse(result.stdout);
 }
 
+// 仅在临时副本消融实跑，保留原入口的预检、计划摘要、门禁和退出码。
+function claimOnlyVariant() {
+  function observe(binding, identity, plan, claims, gaps) {
+    const matches = claims.filter(c => c.id === binding.id && c.base === identity.head);
+    const [claim] = matches;
+    if (matches.length !== 1 || JSON.stringify(claim.check) !== JSON.stringify(binding.check)
+        || typeof claim.observed !== 'string' || !claim.observed.trim() || claim.ok !== true) {
+      gaps.push({ kind: 'claim-mismatch', scenario: binding.id, rerun: binding.check });
+    }
+  }
+  const original = read('../../../implement/scripts/implement.js');
+  const variant = original.replace(/^function observe\([^]*?^}/m, () => observe.toString());
+  assert.ok(variant !== original, '未能替换场景取证，检查消融位置');
+  const script = path.join(root, 'variant/scripts/implement.js');
+  fs.mkdirSync(path.dirname(script), { recursive: true });
+  fs.symlinkSync(path.resolve(__dirname, '../../../delegate-ticket'), path.join(root, 'delegate-ticket'), 'dir');
+  fs.writeFileSync(script, variant);
+  return script;
+}
+
 function checkDispatch(base, draft) {
   const spec = read('spec.md');
   const structure = ticket.body.replace('Kind: behavior', 'Kind: structure').replaceAll('T1, R1', '无');
@@ -108,10 +128,14 @@ try {
   fs.writeFileSync(log, '');
   fs.appendFileSync('check.cjs', `\nrequire("node:fs").appendFileSync(${JSON.stringify(log)}, process.cwd() + "\\n");\n`);
   fs.writeFileSync('turn-42.json', '{"status":"stopped"}');
+  fs.writeFileSync('readback.cjs', `
+    const seen = { locator: 'turn/42', observed: require('./turn-42.json').status };
+    console.log(JSON.stringify({ scenario: 'S1', cases: [{ input: 42, seen, ok: true }] }));
+  `);
   git('init', '-q');
   git('config', 'user.email', 'fixture@example.invalid');
   git('config', 'user.name', 'Fixture');
-  git('add', 'check.cjs', 'status.js', 'turn.js', 'results.js', 'turn-42.json');
+  git('add', 'check.cjs', 'status.js', 'turn.js', 'results.js', 'turn-42.json', 'readback.cjs');
   git('commit', '-qm', '冻结 S1 入口');
   const base = head();
   const groups = examples();
@@ -200,7 +224,7 @@ try {
   const [status, results] = briefs;
   // 把两个局部检查分别作为独立样例，经公开入口取得真实读回，再交给片级入口。
   function runSlice({ check, owns, expected }) {
-    const id = { status: 'state', results: 'S2', all: 'S1' }[check.at(-1)];
+    const id = { status: 'S3', results: 'S2', all: 'S1' }[check.at(-1)];
     const input = { ...plan, base: head(), dispatch: waived, evidence: [],
       scenarios: [{ ...scenarios[0], id, covers: owns, then: expected }],
       scenarioChecks: [{ ...binding, id, covers: owns, expected, check }] };
@@ -239,7 +263,9 @@ try {
   plan.evidence = [first, second];
   const forged = { id, base: plan.base, check: wholeCheck, ok: true, observed: '{"status":"stopped","results":["第一段"]}' };
   const badRecord = { ...integrated(), observations: [forged] };
+  const beforeBad = history().length;
   const bad = cli('../../../implement/scripts/implement.js', { input: plan, record: badRecord }, 1);
+  assert.equal(history().length, beforeBad + 1);
   const failed = rejects('S1 丢结果', bad, 'failed');
   assert.equal(failed.head, plan.base);
   assert.deepEqual(failed.rerun, wholeCheck);
@@ -250,6 +276,20 @@ try {
   assert.equal(observation(bad).outcome, 'failed');
   assert.deepEqual(observation(bad).cases[0].seen, { status: 'stopped', results: [] });
   rejects('S1 无填报', implement(plan, integrated()), 'failed');
+
+  const variant = claimOnlyVariant();
+  const beforeClaims = history().length;
+  const positive = cli(variant, { input: plan, record: badRecord });
+  const negative = cli(variant, { input: plan, record: { ...badRecord, observations: [{ ...forged, ok: false }] } }, 1);
+  for (const result of [positive, negative]) {
+    assert.equal(result.head, bad.head);
+    assert.equal(result.planDigest, bad.planDigest);
+  }
+  assert.equal(positive.verdict, 'pass');
+  rejects('S1 消融后负向声明', negative, 'claim-mismatch');
+  const ablation = { verified: bad.verdict, claimOnly: positive.verdict, negativeClaim: negative.verdict,
+    claimOnlyExecutions: history().length - beforeClaims };
+  assert.equal(ablation.claimOnlyExecutions, 0);
 
   // S2 修复。公开入口自行取证，无需传入场景运行记录。
   plan.base = commit('turn.js', integration);
@@ -288,8 +328,23 @@ try {
   assert.match(changed.actual, /check\.cjs/);
   const rewritten = { ...frozen, sources: { 'check.cjs': git('rev-parse', 'HEAD:check.cjs') } };
   blockedBeforeRun({ ...plan, base: tampered, frozen: rewritten }, 'tampered');
+  const emptySources = blockedBeforeRun({ ...plan, base: tampered, frozen: { at: base, sources: {} },
+    scenarioChecks: [{ ...binding, sources: [] }] }, 'tampered');
+  const decoy = { at: base, sources: { 'turn-42.json': git('rev-parse', base + ':turn-42.json') } };
+  const unrelated = { ...binding, sources: ['turn-42.json'] };
+  for (const item of [
+    unrelated,
+    { ...unrelated, effect: 'external', check: ['never'], readback: ['node', './check.cjs', 'all'] },
+    { ...unrelated, check: ['node', '-r', './turn-42.json', 'check.cjs', 'all'] },
+    { ...unrelated, check: ['sh', '-c', 'node ./check.cjs all'] },
+    { ...unrelated, check: ['node', '-e', 'process.argv[2]="all"; require("./check.cjs")'] },
+  ]) {
+    const gap = blockedBeforeRun({ ...plan, base: tampered, frozen: decoy, scenarioChecks: [item] }, 'tampered');
+    assert.match(gap.actual, /check\.cjs/);
+  }
   git('checkout', '--detach', verdict.head);
   blockedBeforeRun({ ...plan, frozen: { ...frozen, sources: {} } }, 'tampered');
+  blockedBeforeRun({ ...plan, scenarioChecks: [{ ...binding, sources: [] }] }, 'tampered');
 
   // S8、S9 同一 head 重新冻结清单。变化前的通过观察不能代替本次运行。
   const independent = { ...plan, dispatch: waived, evidence: [] };
@@ -319,6 +374,25 @@ try {
     assert.equal(observation(result).outcome, 'not-run');
     notRun.push(result);
   }
+  // 从命令内记录实际组号，避免只检查已退出的 shell。
+  const groupFile = path.join(root, 'process-group');
+  const shell = ['sh', '-c', 'echo $$ > "$1"; ps -o pgid= -p $$ >> "$1"; sleep 6 & sleep 100', 'check', groupFile];
+  const timedOut = implement(local(shell, 500), integrated());
+  assert.equal(rejects('S5 整组超时', timedOut, 'not-run').actual, 'ETIMEDOUT');
+  const [leader, group] = fs.readFileSync(groupFile, 'utf8').trim().split(/\s+/).map(Number);
+  assert.ok(leader > 1);
+  assert.equal(group, leader);
+  assert.throws(() => process.kill(-group, 0), { code: 'ESRCH' });
+
+  const output = bytes => ['node', '-e', `
+    const report = JSON.stringify({ scenario: 'S1', cases: [{input: 1, seen: 1, ok: true}] });
+    console.log('x'.repeat(${bytes} - report.length - 2));
+    console.log(report);
+  `];
+  const atLimit = implement(local(output(1024 * 1024)), integrated());
+  assert.equal(atLimit.verdict, 'pass');
+  const overflow = implement(local(output(1024 * 1024 + 1)), integrated());
+  assert.equal(rejects('S5 输出超限', overflow, 'not-run').actual, 'ENOBUFS');
   // S9 命令从原副本读回通过，核收期间调用方已切换提交。
   const move = ['node', '-e', `
     require('node:child_process').execFileSync('git', ['-C', process.argv[1], 'checkout', '-q', '--detach', process.argv[2]]);
@@ -337,12 +411,10 @@ try {
   const write = ['node', '-e', 'require("fs").writeFileSync(process.argv[1], "replayed")', marker];
   const seen = { locator: 'turn/42', observed: 'stopped' };
   const report = JSON.stringify({ scenario: id, cases: [{ input: 42, seen, ok: true }] });
-  const readback = ['node', '-e', `
-    const seen = { locator: 'turn/42', observed: require('./turn-42.json').status };
-    console.log(JSON.stringify({ scenario: 'S1', cases: [{ input: 42, seen, ok: true }] }));
-  `];
-  const external = (readback, claim) => implement({ ...independent,
-    scenarioChecks: [{ ...binding, effect: 'external', check: write, readback }],
+  const readback = ['node', 'readback.cjs'];
+  const readbackBlob = git('rev-parse', base + ':readback.cjs');
+  const external = (readback, claim) => implement({ ...independent, frozen: { at: base, sources: { 'readback.cjs': readbackBlob } },
+    scenarioChecks: [{ ...binding, effect: 'external', check: write, readback, sources: ['readback.cjs'] }],
   }, { ...integrated(), observations: claim ? [{ id, head: plan.base, ...claim }] : [] });
   const noReadback = external();
   rejects('S10 缺读回', noReadback, 'no-readback');
@@ -368,8 +440,9 @@ try {
   // 同一条外部写命令也不能借另一个场景的本地检查或回查重放。
   const other = { ...binding, id: retained.id, covers: retained.covers, expected: retained.then };
   for (const conflict of [{ ...other, check: write }, { ...other, effect: 'external', readback: write }]) {
-    const scenarioChecks = [{ ...binding, effect: 'external', check: write, readback }, conflict];
-    const result = implement({ ...independent, scenarios: allScenes, scenarioChecks }, integrated());
+    const scenarioChecks = [{ ...binding, effect: 'external', check: write, readback, sources: ['readback.cjs'] }, conflict];
+    const bothSources = { at: base, sources: { ...frozen.sources, 'readback.cjs': readbackBlob } };
+    const result = implement({ ...independent, frozen: bothSources, scenarios: allScenes, scenarioChecks }, integrated());
     rejects('S10 跨场景重放', result, conflict.effect === 'local' ? 'unbound' : 'no-readback');
   }
   assert.equal(fs.existsSync(marker), false);
@@ -438,7 +511,8 @@ try {
   rejects('缺首个改动', cli('../../../implement/scripts/implement.js', { input: incomplete, record: integrated() }, 1), 'unlanded');
   assert.deepEqual(unexpected, [], '票面与派发合同不一致');
   if (process.argv.includes('--json')) console.log(JSON.stringify({ prepareInput, ticket, scenarios, briefs, evidence: plan.evidence, bad, verdict,
-    comparisons: { equivalent, constant, notRun, changed, missing, waivedResult, stale, dirty, moved,
+    ablation, comparisons: { equivalent, constant, notRun, emptySources, timeout: timedOut.gaps[0].actual,
+      atLimit: atLimit.verdict, overflow: overflow.gaps[0], changed, missing, waivedResult, stale, dirty, moved,
       noReadback, confirmed, mismatch, unbound, gate } }, null, 2));
   else console.log('TURN-1 / S1 ok · DD-848 S1–S11 · 票面与派发、片级与整体范围、旁支退回、合并与 cherry-pick 路径、同入口复验');
 } finally {

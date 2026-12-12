@@ -18,7 +18,7 @@ disable-model-invocation: true
 - 非琐碎改动、架构决定、“确定吗”：用 `how`。改动跨过函数边界：写代码前用 `architect` 定形状。只读调研要带引用的答案：用 `investigate`。问动机和历史：用 `why`。
 - 动手前：按 `principle-subtract-before-you-add` 先做减法；交付前按 `principle-minimize-reader-load` 做消融。要新增可复用的代码、规则或流程前：用 `do-not-repeat-yourself`。
 - 改动可能影响 diff 之外：用 `blast-radius`。
-- 写注释：按“注释”一节。写用户可见文案：用 `better-writing`。
+- 写或审查 Agent 文档、代码和测试，遵循[开发全程](#开发全程)的规则。写用户可见文案用 `better-writing`。
 - 改任何仓库文件前：按 `git-worktree` 建任务树，在树里写；主工作树只做集成。一行文档也不例外。
 - 本地可逆交付自动收尾：在任务工作树验证通过后，若项目允许本地集成（未规定 `main` 仅经 PR/MR 前进），自动执行 `git-commit` + `git-rebase-main` 合回 `main`（含 `worktree.sh gc --apply` 回收任务树），无需人手触发；推送、建 PR、合并 PR（`git-push-pr`、`gh-merge-pr`）等远端动作仍只在用户明确要求时执行；用户说“推送远程”时按[推送远程](#推送远程)选路线。
 - 调度或实施带 tracker Issue 的任务时，开工同步置为 `In Progress`（并推升未开始的父 Spec/Epic）、待合入置为 `In Review`、验收合入后关闭直接 Issue 为 `Done` 并回读确认（`herdr-autopilot` 由脚本门禁自动执行；存在外部上线验收门时显式保留并说明原因）。
@@ -129,11 +129,12 @@ disable-model-invocation: true
 - 先写谁受影响、有什么变化，再写实现细节。
 - 收口说明什么现在能用了、怎么验证；用户侧还有遗留项时，点名一个下一步。
 
-## 注释
+## 开发全程
 
-- 函数、命名和类型自解释，不写复述代码的叙述注释。
-- 项目有 `docs/agents/layer-contracts.md` 时，改动命中它的触发面就按它写 L3–L6 合同块。合同块是 agent 的索引，不按叙述注释删除；只查它是否过期、是否在逐句翻译代码。
-- 清理叙述注释：`no-comments`（用户调用，见“任务路由”表下规则）。
+从需求到交付，每个阶段按产物应用所有命中的规则。委派或交接时把规则和范围传给接手者。只读任务只报告发现。
+
+- **Agent 文档**按 `mattpocock-skills:writing-for-agents`（宿主短名 `writing-for-agents`）起草、修改和审查，覆盖 Spec、ticket、派发与交接说明、Skill、`AGENTS.md`、`CLAUDE.md` 及其引用文档。交付前核对每个指针的触发条件和目标、每一步的完成标准。
+- **代码与测试**在实现、修复或审查前读 [`no-comments`](../no-comments/SKILL.md)，按其规则编写和审查。送审或直接交付前用它检查本任务的 diff。后续修订复查增量，清理后重跑受影响的验证。
 
 ## 任务路由
 

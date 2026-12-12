@@ -52,7 +52,7 @@
 
 `test-review` 借鉴固定审查范围、Standards / Spec 独立分派与分轴报告的结构；测试审查内容由本仓维护，目标项目的测试规范在调用时读取。
 
-`no-comments` 保留注释清理、必要例外、独立审查与根因修复流程；将 Comment Sicko 规则收进 Skill 的只读 reference，用宿主子 agent 替代 Cursor Task 类型。移除 poteto-mode、architect 与 principle Skill 的安装依赖，结构推演留在入口；how/why 复用现有 Skill。疑义项按 Unknown 保留，正确性抑制先修根因再删除，有效约束待编码时保留。`in-your-own-words` 保留只复述目标与问题的职责。两者使用中文，保留上游的 `disable-model-invocation: true`；Codex 显式调用策略归各自 `agents/openai.yaml`。均由本仓维护，不进入快照锁定清单。
+`no-comments` 保留注释清理、必要例外、独立审查与根因修复流程；将 Comment Sicko 规则收进 Skill 的只读 reference，用宿主子 agent 替代 Cursor Task 类型。移除 poteto-mode、architect 与 principle Skill 的安装依赖，结构推演留在入口；how/why 复用现有 Skill。疑义项按 Unknown 保留，正确性抑制先修根因再删除，有效约束待编码时保留。`no-comments` 允许 `dimon-mode` 在开发流程中调用，也保留手动入口。`in-your-own-words` 只复述目标与问题，保留上游的 `disable-model-invocation: true`。两者的 Codex 调用策略归各自 `agents/openai.yaml`，均由本仓维护，不进入快照锁定清单。
 
 `reframe` 保留上游的全部结构：从原始文件、代码和原话出发，歧义时先列 2–3 个候选问题与区分信号，再按影响度排 8–12 个专业术语（每个链接打开核实）、2–3 个相邻领域类比与失效点、未提及但必关心的项及术语重写，并补充不执行任务及指向 `/sharpen` 或 `/dimon-mode` 的收口。`sharpen` 保留四问、“更深不更大、不替用户决定、不执行任务”及上游 `bf0c7cd8` 新增的“实验可决定的选择要求先做原型、产品偏好留给用户”，同时保留输入里的既有专业术语（如 `/reframe` 产出），补上 pstack `docs/guide/02-poteto-mode.md`「What goes in a prompt」的五项要素，缺项写 Unknown，并指向 `/dimon-mode` 执行。`correct` 保留错误类别、两次才算、四级层级、旧错误上先失败与规则登记，规则改为登记在强制它的检查自己的说明里，失败经过归 `postmortem`；层级判断指向 `principle-encode-lessons-in-structure`，会话级教训分给 `retro`，提交改为按项目规则并需用户明确要求。三者使用中文，保留 `disable-model-invocation: true` 与各自的 `agents/openai.yaml`，由本仓维护，不进入快照锁定清单。
 

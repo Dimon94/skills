@@ -8,7 +8,7 @@
 2. **一 PR 一 owner，独立工作树，主干平行拉出，状态持久可接管。**
    - 每个 PR 在独立工作树（[`git-worktree`](../../git-worktree/SKILL.md)）中直接从主干拉出、平行推进，不叠栈（叠栈仅在 `autopilot-stack.md` 生效）。
    - 早开 PR（[`git-push-pr`](../../git-push-pr/SKILL.md)），让 CI 与自动化审查尽早并行运行。
-   - **Code-ready 门槛**：提交给独立验证前，先清理冗余与 AI 腔并跑 `/no-comments`（或按项目注释规范清理叙述注释），rebase 到当前主干，在已提交 head 上跑受影响路径的检查，然后向总控报告 code-ready head。后续修补回合留在该 base 上，除非主干冲突、破坏 CI 或改了同一批文件，避免无谓重启 CI。
+   - **Code-ready 门槛**：提交给独立验证前，owner 清理冗余与 AI 腔，按[开发全程](../SKILL.md#开发全程)复核本次改动，rebase 到当前主干，在已提交 head 上跑受影响路径的检查，然后向总控报告 code-ready head。后续修补回合留在该 base 上，除非主干冲突、破坏 CI 或改了同一批文件，避免无谓重启 CI。
    - **假定 worker 随时崩溃**：开工后尽早 push 并在持久账本/决策记录中留痕，每个完成单元先 push 再开工下一单元；派生子代理时记下 ID、状态和 `stuck-after` 超时阈值，供总控在父节点挂掉后探活接管。Owner 只对自己的分支使用 `git push --force-with-lease`（锁定上次自己推送或接管的 SHA），遇到非本人产生的远端推送立即停下上报总控。
    - Owner 按 [`babysit.md`](babysit.md) 把 PR 清到全绿；唯一例外是遇到需要 rebase 时，由 owner 自己 rebase 并 `--force-with-lease` 推送。
    完成条件：每个 PR 都有明确 owner、独立工作树、已报告的 code-ready head 与可追溯记录。

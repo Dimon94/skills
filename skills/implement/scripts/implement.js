@@ -211,7 +211,8 @@ function receipts(gates, head, gaps) {
   for (const name of ['E2E', 'ablation', 'full', 'Standards', 'Spec']) {
     const matches = list(gates).filter(gate => gate?.name === name && gate.base === head);
     const [gate] = matches;
-    const exempt = ['E2E', 'ablation'].includes(name) && gate?.status === 'n/a';
+    // Standards 免查理由沿用 detail，审查出处由调度核对独立 Review lane。
+    const exempt = ['E2E', 'ablation', 'Standards'].includes(name) && gate?.status === 'n/a';
     if (matches.length !== 1 || !text(gate?.detail) || !(exempt || gate.status === 'pass')) {
       gaps.push({ kind: 'gate', actual: `${name} 缺当前提交的唯一通过回执或合法豁免`, rerun: [] });
     }

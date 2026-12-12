@@ -12,11 +12,11 @@ disable-model-invocation: true
 
 1. 核对当前工作树起点与 `base`，读取 `read_first` 和项目约定。复述本片的场景、`goal`、`expected` 和排除项。缺先例、范围或业务决定时，带原票号、片标识和缺口回交技术负责人。
 2. 调用 `bdd` 选择可证明本片结果的公开入口。已有检查能拒绝对应错误时直接复用。缺陷在同一输入和入口先复现再修复。需要新检查时，写明它能拒绝哪一种既有证据拒绝不了的错误。仅修改 `writable` 所列文件和目录内的文件，运行合同的 `check` 和明确归本片的风险检查。范围不足时记录缺口。
-3. 按授权提交获准文件。在干净的交付提交上实际运行 `check`，从输出读回约定结果，对照独立预期。将实际命令、SHA、观察值和成功与否写入 `record.run`，将未完成项写入 `record.gaps`。在目标仓库根向 `node <本 Skill>/scripts/implement.js` 输入 `{input: brief, record}`，把输出的 `SliceEvidence` 交回技术负责人并结束本片。没有提交时保留缺口。全量门禁和双轴审查由 MMF 负责人集中执行。
+3. 按授权提交获准文件。在干净的交付提交上实际运行 `check`，从输出读回约定结果，对照独立预期。将实际命令、SHA、观察值和成功与否写入 `record.run`。每个未完成项按[交接合同](../to-tickets/references/delivery-contract.md#执行产物a03)的 `Gap` 结构写入 `record.gaps` 数组，填写 `kind` 和 `rerun`，没有复验命令时填 `[]`。在目标仓库根向 `node <本 Skill>/scripts/implement.js` 输入 `{input: brief, record}`，把输出的 `SliceEvidence` 交回技术负责人并结束本片。没有提交时保留缺口。全量门禁和双轴审查由 MMF 负责人集中执行。
 
 ## 整体验收
 
-直接实施时从第 1 步开始，已收回所有执行片时从原 Spec 和开工前 SHA 恢复验收清单，集成后进入第 3 步。从派发时的完整合同清单逐片收回执，包括尚未交回的片。另按 Spec 的场景清单逐项收集成观察。一个场景可以验收多片共同实现的结果。
+直接实施时从第 1 步开始。已派发时从开工前冻结的计划恢复原场景和完整合同清单，逐片收齐回执，集成后进入第 3 步。一个场景可以验收多片共同实现的结果。
 
 上下文吃紧时，已有用户委派授权可将大块读取交给子代理，按 `principle-guard-the-context-window` 收摘要。需要交接时，列出任务分支、当前 SHA、改动、已验证项、缺口和恢复后的第一个动作。用户已授权 WIP 提交时按 `git-worktree` 第 3、4 节把恢复说明写入提交正文；缺提交授权时直接交回恢复说明。
 
@@ -36,7 +36,7 @@ spec 用代码写了 Interface 时，每条 `Ensures:` 也是一条验收，实�
 - **持久写**：部分失败、重启恢复、旧版本数据。
 - **状态跨步骤，或有重试、取消、不可逆副作用**：对照 spec 的 Business Flow 状态图；没有就画一张，放进交付说明，让用户判断是否符合意图。
 
-逐个核准从原场景的 Seam 执行、能断言全部结果的命令。取得观察前，将命令、场景编号、Seam、完整 T/R 和原 `then` 写入 `MmfPlan.scenarioChecks`，保留这份批准记录供最终核收。
+按[交接合同](../to-tickets/references/delivery-contract.md#冻结与交回)冻结全部原场景、判据源 blob 和派发清单或免拆票决定。逐项批准从原场景的 Seam 断言全部结果的命令和超时。只给能在导出副本安全重跑的命令标 `local`。外部操作标 `external`，单独批准只读回查命令。技术负责人保管这份计划，执行片只交回本片证据。
 
 完成条件：fixed point 的 SHA 已记下；spec 的每个“必须”和“不得”都有验收；每条验收都有独立预期，或已经交给用户确认；命中的失败方式已列出。
 
@@ -104,4 +104,6 @@ spec 用代码写了 Interface 时，每条 `Ensures:` 也是一条验收，实�
 
 交付说明写出验证命令与结果、复用既有检查的理由和剩余缺口。在最终干净提交上核对实际结果。集成提交发生变化时，重新绑定受影响的检查与 `code-review` 结论。
 
-在第 1 步的原场景和已批准检查上补入最终集成 SHA、所有已派合同及回执，组成 `MmfPlan`。独立执行整个需求时 `briefs` 和 `evidence` 都用空数组。按[交接合同](../to-tickets/references/delivery-contract.md)填写集成提交的 `observations`、门禁与 `code-review` 实际两轴回执，在目标仓库根向 `node <本 Skill>/scripts/implement.js` 输入 `{input: plan, record}`。交回 `MmfVerdict`。`return` 时指出具体场景、预期、实际结果和责任人，修复后在同一 Seam 重验。票或 MMF 已获验收且已合入目标分支、且具备 tracker 写权限时，同步更新该直接 Issue 状态并回读确认（存在外部上线验收门时保持待验收并说明）。
+在第 1 步的计划中补入最终集成 SHA 和各片回执。填写门禁与 `code-review` 两轴实际回执，在目标仓库根向 `node <本 Skill>/scripts/implement.js` 输入 `{input: plan, record}`。脚本在集成提交的导出副本中实跑本地检查或只读回查。已有的 `record.observations` 只作比对声明。协议和复验样例见[交接合同](../to-tickets/references/delivery-contract.md#取证与裁决)。
+
+交回 `MmfVerdict`，核对裁决及观察的 `head` 与 `planDigest`。退回时按 `gaps[].kind` 指出场景、预期、实际结果、关联片和复验命令。提交或计划变化后从同一入口重新核收。票或 MMF 已获验收且已合入目标分支、且具备 tracker 写权限时，同步更新该直接 Issue 状态并回读确认（存在外部上线验收门时保持待验收并说明）。

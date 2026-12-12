@@ -45,36 +45,75 @@ declare function prepare(ticket: Ticket, scenarios: Scenario[], base: Revision, 
 `ticket + slice_id` 标识一次票内分片。`scenarios` 引用原场景，`owns` 表达父票分给本片的 T/R。各片的目标与期望合起来覆盖整票。`writable`、`read_first` 为目标仓库根的相对文件路径。`writable` 的一项也可以是以 `/` 结尾的目录，覆盖其下所有文件，用于名字派发前定不准的新文件；同一票内各项互不包含。`check` 是一条命令的参数数组，首项为程序，`expected` 写该命令要观察到的结果。技术负责人协调共享写入，派发同波独立文件。收到缺项后从原 owner 取得决定，再用原票号和场景准备合同。
 
 ```ts
+type GapKind = 'dirty' | 'stale' | 'tampered' | 'missing-slice' | 'unlanded'
+  | 'unbound' | 'not-run' | 'failed' | 'claim-mismatch' | 'no-readback' | 'gate';
+type Gap = { kind: GapKind; head?: Revision; scenario?: string; slice?: string;
+  expected?: string; actual?: string; rerun: string[] };
 type SliceEvidence = {
   ticket: string; slice_id: string; scenarios: string[]; base: Revision;
-  commit: Revision | null; check: string[]; observed: string; gaps: string[];
+  commit: Revision | null; check: string[]; observed: string; gaps: Gap[];
 };
 type Run = { base: Revision; check: string[]; ok: boolean; observed: string };
-type SliceRecord = { run?: Run; gaps?: string[] };
-type ScenarioCheck = { id: string; seam: string; expected: string; covers: string[]; check: string[] };
+type SliceRecord = { run?: Run; gaps?: Gap[] };
+type Effect = 'local' | 'external';
+type ScenarioCheck = {
+  id: string; seam: string; expected: string; covers: string[];
+  check: string[]; effect: Effect; sources: string[]; readback?: string[]; timeoutMs: number;
+};
+type Dispatch = { mode: 'split'; briefs: Brief[] } | { mode: 'waived'; decision: string };
+type Blob = string; // Git blob 完整对象 ID
 type MmfPlan = {
   mmf: string; base: Revision; scenarios: Scenario[]; scenarioChecks: ScenarioCheck[];
-  briefs: Brief[]; evidence: SliceEvidence[];
+  frozen: { sources: Record<string, Blob>; at: Revision };
+  dispatch: Dispatch; evidence: SliceEvidence[];
 };
+type Case = { input: unknown; seen: unknown; ok: boolean };
+type Observation = {
+  id: string; head: Revision; planDigest: string; check: string[]; stdoutSha256: string;
+} & (
+  | { source: 'executed'; outcome: 'passed' | 'failed' | 'not-run';
+      exit: number | null; cases: Case[]; durationMs: number }
+  | { source: 'readback'; locator: string; observed: string }
+);
 type Gate = {
   name: 'E2E' | 'ablation' | 'full' | 'Standards' | 'Spec';
   base: Revision; status: string; detail: string;
 };
-type MmfRecord = { observations?: (Run & { id: string })[]; gates?: Gate[]; gaps?: string[] };
+type Claim = (Run & { id: string }) | { id: string; head: Revision; locator: string; observed: string };
+type MmfRecord = { observations?: (Claim | Observation)[]; gates?: Gate[]; gaps?: Gap[] };
 type MmfVerdict = {
-  mmf: string; base: Revision; verdict: 'pass' | 'return';
-  scenarios: { id: string; expected: string; observed: string; evidence: string[] }[];
-  checks: string[]; gaps: string[];
+  mmf: string; head: Revision; planDigest: string; verdict: 'pass' | 'return';
+  scenarios: { id: string; expected: string; observation: Observation; evidence: string[] }[];
+  checks: { name: Gate['name']; status: string; source: 'receipt' }[]; gaps: Gap[];
 };
 declare function implement(input: Brief, record?: SliceRecord): SliceEvidence;
 declare function implement(input: MmfPlan, record?: MmfRecord): MmfVerdict;
 ```
 
-技术负责人在取得观察前逐个核准 `scenarioChecks`。每项从原场景绑定 `id`、`seam`、`then`（存为 `expected`）及完整 `covers`，选择在该入口断言全部结果的命令。S1 用 `['node', 'check.cjs', 'all']` 检查停止状态和第一段读回。独立实施整个 MMF 时，`briefs` 和 `evidence` 均为空数组，同样需要完整场景检查。
+### 冻结与交回
 
-开发者执行获准命令，填写 `run`。其中 `base` 是运行时的 HEAD。片级回执中的 `base` 是派发基线，`commit` 是交付提交。`briefs` 取派发时保存的完整清单。技术负责人按 `ticket + slice_id` 逐份核对唯一回执及其是否落入 `MmfPlan.base`。快进与合并核对祖先关系；改写提交须在集成历史中逐个找到等价补丁，核对文件路径、模式和前后内容。证据不足则退回该片。每个原场景独立核收。一个场景可以观察多个片实现的规则，一片也可以支持多个场景。随后在干净的集成提交上运行获准的场景命令，记录真实输出和退出结果。每项门禁提交实际回执 `pass`，仅 E2E、消融允许用 `n/a` 并在 `detail` 说明依据。缺片、缺证或集成后丢失原结果均给出 `return` 和具体缺口。
+1. 技术负责人在取得观察前按原场景绑定唯一的检查。照录 `id`、`seam`、完整 `covers` 和 `then`（存入 `expected`）。批准命令参数数组、正整数超时毫秒数和判据文件的仓库相对路径。可安全重跑的本地检查用 `local`。有外部副作用的检查用 `external`，另行批准只读 `readback`。只接受可信来源的冻结计划。导出副本隔离工作树，不能限制命令的系统权限。
+2. 把冻结提交写入 `frozen.at`。每条检查的 `sources` 至少列出一个判据源，必须包含本地 `check` 或外部 `readback` 实际运行的入口脚本。内联代码或包装命令间接加载的判据也由批准人列全。对每个文件用 `git rev-parse <冻结提交>:<路径>` 取得 blob，按路径写入 `frozen.sources`。清单为空、漏列入口或缺失 blob 时以 `tampered` 退回，不执行场景命令。把 `prepare` 的完整返回清单放进 `{mode: 'split', briefs}`。已确认免拆票时用 `{mode: 'waived', decision: '确认依据'}`，`evidence` 为空数组。
+3. 开发者在交付提交执行片级命令，把当时的 HEAD、命令、结果和实际读回写入 `record.run`。片级回执的 `base` 是派发基线，`commit` 是交付提交。技术负责人收齐 `evidence`，把待验集成提交写入 `MmfPlan.base`，保留冻结内容。
+4. 在目标仓库根把计划与门禁回执传给 `implement`。每项门禁都要有一份绑定集成提交的 `pass` 回执和 `detail`，仅 E2E、消融允许 `n/a` 并说明依据。裁决中这些检查的来源均为 `receipt`。
 
-[prepare](../../delegate-ticket/scripts/prepare.js) 与 [implement](../../implement/scripts/implement.js) 既导出同名 CommonJS 函数，也支持在目标仓库根运行 Node CLI。Skill 负责取得现场、运行检查、读回实际结果；两个脚本只核收传入的合同与回执、只读核对 Git。CLI 从标准输入读取一个 JSON 对象，向标准输出写结果 JSON。通过退出 0，缺项退出 1。
+### 取证与裁决
+
+`implement` 先核对 HEAD、工作区和冻结前后判据源，再按 `ticket + slice_id` 核对每份合同的唯一回执、改动范围和提交。快进与合并检查祖先关系，改写提交逐个核对补丁的路径、模式和前后内容。任一前提不成立就退回，场景命令执行次数为零。
+
+每条检查用 `git archive` 和 `tar` 取得独立副本，在副本根按原参数执行一次，环境只传入 `PATH`。本地执行 `check`。外部只执行 `readback`，观察的 `check` 记这条回查命令。计划中任一外部操作的命令都不能兼作本地检查或回查。检查在标准输出最后一行写一个 JSON 对象。下面是一条外部读回。
+
+```json
+{"scenario":"S1","cases":[{"input":42,"seen":{"locator":"turn/42","observed":"stopped"},"ok":true}]}
+```
+
+- `scenario` 必须等于场景编号，每组都交回 `input`、`seen` 与布尔值 `ok`。有效报告中逐组记录失败和实际读回，全部用例通过且退出 0 才算成功。
+- 每条命令独占一个进程组，标准输出和标准错误合计上限为 1 MiB（1,048,576 字节）。超时或输出超限时先终止整个进程组，再删除副本。本地未启动、超时、输出超限、协议错误或零用例均记 `not-run`。外部回查因此无法取得有效读回时记 `no-readback`。
+- 外部回查的各组 `seen` 给出同一对非空 `locator`、`observed`。没有独立回查命令、未执行或没有有效读回都记 `no-readback`。没有观察时只返回缺口。输出摘要取完整标准输出的 SHA-256。
+- `record.observations` 可省略。声明只用于比对，本地 `Run.observed` 填去掉首尾空白的标准输出，外部填读回位置与内容。不符记 `claim-mismatch`，局部命令冒充整场景记 `unbound`。每条真实观察都绑定裁决的 `head` 和 `planDigest`。摘要仅对场景检查（包括回查）、判据源 blob 映射和派发清单做规范化 SHA-256，保留命令参数顺序。换提交或换计划均重新执行，执行后 HEAD 变化记 `stale`。
+- `gaps` 为空才返回 `pass`。退回时按 `kind` 处理，在 `scenarios[].evidence` 查关联片和提交。缺口标出受验提交和复验命令。没有可重跑命令时 `rerun` 为空数组。
+
+[prepare](../../delegate-ticket/scripts/prepare.js) 与 [implement](../../implement/scripts/implement.js) 导出同名 CommonJS 函数，也支持在目标仓库根运行 Node CLI。CLI 从标准输入读取一个 JSON 对象，向标准输出写结果 JSON。通过退出 0，缺项退出 1。
 
 | CLI | 标准输入 | 输出 |
 | --- | --- | --- |
@@ -85,5 +124,6 @@ declare function implement(input: MmfPlan, record?: MmfRecord): MmfVerdict;
 ## 运行共同样例
 
 1. 从本仓根运行 `node skills/to-spec/scripts/check-spec.js --require-scenarios skills/to-tickets/references/stop-turn/spec.md`。再运行 `node skills/to-tickets/scripts/check-tickets.js --require-scenarios skills/to-tickets/references/stop-turn/spec.md skills/to-tickets/references/stop-turn/ticket.md`。预期 `ok`、第 1 波 `TURN-1`。旧输入回归入口为 `node --test skills/to-spec/tests/check-spec.test.js skills/to-tickets/tests/check-tickets.test.js`。
-2. 将 [例子项目的公开入口](stop-turn/example/turn.js) 所在目录作为目标仓库根。`require('./skills/to-tickets/references/stop-turn/briefs.cjs')()` 从本仓读出三组 `site.slices` 草案。用例子项目的实际提交调用 `prepare(ticket, scenarios, base, {slices})`。`single` 产出一份合同，`split` 产出两份，票号与场景相同。`missingResult` 的两片都检查状态，交齐也缺 R1。运行 `node skills/to-tickets/references/stop-turn/verify-contract.cjs`，预期输出包含 `TURN-1 / S1 ok`。加 `--json` 可从输出的 `prepareInput` 取得完整 CLI 输入样例。`base` 属于本次临时例子仓库，复用时替换为目标仓库的提交，并按现场调整文件路径和命令。样例以真实 Git 和子进程验证片级交付与同 Seam 的场景观察。弱票案例传入人工对账指出的遗漏，验证缺项回传。门禁与双轴审查使用模拟回执。
-3. 在例子项目根分别运行 `node check.cjs status`、`node check.cjs results`。未实施时分别在 `running` 和空结果处报红。两个开发者可各自只改 `status.js` 或 `results.js` 并重跑本片命令。整票执行 `node check.cjs all`，同时观察停止与「第一段」。这些是样例项目的检查；真实实施回执填写实际基线、提交和命令结果。
+2. 将 [例子项目的公开入口](stop-turn/example/turn.js) 所在目录作为目标仓库根。`require('./skills/to-tickets/references/stop-turn/briefs.cjs')()` 从本仓读出三组 `site.slices` 草案。用例子项目的实际提交调用 `prepare(ticket, scenarios, base, {slices})`。`single` 产出一份合同，`split` 产出两份，票号与场景相同。`missingResult` 的两片都检查状态，交齐也缺 R1。运行 `node skills/to-tickets/references/stop-turn/verify-contract.cjs`，预期输出包含 `TURN-1 / S1 ok`。加 `--json` 可从输出的 `prepareInput` 取得完整派发输入样例。输出中的 `bad`、`verdict` 与 `comparisons` 给出坏集成、修复版和各组对照的实际裁决或缺口。`base` 属于本次临时例子仓库，复用时替换为目标仓库的提交，并按现场调整文件路径和命令。样例以真实 Git 和子进程验证片级交付与同 Seam 的场景观察。弱票案例传入人工对账指出的遗漏，验证缺项回传。门禁与双轴审查使用模拟回执。
+3. 在例子项目根分别运行 `node check.cjs status`、`node check.cjs results`。未实施时分别在 `running` 和空结果处报红。两个开发者可各自只改 `status.js` 或 `results.js` 并重跑本片命令。整票执行 `node check.cjs all`，逐组读回「第一段」、不同文字、两段和重复两段，核对状态、顺序和重复次数。报告用场景号 S1（整票）、S2（结果）、S3（状态）。片号 `state` 和 `results` 只标识派发合同。
+4. 从本仓根运行 `node skills/to-tickets/references/stop-turn/verify-contract.cjs --json`，读取 `ablation` 对同一坏提交和计划的裁决。真实核收返回 `return`。仅在临时副本移除实跑后，成功声明得到 `pass`，负向声明仍为 `return`，两次填报比对共执行零次场景命令。

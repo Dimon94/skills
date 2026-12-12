@@ -48,6 +48,8 @@
   .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 4px 8px; border-radius: 8px; background: #eff6ff; color: var(--accent); border: 1px solid #bfdbfe; font-weight: 500; }
   .chip button { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+  .drawer-head { flex-shrink: 0; }
+  .drawer-head h3 { margin: 6px 0 0 !important; line-height: 1.4; }
   .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
   .badge.verified { background: var(--verified-bg); color: var(--verified); }
   .badge.assumption { background: var(--assumption-bg); color: var(--assumption); }
@@ -97,8 +99,18 @@
   .qa-note input { font-size: 12px; padding: 6px 8px; }
   .qa-foot { padding: 10px 14px; border-top: 1px solid var(--border); background: #f8fafc; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .cov-pill { font: inherit; font-weight: 600; line-height: 22px; padding: 2px 10px; border-radius: 999px; border: none; cursor: pointer; pointer-events: auto; }
-  .basis { flex-basis: 100%; border-top: 1px solid var(--border); padding: 8px 0 4px; color: var(--text); font-size: 13px; line-height: 1.65; max-width: 860px; max-height: 32vh; overflow: auto; overflow-wrap: anywhere; pointer-events: auto; }
-  .basis div { color: #475569; }
+  .basis { flex-basis: 100%; border-top: 1px solid var(--border); padding: 10px 0 4px; color: var(--text); font-size: 13px; line-height: 1.6; max-height: 40vh; overflow: auto; pointer-events: auto; }
+  .basis > * { max-width: 560px; }
+  .basis .next { background: #eff6ff; color: #1e3a8a; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .basis ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .basis li { display: flex; gap: 8px; align-items: baseline; padding: 3px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer; }
+  .basis li:hover { background: #f1f5f9; }
+  .basis li.ask span { color: var(--accent); font-weight: 600; }
+  .drawer-asks { display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
+  .basis li b { font-weight: 600; color: var(--text); }
+  .basis li span { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+  .basis .tone { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; transform: translateY(-1px); }
+  .tone.open { background: #ef4444; } .tone.clue { background: var(--assumption); } .tone.done { background: var(--verified); }
   .cov-pill.ok { background: #ecfdf5; color: #15803d; }
   .cov-pill.warn { background: #fffbeb; color: #b45309; }
 </style>
@@ -479,19 +491,26 @@ function renderDag(stage) {
   const NS = 'http://www.w3.org/2000/svg';
   const mk = (tag, attrs = {}) => { const n = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); return n; };
 
-  const { summary, lines, attention } = STATE.basis;
-  const expanded = stage.querySelector('.cov-pill')?.ariaExpanded !== 'false';
+  const { attention } = STATE.basis;
+  const { summary, items, next } = STATE.brief;
+  const expanded = stage.querySelector('.cov-pill')?.ariaExpanded === 'true';
+  const shown = items.slice(0, 6);
   stage.innerHTML = `
     <div id="cv-vp"><div id="cv-world"></div></div>
     <div class="legend-bar">
-      <span><i class="dot" style="background:var(--verified)"></i>已核实事实</span>
-      <span><i class="dot" style="background:var(--assumption)"></i>待验证假设</span>
-      <span><i class="dot" style="background:var(--accent)"></i><b>且</b> 门 / 折叠逻辑块</span>
-      <span>虚线红箭头：潜在风险</span>
-      <button class="cov-pill ${attention ? 'warn' : 'ok'}" aria-controls="basis" aria-expanded="${expanded}">${esc(summary)}　<span>${expanded ? '收起 ▴' : '看依据 ▾'}</span></button>
+      <span><i class="dot" style="background:var(--verified)"></i>已查实</span>
+      <span><i class="dot" style="background:var(--assumption)"></i>还在猜</span>
+      <span><i class="dot" style="background:var(--accent)"></i>几件事凑在一起才发生</span>
+      <span>红虚线：可能的副作用</span>
+      <button class="cov-pill ${attention ? 'warn' : 'ok'}" aria-controls="basis" aria-expanded="${expanded}">${esc(summary)}　<span>${expanded ? '收起 ▴' : '看看还差什么 ▾'}</span></button>
       <div id="basis" class="basis" ${expanded ? '' : 'hidden'}>
-        <strong>${esc(lines[0])}</strong>
-        ${lines.slice(1).map(line => `<div>${esc(line)}</div>`).join('')}
+        ${next ? `<div class="next">${esc(next)}</div>` : ''}
+        <ul>${shown.map(item => {
+          const q = painQuestion(item.id);
+          const note = !q ? item.note + ' ›' : q.status === 'open' ? '有道题等你回答 ›' : '你答过了，看看 ›';
+          return `<li role="button" tabindex="0" data-pain="${esc(item.id)}" class="${q ? 'ask' : ''}"><i class="tone ${item.tone}"></i><b>${esc(item.label)}</b><span>${esc(note)}</span></li>`;
+        }).join('')}</ul>
+        ${items.length > shown.length ? `<div style="color:var(--muted);margin-top:4px">还有 ${items.length - shown.length} 件，图上都标着</div>` : ''}
       </div>
     </div>
     <div class="zoom-hud">
@@ -512,9 +531,15 @@ function renderDag(stage) {
   meter.onclick = () => {
     basis.hidden = !basis.hidden;
     meter.setAttribute('aria-expanded', String(!basis.hidden));
-    meter.querySelector('span').textContent = basis.hidden ? '看依据 ▾' : '收起 ▴';
+    meter.querySelector('span').textContent = basis.hidden ? '看看还差什么 ▾' : '收起 ▴';
     if (!USER_MOVED_CAM) fitPerfectCenter();
   };
+  basis.querySelectorAll('[data-pain]').forEach((li) => {
+    li.onclick = () => openPain(li.dataset.pain);
+    li.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openPain(li.dataset.pain); } };
+    li.onmouseenter = () => highlightCanvasIds([visibleId(li.dataset.pain)]);
+    li.onmouseleave = () => highlightCanvasIds([]);
+  });
 
   document.getElementById('btn-zoom-out').onclick = () => zoomAt(0.84);
   document.getElementById('btn-zoom-in').onclick = () => zoomAt(1.18);
@@ -782,7 +807,7 @@ function renderDag(stage) {
       ? ` · ${STATE.constraintTypeLabels[n.constraintType]}`
       : '';
     const metaTxt = n.isGroup
-      ? `逻辑块 · ${n.memberCount} 节点 · ${statusLabels[n.status] || n.status}`
+      ? `收起的 ${n.memberCount} 件事 · ${statusLabels[n.status] || n.status}`
       : `${kindLabels[n.kind] || n.kind}${cTypeLabel} · ${statusLabels[n.status] || n.status}`;
     fo.innerHTML = `<div xmlns="http://www.w3.org/1999/xhtml" class="node-fo">
       <div class="node-meta${n.isGroup ? ' group-meta' : ''}">${esc(metaTxt)}</div>
@@ -970,7 +995,7 @@ function renderDrawer() {
       const n = graph.nodes.find((x) => x.id === sel.id);
       if (!n) return;
       headerHtml = `<span class="badge ${esc(n.status)}">${esc(statusLabels[n.status])}</span>
-        <span style="font-size:12px;color:var(--muted);margin-left:6px">${esc(kindLabels[n.kind])} · ${esc(n.id)}</span>
+        <span style="font-size:12px;color:var(--muted);margin-left:6px">${esc(kindLabels[n.kind])}</span>
         <h3 style="margin:8px 0 4px;font-size:16px">${esc(n.label)}</h3>`;
       const evs = (n.evidence || []).map((e) => `<div class="card" style="font-size:12.5px"><b>${esc(e.source)}</b><div>${esc(e.summary)}</div></div>`).join('');
       const reviews = STATE.projected.review.filter(({ edge }) => edge.to === n.id).map(({ edge, inactive }) => {
@@ -983,21 +1008,25 @@ function renderDrawer() {
           ${edge.note ? `<div>原说明：${esc(edge.note)}</div>` : ''}
         </div>`;
       }).join('');
-      bodyHtml = `${n.detail ? `<p style="font-size:13px;color:#374151;margin:0">${esc(n.detail)}</p>` : ''}
+      const asks = nodeQuestions(n.id);
+      const pain = STATE.brief.items.find((item) => item.id === n.id && item.tone !== 'done');
+      const askHtml = asks.length ? `<div class="drawer-asks"><b style="font-size:13px">顾问想跟你确认</b>${qaCardsHtml(asks, false)}</div>`
+        : pain ? '<div class="card" style="font-size:13px;color:var(--muted)">顾问还没问到这件。先在下面说说你的看法，顾问会接着追问。</div>' : '';
+      bodyHtml = `${askHtml}${n.detail ? `<p style="font-size:13px;color:#374151;margin:0">${esc(n.detail)}</p>` : ''}
         ${reviews}
         <div><b style="font-size:13px">已有证据 (${(n.evidence || []).length})</b>${evs || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无证据，建议补充事实或继续保持“待验证假设”。</div>'}</div>`;
     } else if (sel.type === 'group') {
       const g = (graph.groups || []).find((x) => x.id === sel.id);
       if (!g) return;
       const members = g.nodeIds.map((id) => graph.nodes.find((n) => n.id === id)).filter(Boolean);
-      headerHtml = `<span class="pill">已折叠逻辑块 · ${members.length} 个节点 · ${esc(g.id)}</span>
+      headerHtml = `<span class="pill">收起的 ${members.length} 件事</span>
         <h3 style="margin:8px 0 4px;font-size:16px">${esc(g.label)}</h3>`;
       bodyHtml = `<div style="display:flex;gap:8px">
           <button class="btn primary" id="btnExpandGroup">展开查看内部</button>
           ${STATE.readonly ? '' : '<button class="btn" id="btnDissolveGroup">解散逻辑块</button>'}
         </div>
         <div><b style="font-size:13px">内部包含节点</b>
-          ${members.map((m) => `<div class="card" style="font-size:12.5px;margin-top:6px"><span class="badge ${esc(m.status)}">${esc(statusLabels[m.status])}</span> <b>${esc(m.id)}</b> ${esc(m.label)}</div>`).join('')}
+          ${members.map((m) => `<div class="card" style="font-size:12.5px;margin-top:6px"><span class="badge ${esc(m.status)}">${esc(statusLabels[m.status])}</span> ${esc(m.label)}</div>`).join('')}
         </div>`;
       quickPrompts = clrPrompts;
     } else if (sel.type === 'edge') {
@@ -1072,9 +1101,10 @@ function renderDrawer() {
       <textarea id="annText" rows="3" placeholder="写下你的判断、新数据或质疑..."></textarea>
       <button class="btn primary" id="submitAnn">提交并通知 AI</button>
     </div>`;
-  drawer.innerHTML = `${headerHtml}${bodyHtml}${annotationForm}
+  drawer.innerHTML = `<div class="drawer-head">${headerHtml}</div>${bodyHtml}${annotationForm}
     <div><b style="font-size:13px">相关批注记录 (${anns.length})</b>${annHtml || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无批注</div>'}</div>`;
 
+  if (SELECTED_LIST.length === 1 && SELECTED_LIST[0].type === 'node') bindQaCards(drawer, nodeQuestions(SELECTED_LIST[0].id));
   const clearBtn = document.getElementById('clearSel');
   if (clearBtn) clearBtn.onclick = () => { SELECTED_LIST = []; render(); };
   drawer.querySelectorAll('[data-rm]').forEach((b) => {
@@ -1180,7 +1210,12 @@ function renderQaPanel() {
   panel.classList.toggle('open', QA_PANEL_OPEN);
   statusText.textContent = `已答 ${answeredCount}/${qs.length} 题`;
 
-  body.innerHTML = qs.map((q, idx) => {
+  body.innerHTML = qaCardsHtml(qs);
+  bindQaCards(body, qs);
+}
+
+function qaCardsHtml(qs, numbered = true) {
+  return qs.map((q, idx) => {
     const picked = q.answer?.choice || '';
     const noteVal = q.answer?.note || '';
     const optsHtml = (q.options || []).map((opt, oi) => {
@@ -1197,9 +1232,9 @@ function renderQaPanel() {
           <button class="btn qa-note-save" data-qid="${esc(q.id)}" style="padding:5px 9px;font-size:12px">保存</button>
         </div>`
       : '';
-    return `<div class="qa-card${q.status === 'answered' ? ' answered' : ''}" data-anchors="${esc((q.anchorIds || []).join(','))}">
+    return `<div class="qa-card${q.status === 'answered' ? ' answered' : ''}" data-qid="${esc(q.id)}" data-anchors="${esc((q.anchorIds || []).join(','))}">
       <div class="qa-qtitle">
-        <span>Q${idx + 1} · ${esc(q.title || '关键确认')}</span>
+        <span>${numbered ? `Q${idx + 1} · ` : ''}${esc(q.title || '关键确认')}</span>
         <span>${q.status === 'answered' ? '已确认 ✓' : '待你拍板'}</span>
       </div>
       <div class="qa-prompt">${esc(q.prompt)}</div>
@@ -1207,7 +1242,9 @@ function renderQaPanel() {
       ${customHtml}
     </div>`;
   }).join('');
+}
 
+function bindQaCards(body, qs) {
   body.querySelectorAll('.qa-card').forEach((card) => {
     const anchors = (card.dataset.anchors || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!anchors.length) return;
@@ -1244,6 +1281,28 @@ function renderQaPanel() {
       } catch (err) { toast('保存失败：' + err.message); }
     };
   });
+}
+
+// 顶栏一行对应一件头疼的事：点开就在侧栏和顾问接着聊，相关追问直接在侧栏作答。
+function nodeQuestions(id) {
+  if (STATE.readonly) return [];
+  return (STATE.graph.questions || []).filter((q) => (q.status === 'open' || q.status === 'answered') && (q.anchorIds || []).includes(id));
+}
+
+function painQuestion(id) {
+  const qs = nodeQuestions(id);
+  return qs.find((q) => q.status === 'open') || qs[0] || null;
+}
+
+function visibleId(id) {
+  if (STATE.projected.nodes.some((n) => n.id === id)) return id;
+  return (STATE.graph.groups || []).find((g) => (g.nodeIds || []).includes(id))?.id || id;
+}
+
+function openPain(id) {
+  const target = visibleId(id);
+  toggleSelect(target === id ? 'node' : 'group', target, false);
+  document.getElementById('drawer').scrollTop = 0;
 }
 
 function highlightCanvasIds(ids) {

@@ -401,3 +401,28 @@ for (const resolved of [false, true]) test('F5/A 孤立节点不清空关系或�
     assert.match(view.mermaid, /and_joint --> u/);
   }
 });
+
+test('画布摘要用白话陪经营者对图，不出现编号、术语和整段依据', async t => {
+  const { state, ok, freeze } = await project(t, batch(10, 6));
+  const jargon = /结构覆盖|未解释|待核|证据支持|UDE|ude|核心卡点|节点|连线|\[ev-|\b(u\d|e\d|c|p|i)\b/;
+  const text = brief => [brief.summary, brief.next, ...brief.items.flatMap(item => [item.label, item.note])].join('\n');
+  const view = await state();
+  assert.doesNotMatch(text(view.brief), jargon);
+  assert.match(view.brief.summary, /10.*4/);
+  assert.deepEqual(view.brief.items.map(item => item.tone).slice(0, 4), ['open', 'open', 'open', 'open']);
+  assert.match(view.brief.items[0].label, /订单6/);
+  assert.match(view.brief.next, /订单6/);
+  assert.ok(view.brief.items.length <= 10);
+  ok(...freeze, ...options, '--force-reason', '另外四单独立发运');
+  const history = await state('?epoch=epoch-001');
+  assert.doesNotMatch(text(history.brief), jargon);
+  assert.match(text(history.brief), /提前审核.*当天发出|另外四单独立发运/s);
+});
+
+test('每件没坐实的事都要有顾问追问跟着，status 点名漏问的', async t => {
+  const { ok, draft } = await project(t, batch(3, 1));
+  assert.match(ok('status', draft), /还没追问.*u1「订单1」.*u2「订单2」.*u0「订单0」/);
+  ok('question', 'add', draft, '--id', 'q1', '--prompt', '订单1 一般什么时候晚？', '--options', '早上|下午', '--anchors', 'u1,u2');
+  ok('question', 'add', draft, '--id', 'q2', '--prompt', '订单0 的记录在哪？', '--options', '表格|系统', '--anchors', 'u0');
+  assert.doesNotMatch(ok('status', draft), /还没追问/);
+});

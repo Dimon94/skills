@@ -34,6 +34,14 @@ export const STATUS_LABEL_ZH = {
   refuted: '已推翻'
 };
 
+// 画布给经营者看的叫法。CLI 与导出沿用上面的分析用语。
+export const PLAIN_LABELS = {
+  kind: { ude: '头疼的事', intermediate: '中间原因', core_problem: '最卡的一处', injection: '打算怎么改',
+    desirable_effect: '想要的结果', nbr: '可能的副作用' },
+  status: { verified: '已查实', assumption: '还在猜', refuted: '已推翻' },
+  constraintType: { policy: '规矩卡住', physical: '人手或产能卡住' }
+};
+
 export const CLR_PROMPTS = [
   '只有原因发生，就一定会导致结果吗？还缺什么前提？',
   '这个前提本身有真实证据吗，还是我们拍脑袋猜的？',
@@ -833,6 +841,50 @@ export function formatBasis(graph, assessment, { freeze, compact = false, warnin
   return { summary, lines, attention: Boolean(problems.length || gaps.length || warnings.length || pains.some(p => p.kind !== 'supported')) };
 }
 
+const BRIEF = {
+  open: { order: 0, note: '还没找到原因', count: '件还没找到原因' },
+  clue: { order: 1, note: '有线索，还要对一下记录', count: '件有线索、等查记录' },
+  done: { order: 2, note: '原因已有记录撑住', count: '件原因已坐实' }
+};
+const TONE = { unexplained: 'open', pending: 'clue', supported: 'done' };
+
+/** 画布给经营者看的白话摘要。编号、证据和规则缺口留给 status 与 Agent。 */
+export function formatBrief(assessment, freeze) {
+  if (!assessment) return { summary: '这一版当时没有记下判断', items: [], next: '' };
+  if (!assessment.udeCoverage) return { summary: '图里有几处连接要先理顺', items: [], next: '我先把图整理好，再请你看。' };
+  const items = assessment.pains.map(p => ({ id: p.id, label: p.label, tone: TONE[p.kind], note: BRIEF[TONE[p.kind]].note }))
+    .sort((a, b) => BRIEF[a.tone].order - BRIEF[b.tone].order);
+  if (!items.length) return { summary: '还没写下具体遇到的麻烦', items, next: '先说一件最近真实发生、让你头疼的事就好。' };
+  const parts = Object.keys(BRIEF).map(tone => [tone, items.filter(i => i.tone === tone).length])
+    .filter(([, n]) => n).map(([tone, n]) => n + ' ' + BRIEF[tone].count);
+  const summary = `${items.length} 件头疼的事：${parts.join('，')}`;
+  const open = items.find(i => i.tone === 'open');
+  let next;
+  if (freeze) {
+    next = `当时定下：${freeze.solution || '做法未记录'}；用「${freeze.criteria || '未记录'}」判断有没有改好。`;
+    if (freeze.forceReason) next += `另有几件先单独处理：${freeze.forceReason}。`;
+  } else if (open) next = `先聊聊「${open.label}」：它一般在什么情况下冒出来？说个大概，我来接到图上。`;
+  else if (items.some(i => i.tone === 'clue')) next = '我先去翻记录把这些线索对实，查不到的再请你补一句。';
+  else next = '原因都对上了，接下来一起定先改哪一处、怎么算改好了。';
+  return { summary, items, next };
+}
+
+/** 没坐实的痛点都要挂着未关闭的追问，先问还没找到原因的。 */
+export function unaskedPains(graph, assessment) {
+  const asked = new Set((graph.questions || []).filter(q => q.status === 'open' || q.status === 'answered')
+    .flatMap(q => q.anchorIds || []));
+  const order = { unexplained: 0, pending: 1 };
+  return (assessment?.pains || []).filter(p => p.kind in order && !asked.has(p.id))
+    .sort((a, b) => order[a.kind] - order[b.kind]);
+}
+
+function unaskedLine(graph, assessment) {
+  const pains = unaskedPains(graph, assessment);
+  if (!pains.length) return [];
+  return [`还没追问的待办(${pains.length})：${pains.map(p => `${p.id}「${p.label}」`).join('、')}。` +
+    '每轮按此顺序挑 1–3 件，用 question add --anchors <痛点ID> 挂题，直到清空。'];
+}
+
 export function formatStatusSummary(graph, record) {
   const active = activeNodes(graph);
   const openAssumptions = active.filter(n => n.status === 'assumption');
@@ -850,6 +902,7 @@ export function formatStatusSummary(graph, record) {
     summary,
     ...lines,
     `待证假设(${openAssumptions.length})：${openAssumptions.map(n => n.id).join(', ') || '无'}`,
+    ...unaskedLine(graph, record ? null : assessment),
     `顾问追问：待答 ${openQuestions.length} | 已答待消费 ${answeredQuestions.length} | 未读批注 ${openInbox.length}${openInbox.length + answeredQuestions.length ? '（运行 inbox 查看）' : ''}`,
   ].join('\n');
 }

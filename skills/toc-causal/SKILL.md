@@ -50,10 +50,11 @@ disable-model-invocation: true
    - 只补录标题可继续验真。所有纪元的冻结图均只读，补证用 `kb draft-path` 返回的草稿。遇到草稿冲突，保留现场，用 `status`、`inspect` 和 `inbox` 核对新增材料，先向用户说明差异。不要用冻结图覆盖草稿或删除提交凭据。
 2. **先铺全貌草图 + 挂出画布追问，让瓶颈自然现形**（详见 [references/toc-rules.md](references/toc-rules.md)）：
    - 先自查已有资料，用 `node add` / `edge add` 搭出已知痛点（`ude`）与因果草图。只把查不到且会改变下一步的 1–3 个问题按[出题规则与示例](references/toc-rules.md#2-画布追问)挂到画布上。核实事实时不暗示答案，经营取舍时在题干说明建议和理由。两类题都不预选、不代选。用户从原顶栏「顾问追问」打开右侧卡片作答。
+   - 每件没坐实的痛点都要有未关闭的追问跟着：`status` 列出「还没追问的待办」时，每轮按其顺序挑 1–3 件，用 `question add --anchors <痛点ID>` 挂题；能自己查实的先查，查不到再问，直到清空。经营者在画布顶栏点一件事，右侧栏就打开它和相关追问。
    - 联合关系前提失效影响行动时，按 [references/toc-rules.md](references/toc-rules.md) §2.1–2.4 先查证与合问，仅在确有行动取舍时挂入原追问卡片。
    - 随多轮问答逐步收敛出核心冲突云（`cloud set` + `cloud add-assumption`）、唯一核心卡点（标注 `--constraint-type policy|physical`）与破局动作（`injection`，写明 `--subordinate` 停做/降速清单）及潜在风险（`nbr`）。
    - 仅附带真实来源的节点标 `--status verified`；被证伪路径标 `--status refuted` 折叠留痕；无争议子链用 `group add ... --collapsed` 收起。
-   - 草稿期用 `check <file>` 检查格式，用 `status <file>` 或画布图例「看依据」核对痛点。格式通过仍可能缺少定稿条件。按[痛点依据与定稿](references/toc-rules.md#痛点依据与定稿)区分节点材料和因果证据，确认材料能支持这段解释后，才在目标节点上用 `evidence add` 的 `--supports-edge` 标明边号。
+   - 草稿期用 `check <file>` 检查格式，用 `status <file>` 核对痛点依据；画布顶栏只给经营者看白话摘要和下一句该聊什么，编号与规则缺口不上画布。格式通过仍可能缺少定稿条件。按[痛点依据与定稿](references/toc-rules.md#痛点依据与定稿)区分节点材料和因果证据，确认材料能支持这段解释后，才在目标节点上用 `evidence add` 的 `--supports-edge` 标明边号。
 3. **自动打开画布并发图到会话**：
    - 每次更新后执行：
      1. `cli.mjs serve <file> --daemon --open`（自动打开网页，默认居中适应；有未答追问时顶栏亮起「顾问追问」按钮，用户点选后可一键复制回答发回）；

@@ -1,10 +1,17 @@
-const assert = require('node:assert/strict');
+const { isDeepStrictEqual } = require('node:util');
 const { stop } = require('./turn.js');
 
-// 独立预期取自 Spec 的 S1；单片和整票走同一回合详情入口。
 const scope = process.argv[2];
-assert.ok(['status', 'results', 'all'].includes(scope), '用法：node check.cjs status|results|all');
-const detail = stop({ status: 'running', results: ['第一段'] });
-if (scope !== 'results') assert.equal(detail.status, 'stopped', 'S1：回合应显示已停止');
-if (scope !== 'status') assert.deepEqual(detail.results, ['第一段'], 'S1：详情应仍可读到「第一段」');
-console.log(JSON.stringify(scope === 'all' ? detail : detail[scope]));
+const scenario = { all: 'S1', results: 'S2', status: 'state' }[scope];
+if (typeof scenario !== 'string') throw Error('用法：node check.cjs status|results|all');
+
+// R1 的独立预期是停止前的列表，保留顺序和重复次数。给产品单独的副本。
+const inputs = [['第一段'], ['换一段'], ['开头', '结尾'], ['重复', '重复']];
+const cases = inputs.map(input => {
+  const seen = stop({ status: 'running', results: [...input] });
+  const ok = (scope === 'results' || seen.status === 'stopped')
+    && (scope === 'status' || isDeepStrictEqual(seen.results, input));
+  return { input, seen, ok };
+});
+console.log(JSON.stringify({ scenario, cases }));
+process.exitCode = cases.every(c => c.ok) ? 0 : 1;

@@ -207,12 +207,30 @@ function verifySources(frozen, bindings, head, gaps) {
   }
 }
 
+// Eligibility comes from code-review §2. Each author supplies their own evidence
+// for the same assertion about the reviewed diff.
+const RISKS = new Set(['permissions', 'data-exposure', 'persistent-state', 'external-contract']);
+
+function standardsExemption(reason) {
+  if (typeof reason !== 'string') return null;
+  const [basis, evidence, observation, ...extra] = reason.split('|').map(field => field.trim());
+  if (!evidence || !observation || extra.length) return null;
+  if (basis === 'code-review: no-risk') return 'no-risk';
+  const covered = /^code-review: covered\(([^()]+)\)$/.exec(basis)?.[1];
+  if (!covered) return null;
+  const risks = covered.split(',').map(risk => risk.trim());
+  if (risks.some(risk => !RISKS.has(risk)) || new Set(risks).size !== risks.length) return null;
+  return risks.sort().join(',');
+}
+
 function receipts(gates, head, gaps) {
   const checks = [];
   for (const name of ['E2E', 'ablation', 'full', 'Standards', 'Spec']) {
     const matches = list(gates).filter(gate => gate?.name === name && gate.base === head);
     const [gate] = matches;
-    const exempt = ['E2E', 'ablation'].includes(name) && gate?.status === 'n/a';
+    // Standards 免查理由沿用 detail，审查出处由调度核对独立 Review lane。
+    const exempt = gate?.status === 'n/a' && (['E2E', 'ablation'].includes(name) ||
+      (name === 'Standards' && standardsExemption(gate.detail) !== null));
     if (matches.length !== 1 || !text(gate?.detail) || !(exempt || gate.status === 'pass')) {
       gaps.push({ kind: 'gate', actual: `${name} 缺当前提交的唯一通过回执或合法豁免`, rerun: [] });
     }
@@ -404,4 +422,4 @@ if (require.main === module) {
   console.log(JSON.stringify(result, null, 2));
   process.exitCode = unsafe ? 2 : result.gaps.length ? 1 : 0;
 }
-module.exports = { implement };
+module.exports = { implement, standardsExemption };

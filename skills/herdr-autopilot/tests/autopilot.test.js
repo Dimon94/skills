@@ -925,6 +925,48 @@ test('sentinel wakes for a stalled lane even while its state is unchanged', asyn
   assert.match(wakes[1], /stalled/);
 });
 
+test('S8 shared sentinel coalesces Herdr deltas with a busy probe and preserves default delivery', async () => {
+  for (const withProbe of [true, false]) {
+    const base = ['--ledger', makeTempLedger()];
+    const agents = ['a', 'b'].map(name => ({ name, agent_status: 'working', state_change_seq: 1 }));
+    const runner = liveAgents(() => agents);
+    const { launchctl } = fakeLaunchctl();
+    const cli = (command, ...args) => runCli([command, ...base, ...args], runner, { launchctl }).output;
+    for (const [index, { name }] of agents.entries()) {
+      cli('register', '--issue', `JB-${index + 1}`, '--id', name, '--agent', name, '--stage', 'pipeline');
+      cli('watch', '--id', name);
+    }
+    const wakes = [];
+    const wakeCounts = [];
+    const polled = [];
+    let tick = 0;
+    const result = await runSentinel({
+      threadId: T3_ENV.T3CODE_THREAD_ID,
+      ...(withProbe ? { isOwnerBusy: () => tick < 2 } : {}),
+      poll: () => {
+        if (tick < 2) Object.assign(agents[tick], { agent_status: 'idle', state_change_seq: 2 });
+        if (tick === 3) {
+          for (const { name } of agents) cli('set-stage', '--id', name, '--stage', 'awaiting_merge');
+        }
+        const snapshot = cli('poll', '--thread', T3_ENV.T3CODE_THREAD_ID);
+        polled.push(snapshot.needs_attention.map(lane => lane.id));
+        return snapshot;
+      },
+      wake: (payload) => wakes.push(payload),
+      notify: assert.fail,
+      sleep: () => { wakeCounts.push(wakes.length); tick += 1; },
+    });
+    assert.deepEqual(result, { exit: 0, reason: 'nothing_watched' });
+    assert.deepEqual(polled, [['a'], ['b'], [], []]);
+    const delivered = wakes.map(({ threadId, message }) => {
+      assert.equal(threadId, T3_ENV.T3CODE_THREAD_ID);
+      return JSON.parse(message.split('\n').slice(1).join('\n')).needs_attention.map(lane => lane.id);
+    });
+    assert.deepEqual(wakeCounts, withProbe ? [0, 0, 1] : [1, 2, 2]);
+    assert.deepEqual(delivered, withProbe ? [['a', 'b']] : [['a'], ['b']]);
+  }
+});
+
 test('sentinel tells the human when it cannot wake the thread, and gives up after three failed polls', async () => {
   const attention = { status: 'attention', watching: 1, needs_attention: [{ id: 'a' }], missing: [] };
   const notes = [];

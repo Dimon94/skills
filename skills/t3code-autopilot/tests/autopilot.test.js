@@ -450,20 +450,66 @@ test('S2 handoff 只接受真实调用线程的活跃 lane，非法输入不改�
   assert.throws(() => h.runAs('mmf-2', ...handoff), /活跃/);
 });
 
-test('S3 生产侧账本和巡检仅发出两条 lane 的最新水位 2、1', () => {
+test('S2 唤醒正文只为异常保留尾段', async () => {
+  const handoff = { lane_id: 'm2', event_seq: 1, reason: 'blocked', summary: '需要分诊' };
+  const missing = { lane_id: 'm3', tail: '缺失前的尾段' };
+  const ticks = [
+    { status: 'attention', watching: 2, needs_attention: [{ ...handoff, tail: '额外原文' }], missing: [missing] },
+    { watching: 0 },
+  ];
+  const wakes = [];
+  await runSentinel({
+    threadId: EPIC_OWNER,
+    poll: () => ticks.shift(),
+    wake: ({ message }) => wakes.push(JSON.parse(message.split('\n').slice(1).join('\n'))),
+    sleep: () => {},
+    notify: assert.fail,
+  });
+  assert.deepEqual(wakes, [{ needs_attention: [handoff], missing: [missing] }]);
+});
+
+test('S3 两条 lane 忙三拍后合并最新水位，随后已消费交接不重放', async () => {
   const h = harness();
   planAndRegisterMmf(h);
   planAndRegisterMmf(h, { id: 'm3', issue: 'DD-799', threadId: 'mmf-3', seq: '3' });
   const submit = (thread, summary) => h.runAs(thread, 'handoff', '--reason', 'coordinator-review', '--summary', summary).output.event_seq;
-  assert.equal(submit('mmf-2', '旧版本'), 1);
-  assert.deepEqual(h.run('poll').output.needs_attention.map(event => event.event_seq), [1]);
-  assert.equal(submit('mmf-2', '当前版本'), 2);
-  assert.equal(submit('mmf-3', '另一份'), 1);
-  for (let tick = 0; tick < 4; tick += 1) {
-    assert.deepEqual(h.run('poll').output.needs_attention.map(({ lane_id, event_seq, summary }) => [lane_id, event_seq, summary]),
-      [['m2', 2, '当前版本'], ['m3', 1, '另一份']]);
-  }
-  assert.deepEqual(h.run('list').output.lanes.map(lane => [lane.wake.event_seq, lane.wake.pending_handoff.seq]), [[2, 2], [1, 1]]);
+  const owner = h.threads[EPIC_OWNER];
+  const wakes = [];
+  const wakeCounts = [];
+  const issued = [];
+  let tick = 0;
+  const exit = await runSentinel({
+    threadId: EPIC_OWNER,
+    poll: () => {
+      if (tick === 0) issued.push(submit('mmf-2', '旧版本'));
+      if (tick === 1) issued.push(submit('mmf-2', '当前版本'));
+      if (tick === 2) issued.push(submit('mmf-3', '另一份'));
+      if (tick === 3) owner.status = 'completed';
+      if (tick === 5) {
+        owner.status = 'running';
+        issued.push(submit('mmf-2', '父级已自行处理'));
+      }
+      if (tick === 6) {
+        for (const id of ['m2', 'm3']) h.run('record-reply', '--id', id, '--note', '已分诊');
+        owner.status = 'completed';
+      }
+      return tick === 7 ? { watching: 0 } : h.run('poll').output;
+    },
+    isOwnerBusy: async (id) => h.threads[id].status === 'running',
+    wake: (payload) => wakes.push(payload),
+    sleep: () => { wakeCounts.push(wakes.length); tick += 1; },
+    notify: assert.fail,
+  });
+  assert.equal(exit.reason, 'nothing_watched');
+  assert.deepEqual(issued, [1, 2, 1, 3]);
+  assert.deepEqual(wakeCounts, [0, 0, 0, 1, 1, 1, 1]);
+  assert.equal(wakes[0].threadId, EPIC_OWNER);
+  const { needs_attention: events } = JSON.parse(wakes[0].message.split('\n').slice(1).join('\n'));
+  assert.deepEqual(events.map(({ lane_id, event_seq, summary }) => [lane_id, event_seq, summary]),
+    [['m2', 2, '当前版本'], ['m3', 1, '另一份']]);
+  assert.ok(events.every(event => !Object.hasOwn(event, 'tail')));
+  assert.deepEqual(h.run('list').output.lanes.map(lane => [lane.wake.acked_seq, lane.wake.pending_handoff]),
+    [[3, null], [1, null]]);
 });
 
 test('S3 sentinel 将生产 T3 忙碌探针交给共享入口，读取失败时保持忙碌', async () => {
@@ -518,6 +564,55 @@ test('S4 生产侧空闲超时只报一次并附尾段，自身忙或下级活�
   assert.equal(pollLanes(ledger, EPIC_OWNER, snapshot, { now: atThreshold + 1200001 }).stalled.length, 1);
   h.runAs('mmf-2', 'handoff', '--reason', 'blocked', '--summary', '仍需确认');
   assert.equal(h.run('list').output.lanes[0].wake.stalled_reported_at, null);
+});
+
+test('S4 哨兵只补发仍有效的一次性超时，投递失败后可重试', async (t) => {
+  for (const [scenario, expectedCounts] of [
+    ['仍静止', [0, 1, 1]],
+    ['恢复下级工作', [0, 0, 0]],
+    ['首次投递失败', [0, 1, 2, 2]],
+  ]) {
+    await t.test(scenario, async () => {
+      const now = Date.parse('2026-12-12T13:00:00Z');
+      const updatedAt = new Date(now - 21 * 60000).toISOString();
+      const tail = '等待下一步\n$bdd';
+      const h = harness();
+      planAndRegisterMmf(h, { extra: { status: 'completed', updatedAt, tail } });
+      const ledger = JSON.parse(fs.readFileSync(h.ledger));
+      const snap = { ...h.threads['mmf-2'], hasActiveChildren: false };
+      const reports = [];
+      const wakes = [];
+      const wakeCounts = [];
+      const notices = [];
+      let tick = 0;
+      const exit = await runSentinel({
+        threadId: EPIC_OWNER,
+        stallMinutes: 20,
+        poll: () => {
+          if (tick === expectedCounts.length) return { watching: 0 };
+          snap.hasActiveChildren = scenario === '恢复下级工作' && tick > 0;
+          const result = pollLanes(ledger, EPIC_OWNER, { 'mmf-2': snap }, { now: now + tick * 15000 });
+          reports.push(result.stalled.length);
+          return { ...result, watching: 1 };
+        },
+        isOwnerBusy: () => tick === 0,
+        wake: async ({ message }) => {
+          wakes.push(JSON.parse(message.split('\n').slice(1).join('\n')));
+          if (scenario === '首次投递失败' && wakes.length === 1) throw new Error('transport unavailable');
+        },
+        sleep: () => { wakeCounts.push(wakes.length); tick += 1; },
+        notify: (text) => notices.push(text),
+      });
+      assert.equal(exit.reason, 'nothing_watched');
+      assert.deepEqual(reports, [1, ...Array(expectedCounts.length - 1).fill(0)]);
+      assert.deepEqual(wakeCounts, expectedCounts);
+      for (const wake of wakes) {
+        assert.deepEqual(wake.stalled.map(lane => [lane.lane_id, lane.tail]), [['m2', tail]]);
+      }
+      assert.equal(notices.length, scenario === '首次投递失败' ? 1 : 0);
+      if (notices.length) assert.match(notices[0], /transport unavailable/);
+    });
+  }
 });
 
 test('S4 只读 T3 投影识别账本外的活跃委派，子线程完成后可报告超时', (t) => {

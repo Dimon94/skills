@@ -47,7 +47,7 @@ node scripts/autopilot.js poll
 - 每条 lane 的每个状态只报一次。状态没变的 lane 进 `unchanged`，只带身份，不带尾部；全部没变就是 `quiet`。`unchanged` 里的 lane 不重新分诊。
 - 用户发话的回合、新会话或上下文接力后的第一次巡检用 `poll --full`，重报全量。
 - 脚本只对 `idle` / `done` / `blocked` 且状态有变的已登记 lane 抓尾部输出，保持主上下文精简。
-- 收到 `[herdr-autopilot WAKE]` 消息时不跑 `poll`：消息正文就是这次巡检结果，直接进入第 3 步。
+- 收到 `[herdr-autopilot WAKE]` 消息时，直接按正文里的巡检结果进入第 3 步。
 - WAKE 正文与 herdr 实际状态不符、上下文接力后，或收到哨兵的系统通知时，不信 WAKE 正文，改跑 `poll --full`。
 - `stalled` 非空表示 lane 的状态与尾部 10 分钟没变，没人在推进：按 [pause-triage.md](references/pause-triage.md) 自动推进第 8 条直接推进，不等用户催。
 - `unwatched` 非空表示这些已订阅 lane 的哨兵没有 launchd 注册。对每条重新执行 `watch`。
@@ -177,6 +177,8 @@ Milestone 收口后接着派下一个 Milestone，不等用户催。若总控上
 `watch` 先于首条 `send` 执行，一条 lane 只订阅一次。它把当前 lane 状态记进账本。macOS launchd 按 Herdr session 与 T3 线程托管一个哨兵，意外退出后重新拉起。用 `watch` 返回的 `sentinel.label` 执行 `launchctl list <label>` 查询任务。任务等待启动或重启时，`pid` 可以为 `null`，订阅仍有效。
 
 哨兵每 15 秒巡检一次本线程订阅的 lane，从账本读取已报状态和无进展记录。状态变了才经 T3 注入的 `$T3CODE_CLI_PATH thread send` 发一条 `[herdr-autopilot WAKE]`，正文带 JSON 巡检结果。尾部的技能前缀用 JSON 转义，解码后可读原文。状态和尾部 10 分钟没动的 lane 报进 `stalled` 并唤醒一次，兜住子 worker 漏唤醒、后台命令挂死这类状态序号看不出的卡死。重启后继续使用原账本，已报状态不会重发。
+
+共享入口 `runSentinel` 接受可选的同步或异步 `isOwnerBusy(threadId)` 探针。有探针时，父总控忙碌期间暂存待发变化，转闲后合为一条唤醒。Herdr CLI 使用缺省探针，按空闲处理。
 
 lane 进入 `done` 或 `awaiting_merge` 后退订。最后一条 lane 退订后，哨兵在 `sentinel.log` 对应的文件写入 `nothing_watched`，再注销任务。lane 恢复执行时重新运行 `watch`。哨兵收到 SIGTERM、SIGHUP 或 SIGINT 会在退出前把信号名写入同一日志。
 

@@ -24,6 +24,8 @@ The issue tracker and triage label vocabulary should have been provided to you. 
 
 优先复用 Issue 中仍适用的测试决定。调用方传入 `planning_mode: auto` 时，从独立业务预期和公开入口选择能观察完整结果的 Seam，记录选择、理由和证据坐标后继续；存在可在 Epic 边界内裁决的 Type 2 可逆设计分歧或需与父总控对齐 Epic 设计时，以 `NEXT: coordinator-review <待裁决或待对齐事项>` 交回父总控，不直接阻塞人类；仅当涉及 Type 1 不可逆决策、超出 Epic 已批边界或无父总控且业务预期矛盾时，才以 `NEXT: blocked-human <待决定事项>` 交回。独立调用或沿原人工计划审核合同时，缺少适用确认先取得用户确认。
 
+`NEXT:` 表示各宿主共用的后续动作。由 T3 Code Autopilot 登记的 lane 需要交给父总控处理时，按 [向父总控交接](../t3code-autopilot/SKILL.md#向父总控交接) 用 `ap handoff` 提交。对齐用 `coordinator-review`，预览待审用 `spec_signoff` 并附 `--preview`，需要父级处理的阻塞或返回 Epic 重切用 `blocked` 并在摘要写明对应的 `NEXT:`。
+
 5. 定形状：方案分歧能靠运行判定时，先用 `prototype` 跑出实证，把裁决和证据写进 Implementation Decisions，不写成待审查的抽象方案。结合项目目标按 `codebase-design` 设计或加深触及的 Module：优先复用或加深已有 Module，把复杂度收敛在深 Module 内部，保持小 Interface 与满足双 Adapter 规则的真实 Seam；要新建或修改 Module 时，运行 `architect`，把选定形状的签名、状态归属与服务项目目标的架构取舍写进 Implementation Decisions。完成条件：Business Flow 的每个状态都能用一行答出 owner Module，且每个新建或修改的 Module 都交代了 Depth、Seam 与复用/加深或删除测试结论。
 
 6. Write the spec using the template below. 发布前逐项核对：每个 T、R 和 Business Flow 状态都有唯一 owner Module，T 和 R 也都出现在 Testing Decisions；每个新建或修改的 Module 都用代码写了 Interface，也写了 Seam，跨 Module 的 R 都列了参与方，命中分支链或同步标志位的写明数据形状决定。有缺口先补，补不上的写 Unknown 并点名影响。将草稿正文经 stdin 传给本 Skill 的 `node scripts/check-spec.js --require-scenarios`。脚本检查九个章节、Dependencies 节的 `Blocked by:` 与 `Blocks:` 行、T/R 与状态的唯一 owner 行（`Owns:` 开头）、场景表列、唯一 id、covers 对每条 T/R 的覆盖、未定义编号和正文文件路径；报错逐条改完再跑。检查输出 `ok` 后，生成 Spec 预览并取得用户确认。

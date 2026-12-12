@@ -52,6 +52,8 @@
 - **Harness Engineering**：把约束 agent 的机制分为前馈引导（Guides）与反馈传感器（Sensors），并优先将推理型规则下沉为确定性计算型检查的工程实践。
 - **Context File Ablation Study**：通过系统性移除或缩减仓库指令与 Skill 文本，在隔离条件下实测其对任务结果与推理成本净影响的消融实验。
 - **Outcome vs. Transcript Grading**：把 agent 评测拆为结果判分（验证环境最终状态、diff 与产物）与轨迹审计（核查完整工具调用与实际读取文件）两层。
+- **Type 1 / Type 2 Decisions**：单向门（不可逆、须人类显式确认的决定）与双向门（可逆、由 Coordinator 或执行者直接拍板并留痕的决定）。
+- **Escalation Policy**：自动调度中按决策可逆性与终审门禁区分「Coordinator 自解」「有界收敛/重试」与「强制升级人类」的确定性规则集合。
 
 ## 词条详情
 
@@ -186,6 +188,14 @@
 **Outcome vs. Transcript Grading**
 : 将 agent 评测拆分为两个独立层面：Outcome Grading 只检查环境最终状态（git diff、构建产物、确定性探针测试与脱敏盲评），不轻信 agent 口头结论；Transcript Grading 审计完整工具调用与文件读取轨迹，识别未打开文档、泄露通道与失败归因。
 : _Avoid_: 只看最终回复打分、把轨迹当结果。
+
+**Type 1 / Type 2 Decisions**
+: 按可逆性划分的两类决策。**Type 1（单向门）**指不可逆或高回退成本、须人类显式确认的决定，如删除数据、强推共享分支、修改已批 Epic 意图/边界、外部发布以及 MMF 的 Spec 开发放行与 PR/MR 合入终审；**Type 2（双向门）**指可逆、低成本可事后纠偏的决定，如 MMF 编写 Spec 期间的设计取舍、测试 Seam 选择、常规重试与调度异常，默认由 Coordinator 或执行者直接拍板并留痕，禁止阻塞人类。
+: _Avoid_: 高风险/低风险决策（泛指）、重要/不重要决定。
+
+**Escalation Policy**
+: 自动调度中区分「Coordinator 自解」「有界收敛/重试」与「强制升级人类」的确定性规则集合。以 Type 1 / Type 2 Decisions 的可逆性分类与终审门禁为唯一升级依据，拒绝将 Type 2 决策上交阻塞人类；实现上由 `t3code-autopilot` 契约脚本与测试守门。
+: _Avoid_: 告警规则、人工介入流程（泛指）。
 
 ## 待确认词汇
 

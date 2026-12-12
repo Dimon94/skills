@@ -1,5 +1,6 @@
 // ==========================================================================
-// L4: 只写 compare/。锁定版按字节复制，审查结论保留原意并跳过 CopyLint。返回 compare/plan.json。
+// L4: 只写 compare/。确认版按字节复制，实现版携带同版归档正文，旧版缺正文时不补写。
+//     审查结论保留原意并跳过 CopyLint。返回 compare/plan.json。
 // L5: 页面和节点需截图，步骤和后端需代码坐标。计划外项至少提供一种证据。
 // L6: 核验锁和逐项证据后隔离校验，发布新对比后清理旧确认版。
 // TEST: skills/spec-preview/tests/scenarios.test.mjs 的 S7、S8、S9
@@ -59,6 +60,15 @@ function indexVerdicts(items, verdicts) {
     byId.set(id, entry);
   }
   return byId;
+}
+
+function archivedSpec(directory, version) {
+  const path = join(directory, `spec-draft-v${version}.md`);
+  assertPreviewTarget(path, directory);
+  if (!lstatSync(path, { throwIfNoEntry: false })) return undefined;
+  const markdown = readEvidence(path, '请核对同版 Spec 归档。').toString('utf8');
+  if (!markdown.trim()) throw new PreviewError('MissingEvidence', `${path} 为空，请核对同版 Spec 归档。`);
+  return markdown;
 }
 
 function assertEvidence(items, byId) {
@@ -159,7 +169,10 @@ export function compare(ref, lock, asBuilt, verdicts) {
   const byId = indexVerdicts(items, verdicts);
   assertEvidence(items, byId);
   const flow = verdictFlow(locked, built, [...byId.values()]);
-  const plan = { ...built, stage: 'done', version: lock.version + 1, flows: [...(built.flows ?? []), flow] };
+  const plan = {
+    ...built, stage: 'done', version: lock.version + 1, flows: [...(built.flows ?? []), flow],
+    confirmedSpecMarkdown: archivedSpec(directory, lock.version),
+  };
   try {
     return renderCompare(directory, archive, bytes, plan);
   } catch (error) {

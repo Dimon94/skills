@@ -6,6 +6,29 @@ import { join } from 'node:path';
 import { validatePlan, projectSpecDraft } from '../scripts/lib.mjs';
 import { startLiveServer } from '../scripts/serve.mjs';
 
+test('新稿的页面、节点、弹层、流程、步骤、模块和字段共用改动词表', () => {
+  const errors = validatePlan({
+    pages: [{ id: 'p', path: '/', change: 'add', changes: [{ id: 'n', type: 'new' }],
+      panels: [{ id: 'dialog', from: 'n', change: 'other' }] }],
+    flows: [{ id: 'F1', change: 'add', steps: [{ id: 's', page: 'p', change: 'add' }] }],
+    backend: [{ id: 'B3', change: 'keep', items: [{ id: 'b', change: 'edit' }] }],
+  }).errors;
+  for (const field of ['pages[0].change', 'changes[0].type', 'panels[0].change', 'flows[0].change',
+    'steps[0].change', 'backend[0].change', 'items[0].change']) {
+    assert.ok(errors.some(error => error.includes(field)), field);
+  }
+});
+
+test('DD-844、DD-849：新方案拒绝只有编号的题目、重复答案键和空选项，允许自填决定', () => {
+  const check = questions => validatePlan({ pages: [], flows: [{ steps: [] }], questions }).errors;
+  const q = { id: 'q1', q: '是否继续？' };
+  assert.deepEqual(check([q, { id: 'q2', q: '怎么处理？', options: ['暂停', '继续'] }]), []);
+  for (const invalid of ['是否继续？', null, { q: '无编号' }, { id: 'q2', q: '  ' }, q,
+    { id: 'q2', q: '选一项', options: '继续' }, { id: 'q2', q: '选一项', options: [' ', 1] }]) {
+    assert.match(check([q, invalid]).join('\n'), /questions\[1\]/);
+  }
+});
+
 test('S2 Wireflow 校验：多页或弹层缺 flows[]、悬空引用或 parent 成环均报错', () => {
   const dir = mkdtempSync(join(tmpdir(), 'smyw-wf-'));
   try {
@@ -128,6 +151,22 @@ test('S1 只读 Spec 合同投影：经 /__smyw/api/state 返回投影且不改�
   } finally {
     if (live) await live.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('打开历史 plan-v1 只展示同版 Spec，不能混入工作草稿', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'smyw-archive-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const planPath = join(dir, 'plan-v1.json');
+  writeFileSync(planPath, JSON.stringify({ title: '历史版本', version: 1, pages: [] }));
+  writeFileSync(join(dir, 'spec-draft-v1.md'), '## Solution\n首版');
+  writeFileSync(join(dir, 'spec-draft.md'), '## Solution\n未确认草稿');
+  const live = await startLiveServer({ planPath });
+  try {
+    const response = await fetch(`${live.baseUrl}/__smyw/api/state?token=${live.token}`);
+    assert.equal((await response.json()).spec.solution, '首版');
+  } finally {
+    await live.close();
   }
 });
 

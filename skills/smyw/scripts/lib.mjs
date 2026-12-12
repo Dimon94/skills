@@ -1,10 +1,10 @@
 // Shared helpers for smyw: plan validation, hashing, path resolution, and generic CSS class auditing.
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, extname, join, resolve } from 'node:path';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import { parseChangeFields } from './plan-changes.cjs';
 
 const STAGES = new Set(['prototype', 'implementing', 'done']);
-const CHANGES = new Set(['added', 'modified', 'removed', 'unchanged']);
 
 const IGNORED_CLASS_RE = /^(smyw-|__smyw|js-|is-|has-)|^(open|active|selected|disabled|hidden|show|loading|focus|hover)$/;
 
@@ -195,12 +195,10 @@ export function resolvePlanPath(input) {
   return p;
 }
 
-export function loadPlan(planFile, opts = {}) {
-  const planPath = resolvePlanPath(planFile);
-  const raw = readFileSync(planPath, 'utf8');
-  let plan;
+function readPlanJson(path) {
+  const raw = readFileSync(path, 'utf8');
   try {
-    plan = JSON.parse(raw);
+    return { raw, plan: JSON.parse(raw) };
   } catch (e) {
     const m = /position (\d+)/.exec(e.message);
     let where = '';
@@ -208,30 +206,81 @@ export function loadPlan(planFile, opts = {}) {
       const line = raw.slice(0, Number(m[1])).split('\n').length;
       where = `（第 ${line} 行附近）`;
     }
-    const err = new Error(`plan.json 不是合法 JSON${where}：${e.message}`);
+    const err = new Error(`${basename(path)} 不是合法 JSON${where}：${e.message}`);
     err.code = 'INVALID_JSON';
     throw err;
   }
-  const { errors, warnings, summary } = validatePlan(plan, dirname(planPath), opts);
-  return { planPath, planDir: dirname(planPath), raw, plan, errors, warnings, summary };
 }
 
-export function validatePlan(plan, planDir, opts = {}) {
-  const errors = [];
-  const warnings = [];
-  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
-    return { errors: ['plan 顶层必须是 JSON 对象'], warnings, summary: '' };
+function confirmedPlan(plan, planDir) {
+  if (plan?.stage !== 'done' || !Number.isSafeInteger(plan.version) || plan.version < 2) return;
+  if (plan.confirmedSpecMarkdown === undefined && existsSync(join(planDir, 'spec-draft.md'))) return;
+  const path = join(planDir, `plan-v${plan.version - 1}.json`);
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return;
+  const { plan: locked } = readPlanJson(path);
+  if (locked?.version !== plan.version - 1) throw new Error(`${path} 与实现版版本不匹配，请重新生成对比。`);
+  return locked;
+}
+
+// L4: 草稿与历史方案各读同版正文。实现对比读取附件中的正文快照，确认版问题只供回看。
+export function loadPlan(planFile, opts = {}) {
+  const planPath = resolvePlanPath(planFile);
+  const { raw, plan } = readPlanJson(planPath);
+  const planDir = dirname(planPath);
+  const archive = /^plan-(v[1-9]\d*)\.json$/.exec(basename(planPath));
+  const specFile = archive ? `spec-draft-${archive[1]}.md` : 'spec-draft.md';
+  const locked = !archive && confirmedPlan(plan, planDir);
+  const spec = locked ? projectMarkdown(plan.confirmedSpecMarkdown) : projectSpecDraft(planDir, specFile);
+  if ((opts.readLegacy || locked) && Array.isArray(plan?.questions)) plan.questions = plan.questions.map(readQuestion);
+  const result = validatePlan(plan, planDir, { ...opts, specFile, hasSpec: spec.available });
+  if (archive && archive[1] !== `v${plan?.version}`) result.errors.push('方案版本与归档文件名不一致，请核对同版归档。');
+  if (!archive && plan?.confirmedSpecMarkdown !== undefined && (!locked || !spec.available)) {
+    result.errors.push('实现版缺少配对的确认版方案或正文，请用两份原始附件恢复对比。');
   }
+  if (locked?.questions !== undefined) {
+    if (Array.isArray(locked.questions)) spec.confirmedQuestions = locked.questions.map(readQuestion);
+    validateQuestions(spec.confirmedQuestions, result.errors, '确认版 questions');
+  }
+  return { planPath, planDir, specFile, raw, spec, ...result };
+}
+
+function readQuestion(q) {
+  return typeof q === 'string' ? { id: 'legacy-' + stableKey(q), q } : q;
+}
+
+function validateQuestions(questions, errors, label = 'questions') {
+  if (!Array.isArray(questions)) {
+    errors.push(`${label} 必须是数组`);
+    return;
+  }
+  const nonempty = value => typeof value === 'string' && value.trim() !== '';
+  const ids = new Set();
+  for (const [i, question] of questions.entries()) {
+    const { id, q, options } = question ?? {};
+    const path = `${label}[${i}]`;
+    if (!nonempty(id) || !nonempty(q)) {
+      errors.push(`${path} 需要问题对象，请填写非空字符串 id 和题干 q。`);
+      continue;
+    }
+    if (ids.has(id) || Object.hasOwn(Object.prototype, id)) {
+      errors.push(`${path}.id 重复或已被占用，请给每道题分配独立的 id。`);
+    }
+    ids.add(id);
+    if (options !== undefined && (!Array.isArray(options) || !options.every(nonempty))) {
+      errors.push(`${path}.options 必须是非空字符串组成的数组。自填题可省略 options。`);
+    }
+  }
+}
+
+export function validatePlan(input, planDir, opts = {}) {
+  const warnings = [];
+  const { plan, errors } = parseChangeFields(input, opts);
+  if (!plan) return { errors, warnings, summary: '' };
   if (!plan.title) warnings.push('缺少 title（方案标题）');
   if (plan.stage && !STAGES.has(plan.stage)) {
     warnings.push(`stage 应为 prototype / implementing / done，收到 "${plan.stage}"`);
   }
-  for (const k of ['pages', 'flows', 'backend', 'questions']) {
-    if (plan[k] !== undefined && !Array.isArray(plan[k])) {
-      errors.push(`${k} 必须是数组`);
-    }
-  }
-
+  if (plan.questions !== undefined) validateQuestions(plan.questions, errors);
   const pages = Array.isArray(plan.pages) ? plan.pages : [];
 
   const pageIds = new Set();
@@ -260,9 +309,6 @@ export function validatePlan(plan, planDir, opts = {}) {
     if (p.html && planDir && !existsSync(resolve(planDir, p.html))) {
       errors.push(`页面「${p.name || pid}」的 html 文件不存在：${p.html}`);
     }
-    if (p.changes !== undefined && !Array.isArray(p.changes)) {
-      errors.push(`页面「${p.name || pid}」的 changes 必须是数组`);
-    }
     const localChangeIds = new Set();
     for (const c of Array.isArray(p.changes) ? p.changes : []) {
       if (!c || typeof c !== 'object') continue;
@@ -272,15 +318,9 @@ export function validatePlan(plan, planDir, opts = {}) {
       changeIds.add(cid);
       localChangeIds.add(cid);
       totalChanges++;
-      if (c.type && !CHANGES.has(c.type)) {
-        errors.push(`改动 #${cid} 的 type 只能是 added / modified / removed / unchanged`);
-      }
     }
     pageChangeIds.set(pid, localChangeIds);
 
-    if (p.panels !== undefined && !Array.isArray(p.panels)) {
-      errors.push(`页面「${p.name || pid}」的 panels 必须是数组`);
-    }
     const localPanels = Array.isArray(p.panels) ? p.panels : [];
     const localPanelIds = new Set();
     const panelParents = new Map();
@@ -291,9 +331,6 @@ export function validatePlan(plan, planDir, opts = {}) {
       if (localPanelIds.has(pnId)) errors.push(`页面「${p.name || pid}」存在重复的 panel id "${pnId}"`);
       localPanelIds.add(pnId);
       totalPanels++;
-      if (pn.change && !CHANGES.has(pn.change)) {
-        errors.push(`弹层 #${pnId} 的 change 只能是 added / modified / removed / unchanged`);
-      }
       const hasFrom = typeof pn.from === 'string' && pn.from.trim().length > 0;
       const hasSelector = typeof pn.fromSelector === 'string' && pn.fromSelector.trim().length > 0;
       const hasParent = typeof pn.parent === 'string' && pn.parent.trim().length > 0;
@@ -364,9 +401,10 @@ export function validatePlan(plan, planDir, opts = {}) {
     if (b && Array.isArray(b.items)) totalBeItems += b.items.length;
   }
 
-  const hasSpecDraft = Boolean(planDir && existsSync(join(planDir, 'spec-draft.md')));
+  const specFile = opts.specFile || 'spec-draft.md';
+  const hasSpecDraft = opts.hasSpec ?? (planDir && existsSync(join(planDir, specFile)));
   if (!pages.length && !flows.length && !backend.length && !hasSpecDraft) {
-    errors.push('方案不能为空：至少需要提供 pages、flows、backend 或同目录 spec-draft.md 之一');
+    errors.push(`方案不能为空：至少需要提供 pages、flows、backend 或同目录 ${specFile} 之一`);
   }
 
   if (opts.checkStyles) {
@@ -375,10 +413,9 @@ export function validatePlan(plan, planDir, opts = {}) {
 
   const pageSummary = pages.length ? `页面 ${pages.length} · 界面改动 ${totalChanges} 处` : '无界面改动';
   const summary = `· ${pageSummary} · 流程 ${flows.length}（${totalSteps} 步） · 后端与数据 ${backend.length} 模块（${totalBeItems} 项）`;
-  return { errors, warnings, summary };
+  return { plan, errors, warnings, summary };
 }
 
-// ---- Spec 合同只读投影（R1：spec-draft.md 单一真相源，只读不写回） --------
 function splitMarkdownSections(markdown) {
   const out = new Map();
   let current = null;
@@ -420,7 +457,12 @@ function parseScenarioTable(testingText) {
   return rows;
 }
 
-export function projectSpecDraft(planDir) {
+export function projectSpecDraft(planDir, specFile = 'spec-draft.md') {
+  const path = planDir && join(planDir, specFile);
+  return projectMarkdown(path && existsSync(path) ? readFileSync(path, 'utf8') : '');
+}
+
+function projectMarkdown(rawMarkdown) {
   const empty = {
     available: false,
     rawMarkdown: '',
@@ -432,15 +474,7 @@ export function projectSpecDraft(planDir) {
     scenarios: [],
     dependencies: [],
   };
-  if (!planDir) return empty;
-  const specPath = join(planDir, 'spec-draft.md');
-  if (!existsSync(specPath)) return empty;
-  let rawMarkdown;
-  try {
-    rawMarkdown = readFileSync(specPath, 'utf8');
-  } catch {
-    return empty;
-  }
+  if (typeof rawMarkdown !== 'string' || !rawMarkdown.trim()) return empty;
   const sections = splitMarkdownSections(rawMarkdown);
   const flowSec = sections.get('Business Flow') || '';
   const mermaidMatch = /```mermaid\s*\n([\s\S]*?)```/.exec(flowSec);

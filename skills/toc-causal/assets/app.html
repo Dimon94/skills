@@ -155,7 +155,7 @@ let ACTIVE_TAB = 'dag';
 let SELECTED_LIST = [];
 let DRAWER_COLLAPSED = true;
 let QA_PANEL_OPEN = FORCE_QA_OPEN;
-let VIEWING_EPOCH = '';
+let VIEW_QUERY = new URLSearchParams();
 
 const CAM = { x: 0, y: 0, k: 1 };
 let USER_MOVED_CAM = false;
@@ -170,6 +170,9 @@ function toast(msg) {
 }
 
 async function api(path, opts = {}) {
+  if (opts.method === 'POST' && path !== '/export' && (STATE?.readonly || VIEW_QUERY.has('epoch'))) {
+    throw new Error('历史基线只读，请返回当前草稿后修改。');
+  }
   const r = await fetch('/api' + path, {
     ...opts,
     headers: { 'Content-Type': 'application/json', 'X-TOC-Token': TOKEN, ...(opts.headers || {}) }
@@ -445,9 +448,25 @@ function targetLabel(type, id) {
   return `${type}:${id}`;
 }
 
+async function toggleGroup(id, action) {
+  if (STATE.readonly) {
+    const frozen = STATE.graph.groups.find((group) => group.id === id);
+    const query = new URLSearchParams(VIEW_QUERY);
+    query.delete('toggleGroup', id);
+    if (frozen.collapsed !== (action === 'collapse')) query.append('toggleGroup', id);
+    VIEW_QUERY = query;
+    SELECTED_LIST = [];
+  } else {
+    await api('/group', { method: 'POST', body: JSON.stringify({ action, id }) });
+    if (SELECTED_LIST.length === 1 && isSelected('group', id)) SELECTED_LIST = [];
+  }
+  USER_MOVED_CAM = false;
+  await refresh(true);
+}
+
 function renderDag(stage) {
   stage.classList.remove('scroll-mode');
-  const { graph, projected, autoLayout, kindLabels, statusLabels } = STATE;
+  const { graph, projected, autoLayout, kindLabels, statusLabels, readonly } = STATE;
   const active = projected.nodes;
   const activeEdges = projected.edges;
   const expandedGroups = projected.expandedGroups || [];
@@ -476,9 +495,9 @@ function renderDag(stage) {
       <button class="zoom-btn" id="btn-zoom-in" title="放大 (+)">＋</button>
       <span class="zoom-sep"></span>
       <button class="zoom-btn" id="btn-fit" title="一键居中适应画面 (0)">居中适应</button>
-      <button class="zoom-btn" id="btn-reset-layout" title="清除手动拖动坐标并自动重排">自动重排</button>
+      <button class="zoom-btn" id="btn-reset-layout" title="清除手动拖动坐标并自动重排" ${readonly ? 'hidden' : ''}>自动重排</button>
     </div>
-    <div class="zoom-hint">拖节点可重排 · 拖空白平移 · Shift+点击多选/打包折叠 · ⌘/Ctrl+滚轮缩放</div>`;
+    <div class="zoom-hint">${readonly ? '展开或收起只影响本次查看 · 拖空白平移' : '拖节点可重排 · 拖空白平移 · Shift+点击多选/打包折叠'} · ⌘/Ctrl+滚轮缩放</div>`;
 
   const vp = document.getElementById('cv-vp');
   const world = document.getElementById('cv-world');
@@ -603,19 +622,21 @@ function renderDag(stage) {
       btn.onpointerdown = (ev) => ev.stopPropagation();
       btn.onclick = async (ev) => {
         ev.stopPropagation();
-        await api('/group', { method: 'POST', body: JSON.stringify({ action: 'collapse', id: g.id }) });
-        USER_MOVED_CAM = false;
-        await refresh(true);
+        await toggleGroup(g.id, 'collapse');
       };
       cg.appendChild(btn);
       clustersLayer.appendChild(cg);
     }
   }
 
+  function atAutoPosition(id) {
+    const [x, y] = pos.get(id);
+    const auto = autoLayout.nodes[id];
+    return x === auto.x && y === auto.y;
+  }
+
   function drawEdges() {
     edgesLayer.innerHTML = '';
-    const activeIds = new Set(active.map((n) => n.id));
-    const customMap = graph.layout || {};
     for (const e of activeEdges) {
       const targetPt = pos.get(e.to);
       if (!targetPt) continue;
@@ -627,8 +648,8 @@ function renderDag(stage) {
       const sw = sel ? 3.2 : 2;
       const dash = isRisk ? '6,4' : '';
       const marker = sel ? 'url(#arrow-sel)' : (isRisk ? 'url(#arrow-risk)' : 'url(#arrow-norm)');
-      const sources = e.from.filter((id) => activeIds.has(id) && pos.has(id));
-      const useAutoRoute = Boolean(autoLayout?.routes?.[e.id]) && !customMap[e.to] && sources.every((sid) => !customMap[sid]);
+      const sources = e.from;
+      const useAutoRoute = atAutoPosition(e.to) && sources.every(atAutoPosition);
 
       const onSelectEdge = (ev) => {
         if (wasDragging()) return;
@@ -640,37 +661,17 @@ function renderDag(stage) {
       eg.onmouseenter = () => applyHoverFocus('edge', e.id);
       eg.onmouseleave = () => applyHoverFocus(null, null);
 
-      if (e.gate === 'and' && sources.length >= 2) {
-        const route = useAutoRoute ? autoLayout.routes[e.id] : null;
-        const hub = useAutoRoute && autoLayout.hubs?.[e.id] ? autoLayout.hubs[e.id] : null;
-        const avgX = sources.reduce((s, id) => s + pos.get(id)[0], 0) / sources.length;
-        const hubX = hub ? hub.x : Math.max(tx - 90, Math.min(tx + 90, avgX));
-        const hubY = hub ? hub.y : (ty + nodeH / 2 + 44);
-        if (route) {
-          for (const leg of route.inLegs) {
-            eg.appendChild(mk('path', { d: smoothSplinePath(leg.points), fill: 'none', stroke, 'stroke-width': sw }));
-          }
-          const dOut = smoothSplinePath(route.outLeg);
-          eg.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
-          const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-          hit.onpointerdown = (ev) => ev.stopPropagation();
-          hit.onclick = onSelectEdge;
-          eg.appendChild(hit);
-        } else {
-          for (const sid of sources) {
-            const [fx, fy] = pos.get(sid);
-            const startY = fy - nodeH / 2;
-            const midY = (startY + hubY + 12) / 2;
-            const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
-            eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
-          }
-          const dOut = `M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`;
-          eg.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
-          const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-          hit.onpointerdown = (ev) => ev.stopPropagation();
-          hit.onclick = onSelectEdge;
-          eg.appendChild(hit);
-        }
+      function drawArrow(d) {
+        const path = mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker });
+        eg.appendChild(path);
+        const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
+        hit.onpointerdown = (ev) => ev.stopPropagation();
+        hit.onclick = onSelectEdge;
+        eg.appendChild(hit);
+        return path;
+      }
+
+      function drawGate(hubX, hubY) {
         const g = mk('g', { style: 'cursor:pointer' });
         g.appendChild(mk('rect', { x: hubX - 20, y: hubY - 12, width: 40, height: 24, rx: 12, fill: sel ? '#1d4ed8' : '#2563eb', stroke: sel ? '#93c5fd' : 'none', 'stroke-width': 3 }));
         const t = mk('text', { x: hubX, y: hubY + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700 });
@@ -679,26 +680,54 @@ function renderDag(stage) {
         g.onpointerdown = (ev) => ev.stopPropagation();
         g.onclick = onSelectEdge;
         eg.appendChild(g);
-      } else if (useAutoRoute && autoLayout.routes[e.id]) {
-        for (const leg of autoLayout.routes[e.id].inLegs) {
-          const d = smoothSplinePath(leg.points);
-          eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
-          const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-          hit.onpointerdown = (ev) => ev.stopPropagation();
-          hit.onclick = onSelectEdge;
-          eg.appendChild(hit);
+      }
+
+      const route = autoLayout.routes[e.id];
+      if (route.outLeg) {
+        // 同一组可承接多个且门。拖动时保留每个门和端口相对目标的布局偏移。
+        const target = autoLayout.nodes[e.to];
+        const hub = autoLayout.hubs[e.id];
+        const hubX = tx + hub.x - target.x;
+        const hubY = ty + hub.y - target.y;
+        if (useAutoRoute) {
+          for (const leg of route.inLegs) {
+            eg.appendChild(mk('path', { d: smoothSplinePath(leg.points), fill: 'none', stroke, 'stroke-width': sw }));
+          }
+          drawArrow(smoothSplinePath(route.outLeg));
+        } else {
+          for (const { from, points } of route.inLegs) {
+            const [fx, fy] = pos.get(from);
+            const startX = fx + points[0][0] - autoLayout.nodes[from].x;
+            const startY = fy - nodeH / 2;
+            const midY = (startY + hubY + 12) / 2;
+            const d = `M ${startX} ${startY} C ${startX} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
+            eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
+          }
+          const endX = tx + route.outLeg.at(-1)[0] - target.x;
+          drawArrow(`M ${hubX} ${hubY - 12} L ${endX} ${ty + nodeH / 2 + 3}`);
         }
+        drawGate(hubX, hubY);
       } else {
-        for (const sid of sources) {
+        const [sid] = sources;
+        const [leg] = route.inLegs;
+        let d;
+        if (useAutoRoute) {
+          d = smoothSplinePath(leg.points);
+        } else {
+          // 拖动后仍沿用各条线的端口间距，避免同一对逻辑块之间的线重叠。
           const [fx, fy] = pos.get(sid);
+          const startX = fx + leg.points[0][0] - autoLayout.nodes[sid].x;
+          const endX = tx + leg.points.at(-1)[0] - autoLayout.nodes[e.to].x;
           const startY = fy - nodeH / 2;
           const endY = ty + nodeH / 2 + 3;
-          const d = `M ${fx} ${startY} C ${fx} ${(startY + endY) / 2}, ${tx} ${(startY + endY) / 2}, ${tx} ${endY}`;
-          eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
-          const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-          hit.onpointerdown = (ev) => ev.stopPropagation();
-          hit.onclick = onSelectEdge;
-          eg.appendChild(hit);
+          const midY = (startY + endY) / 2;
+          d = `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`;
+        }
+        const path = drawArrow(d);
+        // 收起后可能只剩一条跨组线，原来的且门仍可点击。
+        if (e.gate === 'and') {
+          const mid = path.getPointAtLength(path.getTotalLength() / 2);
+          drawGate(mid.x, mid.y);
         }
       }
       edgesLayer.appendChild(eg);
@@ -712,7 +741,7 @@ function renderDag(stage) {
     const [x, y] = pos.get(n.id);
     const selType = n.isGroup ? 'group' : 'node';
     const sel = isSelected(selType, n.id);
-    const g = mk('g', { style: 'cursor:grab', transform: `translate(${x}, ${y})`, 'data-cv-node': n.id });
+    const g = mk('g', { style: readonly ? 'cursor:pointer' : 'cursor:grab', transform: `translate(${x}, ${y})`, 'data-cv-node': n.id });
     g.onmouseenter = () => applyHoverFocus('node', n.id);
     g.onmouseleave = () => applyHoverFocus(null, null);
 
@@ -757,9 +786,7 @@ function renderDag(stage) {
       expBtn.onpointerdown = (ev) => ev.stopPropagation();
       expBtn.onclick = async (ev) => {
         ev.stopPropagation();
-        await api('/group', { method: 'POST', body: JSON.stringify({ action: 'expand', id: n.groupId }) });
-        USER_MOVED_CAM = false;
-        await refresh(true);
+        await toggleGroup(n.groupId, 'expand');
       };
       g.appendChild(expBtn);
     }
@@ -780,6 +807,7 @@ function renderDag(stage) {
       let moved = false;
 
       const onMove = (me) => {
+        if (readonly) return;
         const dx = me.clientX - startClientX;
         const dy = me.clientY - startClientY;
         if (!moved && Math.hypot(dx, dy) > 4) {
@@ -799,8 +827,8 @@ function renderDag(stage) {
       const onUp = async (ue) => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
-        g.style.cursor = 'grab';
         if (moved) {
+          g.style.cursor = 'grab';
           LAST_DRAG_TIME = Date.now();
           const [nx, ny] = pos.get(n.id);
           STATE.graph.layout = { ...(STATE.graph.layout || {}), [n.id]: { x: nx, y: ny } };
@@ -914,7 +942,7 @@ function renderDrawer() {
   const drawer = document.getElementById('drawer');
   if (!STATE) return;
   if (!SELECTED_LIST.length) {
-    drawer.innerHTML = `<div style="color:var(--muted);font-size:13px;line-height:1.6">
+    drawer.innerHTML = STATE.readonly ? '<div>点击节点、逻辑块或连线查看历史详情。要提交批注，请返回当前草稿。</div>' : `<div style="color:var(--muted);font-size:13px;line-height:1.6">
       <div>点击任意<b>节点</b>、<b>逻辑块</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
       <div style="margin-top:6px">按住 <b>Shift</b> 点击多个节点可<b>联合批注</b>或<b>打包收起为逻辑块</b>；直接拖拽卡片可自由重排位置。</div>
     </div>`;
@@ -932,7 +960,18 @@ function renderDrawer() {
         <span style="font-size:12px;color:var(--muted);margin-left:6px">${esc(kindLabels[n.kind])} · ${esc(n.id)}</span>
         <h3 style="margin:8px 0 4px;font-size:16px">${esc(n.label)}</h3>`;
       const evs = (n.evidence || []).map((e) => `<div class="card" style="font-size:12.5px"><b>${esc(e.source)}</b><div>${esc(e.summary)}</div></div>`).join('');
+      const reviews = STATE.projected.review.filter(({ edge }) => edge.to === n.id).map(({ edge, inactive }) => {
+        const conditions = edge.from.map((id) => targetLabel('node', id)).join(' 且 ');
+        const reasons = inactive.map(({ id, reason }) => `${id} ${reason === 'refuted' ? '已推翻' : '已归档'}`).join('、');
+        return `<div class="card" style="font-size:13px">
+          <b>${esc(edge.id)} 待复核，暂停采用</b>
+          <div>${esc(reasons)}</div>
+          <div>原条件：${esc(conditions)}</div>
+          ${edge.note ? `<div>原说明：${esc(edge.note)}</div>` : ''}
+        </div>`;
+      }).join('');
       bodyHtml = `${n.detail ? `<p style="font-size:13px;color:#374151;margin:0">${esc(n.detail)}</p>` : ''}
+        ${reviews}
         <div><b style="font-size:13px">已有证据 (${(n.evidence || []).length})</b>${evs || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无证据，建议补充事实或继续保持“待验证假设”。</div>'}</div>`;
     } else if (sel.type === 'group') {
       const g = (graph.groups || []).find((x) => x.id === sel.id);
@@ -942,7 +981,7 @@ function renderDrawer() {
         <h3 style="margin:8px 0 4px;font-size:16px">${esc(g.label)}</h3>`;
       bodyHtml = `<div style="display:flex;gap:8px">
           <button class="btn primary" id="btnExpandGroup">展开查看内部</button>
-          <button class="btn" id="btnDissolveGroup">解散逻辑块</button>
+          ${STATE.readonly ? '' : '<button class="btn" id="btnDissolveGroup">解散逻辑块</button>'}
         </div>
         <div><b style="font-size:13px">内部包含节点</b>
           ${members.map((m) => `<div class="card" style="font-size:12.5px;margin-top:6px"><span class="badge ${esc(m.status)}">${esc(statusLabels[m.status])}</span> <b>${esc(m.id)}</b> ${esc(m.label)}</div>`).join('')}
@@ -978,7 +1017,7 @@ function renderDrawer() {
       <button class="zoom-btn" id="clearSel" style="font-size:12px;color:var(--muted)">清空</button>
     </div>`;
     const selectedNodeIds = SELECTED_LIST.filter((s) => s.type === 'node').map((s) => s.id);
-    const packBox = selectedNodeIds.length >= 2 && selectedNodeIds.length === SELECTED_LIST.length
+    const packBox = !STATE.readonly && selectedNodeIds.length >= 2 && selectedNodeIds.length === SELECTED_LIST.length
       ? `<div class="card" style="display:flex;flex-direction:column;gap:6px;background:#eff6ff;border-color:#bfdbfe">
           <b style="font-size:12.5px;color:var(--accent)">打包收起为黑盒逻辑块</b>
           <input type="text" id="groupLabelInput" placeholder="输入一句业务白话块名（如：竞品素材反推链路）" />
@@ -1007,7 +1046,7 @@ function renderDrawer() {
     </div>`;
   }).join('');
 
-  drawer.innerHTML = `${headerHtml}${bodyHtml}
+  const annotationForm = STATE.readonly ? '' : `
     ${quickPrompts.length ? `<div><b style="font-size:13px">点选白话追问（点击填入下方）：</b>${quickPrompts.map((q) => `<button class="clr-btn" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
     <div style="display:flex;flex-direction:column;gap:8px">
       <b style="font-size:13px">${SELECTED_LIST.length > 1 ? `针对这 ${SELECTED_LIST.length} 个对象联合批注` : '提交批注 / 喂养新信息'}</b>
@@ -1019,7 +1058,8 @@ function renderDrawer() {
       </select>
       <textarea id="annText" rows="3" placeholder="写下你的判断、新数据或质疑..."></textarea>
       <button class="btn primary" id="submitAnn">提交并通知 AI</button>
-    </div>
+    </div>`;
+  drawer.innerHTML = `${headerHtml}${bodyHtml}${annotationForm}
     <div><b style="font-size:13px">相关批注记录 (${anns.length})</b>${annHtml || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无批注</div>'}</div>`;
 
   const clearBtn = document.getElementById('clearSel');
@@ -1027,6 +1067,10 @@ function renderDrawer() {
   drawer.querySelectorAll('[data-rm]').forEach((b) => {
     b.onclick = () => { SELECTED_LIST.splice(Number(b.dataset.rm), 1); render(); };
   });
+
+  const btnExpand = document.getElementById('btnExpandGroup');
+  if (btnExpand) btnExpand.onclick = () => toggleGroup(SELECTED_LIST[0].id, 'expand');
+  if (STATE.readonly) return;
 
   const btnPack = document.getElementById('btnPackGroup');
   if (btnPack) {
@@ -1041,16 +1085,6 @@ function renderDrawer() {
         toast('已打包收起为逻辑块');
         await refresh(true);
       } catch (err) { toast('无法打包：' + err.message); }
-    };
-  }
-  const btnExpand = document.getElementById('btnExpandGroup');
-  if (btnExpand) {
-    btnExpand.onclick = async () => {
-      const gid = SELECTED_LIST[0].id;
-      await api('/group', { method: 'POST', body: JSON.stringify({ action: 'expand', id: gid }) });
-      SELECTED_LIST = [];
-      USER_MOVED_CAM = false;
-      await refresh(true);
     };
   }
   const btnDissolve = document.getElementById('btnDissolveGroup');
@@ -1100,18 +1134,14 @@ function renderEpochBar() {
   const statusMap = { locked: '已锁定', resolved: '已解除', unresolved: '未解除' };
   sel.style.display = 'inline-block';
   sel.innerHTML = `<option value="">当前草稿 (活跃)</option>` +
-    epochs.map((e) => `<option value="${esc(e.id)}"${VIEWING_EPOCH === e.id ? ' selected' : ''}>${esc(e.id)} · ${statusMap[e.status] || e.status}</option>`).join('');
+    epochs.map((e) => `<option value="${esc(e.id)}"${STATE.epochRecord?.id === e.id ? ' selected' : ''}>${esc(e.id)} · ${statusMap[e.status] || e.status}</option>`).join('');
   if (STATE.readonly && STATE.epochRecord) {
     const r = STATE.epochRecord;
     const vTxt = r.verification ? ` · 验真(${statusMap[r.verification.outcome] || r.verification.outcome})：${r.verification.evidence}` : ' · 待执行验真';
     banner.innerHTML = `<span><b>只读历史基线 ${esc(r.id)}</b> · 方案：${esc(r.solution)} · 验收：${esc(r.criteria)}${esc(vTxt)}</span>
       <button class="btn" id="btnBackDraft">返回当前草稿</button>`;
     banner.classList.add('show');
-    document.getElementById('btnBackDraft').onclick = async () => {
-      VIEWING_EPOCH = '';
-      USER_MOVED_CAM = false;
-      await refresh(true);
-    };
+    document.getElementById('btnBackDraft').onclick = () => switchEpoch('');
   } else {
     banner.classList.remove('show');
   }
@@ -1226,12 +1256,25 @@ function highlightCanvasIds(ids) {
   });
 }
 
-function render() {
-  if (!STATE) return;
+function render(error) {
+  const stage = document.getElementById('stage');
+  for (const button of document.querySelectorAll('header button')) button.disabled = !STATE;
+  if (!STATE) {
+    if (!error) return;
+    document.getElementById('title').textContent = '画布读取失败';
+    document.getElementById('ver').textContent = '重试中';
+    document.getElementById('epochBanner').classList.remove('show');
+    document.getElementById('drawer').replaceChildren();
+    stage.classList.add('scroll-mode');
+    stage.innerHTML = `<div class="card" role="alert"><b>无法显示图谱</b>
+      <p>${esc(error.message)}</p>请检查图谱和连接，修复后画布会自动恢复。</div>`;
+    renderQaPanel();
+    return;
+  }
   document.getElementById('title').textContent = STATE.graph.title;
   document.getElementById('ver').textContent = 'v' + STATE.graph.version;
+  document.getElementById('btnCollapseVerified').hidden = STATE.readonly;
   renderEpochBar();
-  const stage = document.getElementById('stage');
   if (ACTIVE_TAB === 'dag') renderDag(stage);
   else if (ACTIVE_TAB === 'cloud') renderCloud(stage);
   else renderRefuted(stage);
@@ -1240,25 +1283,35 @@ function render() {
 }
 
 async function refresh(force = false) {
+  const query = VIEW_QUERY;
   try {
-    const q = VIEWING_EPOCH ? `?epoch=${encodeURIComponent(VIEWING_EPOCH)}` : '';
-    const next = await api('/state' + q);
+    const next = await api(query.size ? `/state?${query}` : '/state');
+    if (query !== VIEW_QUERY) return;
     const prevVer = STATE?.graph?.version;
     if (force || !STATE || next.graph.version !== prevVer) {
       const layoutReset = prevVer != null && next.graph.version !== prevVer && Object.keys(next.graph.layout || {}).length === 0;
       if (layoutReset) USER_MOVED_CAM = false;
+      SELECTED_LIST = SELECTED_LIST.filter(({ type, id }) =>
+        type !== 'edge' || next.projected.edges.some((edge) => edge.id === id));
       STATE = next;
       render();
     }
-  } catch {}
+  } catch (err) {
+    if (query !== VIEW_QUERY) return;
+    STATE = null;
+    SELECTED_LIST = [];
+    render(err);
+  }
 }
 
-document.getElementById('epochSelect').onchange = async (e) => {
-  VIEWING_EPOCH = e.target.value;
+async function switchEpoch(epoch) {
+  VIEW_QUERY = new URLSearchParams(epoch ? { epoch } : {});
   SELECTED_LIST = [];
   USER_MOVED_CAM = false;
   await refresh(true);
-};
+}
+
+document.getElementById('epochSelect').onchange = (e) => switchEpoch(e.target.value);
 
 window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
@@ -1340,7 +1393,8 @@ document.getElementById('copyQaFeedback').onclick = copyAllFeedback;
 
 document.getElementById('exportMd').onclick = async () => {
   try {
-    const res = await api('/export', { method: 'POST' });
+    const body = STATE.readonly ? JSON.stringify({ epoch: STATE.epochRecord.id }) : undefined;
+    const res = await api('/export', { method: 'POST', body });
     toast('已导出纯文本归档：' + res.path);
   } catch (err) { toast('导出失败：' + err.message); }
 };

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 const execFileAsync = promisify(execFile);
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +15,11 @@ import {
   NODE_KINDS,
   NODE_STATUSES,
   STATUS_LABEL_ZH,
+  analyzeRelations,
   computeUdeCoverage,
   computeWarnings,
   createEmptyGraph,
+  formatRelation,
   formatStatusSummary,
   loadGraph,
   saveGraph,
@@ -38,6 +41,22 @@ import {
 } from './kb.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+async function capturePng(chromeBin, url, outPath) {
+  // With an empty HOME, Chrome otherwise prompts to create a macOS login keychain.
+  const profile = mkdtempSync(join(tmpdir(), 'toc-snapshot-'));
+  try {
+    await execFileAsync(chromeBin, [
+      '--headless=new', '--disable-gpu', '--hide-scrollbars',
+      '--window-size=1440,900', '--virtual-time-budget=2000',
+      `--user-data-dir=${profile}`,
+      ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
+      `--screenshot=${outPath}`, `${url}/?snapshot=1`
+    ], { timeout: 15000 });
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
 
 function parseFlags(args) {
   const pos = [];
@@ -76,12 +95,14 @@ function printHelp() {
 
 用法：
   node cli.mjs init <file> --title <标题> --goal <目标> [--id <id>]
+  node cli.mjs meta set <file> [--title <标题>] [--goal <目标>]
   node cli.mjs status <file>
   node cli.mjs inspect <file> <nodeId|edgeId>
   node cli.mjs check <file>
   node cli.mjs export <file> [--out <mdFile>]
 
   node cli.mjs node add <file> --id <id> --kind <${NODE_KINDS.join('|')}> --label <白话标题> [--status <${NODE_STATUSES.join('|')}>] [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>] [--detail <说明>] [--source <来源> --evidence <摘要>]
+  node cli.mjs node edit <file> <id> [--label <白话标题>] [--detail <说明>] [--kind <${NODE_KINDS.join('|')}>] [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>]
   node cli.mjs node set-status <file> <id> --status <${NODE_STATUSES.join('|')}> [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>] [--source <来源> --evidence <摘要>] [--archive]
   node cli.mjs node rm <file> <id>
 
@@ -144,6 +165,30 @@ async function main() {
     return;
   }
 
+  if (cmd === 'meta') {
+    const sub = argv[1];
+    const { pos, flags } = parseFlags(argv.slice(2));
+    if (sub === 'set') {
+      if (!pos[0]) fail('用法：meta set <file> [--title <标题>] [--goal <目标>]');
+      const { graph } = loadGraph(pos[0]);
+      let changed = false;
+      if (flags.title && flags.title !== true) {
+        graph.title = String(flags.title);
+        changed = true;
+      }
+      if (flags.goal && flags.goal !== true) {
+        graph.goal = String(flags.goal);
+        changed = true;
+      }
+      if (!changed) fail('请至少提供 --title 或 --goal 之一');
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, '原地更新图谱标题/目标');
+      console.log(`OK meta set ${resolve(pos[0])} (v${graph.version})`);
+      return;
+    }
+    fail(`未知 meta 子命令：${sub || '(空)'}`);
+  }
+
   if (cmd === 'status') {
     const { pos } = parseFlags(argv.slice(1));
     if (!pos[0]) fail('缺少图谱文件路径：<file>');
@@ -157,10 +202,12 @@ async function main() {
     if (!pos[0] || !pos[1]) fail('用法：inspect <file> <nodeId|edgeId>');
     const { graph } = loadGraph(pos[0]);
     const targetId = pos[1];
+    const relations = analyzeRelations(graph);
+    const describe = (edge) => `${edge.id}（${formatRelation(graph, edge, relations)}）`;
     const node = graph.nodes.find((n) => n.id === targetId);
     if (node) {
-      const inc = graph.edges.filter((e) => e.to === targetId).map((e) => `${e.id}(${e.from.join('+')} -> ${e.to})`);
-      const out = graph.edges.filter((e) => e.from.includes(targetId)).map((e) => `${e.id}(${e.from.join('+')} -> ${e.to})`);
+      const inc = graph.edges.filter((e) => e.to === targetId).map(describe);
+      const out = graph.edges.filter((e) => e.from.includes(targetId)).map(describe);
       const anns = graph.annotations.filter((a) => a.targetId === targetId && a.status === 'open');
       console.log(`[node:${node.id}] ${KIND_LABEL_ZH[node.kind]} | ${STATUS_LABEL_ZH[node.status]}${node.archived ? ' | 已归档' : ''}`);
       console.log(`标题：${node.label}`);
@@ -178,7 +225,7 @@ async function main() {
     const edge = graph.edges.find((e) => e.id === targetId);
     if (edge) {
       const anns = graph.annotations.filter((a) => a.targetId === targetId && a.status === 'open');
-      console.log(`[edge:${edge.id}] ${edge.from.join(' + ')} --(${edge.gate})--> ${edge.to}`);
+      console.log(`[edge:${edge.id}] ${formatRelation(graph, edge, relations)}（${edge.gate}）`);
       if (edge.note) console.log(`说明：${edge.note}`);
       if (anns.length) {
         console.log(`未读批注(${anns.length})：`);
@@ -204,8 +251,9 @@ async function main() {
       for (const e of errs) console.error(`  - ${e}`);
       process.exit(1);
     }
-    const cov = computeUdeCoverage(graph);
-    const warnings = computeWarnings(graph);
+    const relations = analyzeRelations(graph);
+    const cov = computeUdeCoverage(graph, relations);
+    const warnings = computeWarnings(graph, relations, cov);
     const covStr = cov.totalUdes > 0 ? `, udeCoverage ${cov.coveredUdes}/${cov.totalUdes} (${Math.round(cov.ratio * 100)}%)` : '';
     console.log(`PASS [${graph.id}] v${graph.version} (${graph.nodes.length} nodes, ${graph.edges.length} edges${covStr})`);
     for (const w of warnings) console.log(`WARN: ${w}`);
@@ -261,6 +309,41 @@ async function main() {
       assertWriteValid(graph);
       saveGraph(pos[0], graph, `新增节点 ${id}（${label}）`, { resetLayout: true });
       console.log(`OK node add ${id} (v${graph.version})`);
+      return;
+    }
+    if (sub === 'edit') {
+      if (!pos[0] || !pos[1]) fail('用法：node edit <file> <id> [--label <l>] [--detail <d>] [--kind <k>] [--constraint-type <t>] [--subordinate <s>]');
+      const { graph } = loadGraph(pos[0]);
+      const node = graph.nodes.find((n) => n.id === pos[1]);
+      if (!node) fail(`找不到节点：${pos[1]}`);
+      let changed = false;
+      let resetLayout = false;
+      if (flags.label && flags.label !== true) {
+        node.label = String(flags.label);
+        changed = true;
+        resetLayout = true;
+      }
+      if (flags.detail !== undefined && flags.detail !== true) {
+        node.detail = String(flags.detail);
+        changed = true;
+      }
+      if (flags.kind && flags.kind !== true) {
+        node.kind = String(flags.kind);
+        changed = true;
+        resetLayout = true;
+      }
+      if (flags['constraint-type'] && flags['constraint-type'] !== true) {
+        node.constraintType = String(flags['constraint-type']);
+        changed = true;
+      }
+      if (flags.subordinate !== undefined && flags.subordinate !== true) {
+        node.subordinate = String(flags.subordinate);
+        changed = true;
+      }
+      if (!changed) fail('请至少提供一个可编辑字段（--label / --detail / --kind / --constraint-type / --subordinate）');
+      assertWriteValid(graph);
+      saveGraph(pos[0], graph, `原地编辑节点 ${node.id}`, { resetLayout });
+      console.log(`OK node edit ${node.id} (v${graph.version})`);
       return;
     }
     if (sub === 'set-status') {
@@ -604,15 +687,7 @@ async function main() {
     const { startServer } = await import('./serve.mjs');
     const srv = await startServer({ graphPath: abs, port: 0, writeLiveFile: false });
     try {
-      await execFileAsync(chromeBin, [
-        '--headless=new',
-        '--disable-gpu',
-        '--hide-scrollbars',
-        '--window-size=1440,900',
-        '--virtual-time-budget=2000',
-        `--screenshot=${outPath}`,
-        `${srv.url}/?snapshot=1`
-      ], { timeout: 15000 });
+      await capturePng(chromeBin, srv.url, outPath);
     } finally {
       await new Promise((r) => srv.server.close(r));
     }
@@ -685,11 +760,7 @@ async function main() {
           const { startServer } = await import('./serve.mjs');
           const srv = await startServer({ graphPath: join(res.epochDir, 'graph.json'), port: 0, writeLiveFile: false });
           try {
-            await execFileAsync(chromeBin, [
-              '--headless=new', '--disable-gpu', '--hide-scrollbars',
-              '--window-size=1440,900', '--virtual-time-budget=2000',
-              `--screenshot=${pngPath}`, `${srv.url}/?snapshot=1`
-            ], { timeout: 15000 });
+            await capturePng(chromeBin, srv.url, pngPath);
           } catch {} finally {
             await new Promise((r) => srv.server.close(r));
           }

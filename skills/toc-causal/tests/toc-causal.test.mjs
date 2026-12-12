@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -211,7 +211,8 @@ test('live workbench E2E: serve daemon -> annotate -> inbox -> ack -> export -> 
     assert.equal(grpRes.status, 200);
 
     const pngPath = join(dir, 'snap.png');
-    const snapOut = runCli(['snapshot', gPath, '--out', pngPath]);
+    const snapOut = runCli(['snapshot', gPath, '--out', pngPath], false, { HOME: dir, TMPDIR: dir });
+    assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('toc-snapshot-')), []);
     assert.match(snapOut, /OK snapshot/);
     assert.ok(existsSync(pngPath) && readFileSync(pngPath).length > 5000);
 
@@ -328,11 +329,13 @@ test('POOGI out-of-repo KB: first-run config, freeze gates, immutable epochs, ve
     // 4. Seed from golden case -> freeze immutable epoch-001
     runCli(['kb', 'init', 'overseas-test', '--from', GOLDEN], false, envClean);
     const osDraft = runCli(['kb', 'draft-path', 'overseas-test'], false, envClean).trim();
+    const hasChrome = process.platform === 'darwin' &&
+      existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
     const freezeOut = runCli([
       'kb', 'freeze', 'overseas-test',
       '--solution', '抓竞品跑量素材反推 JTBD + 短剧式独立站小额付费快测',
       '--criteria', '7 天内跑出 >= 1 个 ROI > 1.2 的付费垂类场景',
-      '--no-snapshot'
+      ...(hasChrome ? [] : ['--no-snapshot'])
     ], false, envClean);
     assert.match(freezeOut, /OK kb freeze overseas-test -> epoch-001/);
 
@@ -340,6 +343,7 @@ test('POOGI out-of-repo KB: first-run config, freeze gates, immutable epochs, ve
     assert.ok(existsSync(join(ep1Dir, 'graph.json')));
     assert.ok(existsSync(join(ep1Dir, 'record.json')));
     assert.ok(existsSync(join(ep1Dir, 'summary.md')));
+    if (hasChrome) assert.ok(readFileSync(join(ep1Dir, 'snapshot.png')).length > 5000);
 
     const statusOut = runCli(['kb', 'status', 'overseas-test'], false, envClean);
     assert.ok(statusOut.split('\n').length <= 10);
@@ -460,5 +464,54 @@ test('visual advisor Q&A loop + two-speed UDE coverage gate (soft draft warn, fr
   } finally {
     try { if (draftPath) runCli(['stop', draftPath]); } catch {}
     rmSync(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('disconnected FRT island fails-close (v41 replay) and node edit / meta set preserve edges & evidence', () => {
+  // 1. Replay v41 bug: CRT (core -> ude) and FRT (inj -> de, inj -> nbr) are two disconnected subgraphs
+  const gIsland = createEmptyGraph({ id: 'v41-replay', title: 'v41', goal: 'g' });
+  gIsland.nodes.push(
+    { id: 'core', kind: 'core_problem', label: '核心卡点', status: 'assumption', evidence: [] },
+    { id: 'u1', kind: 'ude', label: '表层痛点', status: 'assumption', evidence: [] },
+    { id: 'inj', kind: 'injection', label: '破局动作', status: 'assumption', evidence: [] },
+    { id: 'de', kind: 'desirable_effect', label: '目标结果', status: 'assumption', evidence: [] },
+    { id: 'nbr', kind: 'nbr', label: '潜在风险', status: 'assumption', evidence: [] }
+  );
+  gIsland.edges.push(
+    { id: 'e1', from: ['core'], to: 'u1', gate: 'single' },
+    { id: 'e2', from: ['inj'], to: 'de', gate: 'single' },
+    { id: 'e3', from: ['inj'], to: 'nbr', gate: 'single' }
+  );
+  const errsBefore = validateGraph(gIsland);
+  assert.ok(errsBefore.some((e) => e.includes('孤岛子图')), `Expected FRT island error, got: ${errsBefore.join('; ')}`);
+
+  // Adding bridge edge core -> inj turns validation green
+  gIsland.edges.push({ id: 'e4', from: ['core'], to: 'inj', gate: 'single' });
+  assert.equal(validateGraph(gIsland).length, 0);
+
+  // 2. CLI node edit & meta set update in place without losing edges or evidence
+  const dir = mkdtempSync(join(tmpdir(), 'toc-edit-'));
+  const file = join(dir, 'graph.json');
+  try {
+    runCli(['init', file, '--title', '旧标题', '--goal', '旧高毛利目标']);
+    runCli(['node', 'add', file, '--id', 'c1', '--kind', 'core_problem', '--label', '旧卡点', '--status', 'verified', '--source', 's1', '--evidence', '事实1']);
+    runCli(['node', 'add', file, '--id', 'u1', '--kind', 'ude', '--label', '痛点1']);
+    runCli(['edge', 'add', file, '--id', 'e1', '--from', 'c1', '--to', 'u1']);
+
+    runCli(['meta', 'set', file, '--goal', '有利润可放量且上限高的长期闭环']);
+    runCli(['node', 'edit', file, 'c1', '--label', '新卡点标题', '--constraint-type', 'policy', '--detail', '补充说明']);
+
+    const { graph } = loadGraph(file);
+    assert.equal(graph.goal, '有利润可放量且上限高的长期闭环');
+    assert.equal(graph.title, '旧标题');
+    const c1 = graph.nodes.find((n) => n.id === 'c1');
+    assert.equal(c1.label, '新卡点标题');
+    assert.equal(c1.constraintType, 'policy');
+    assert.equal(c1.detail, '补充说明');
+    assert.equal(c1.evidence.length, 1, 'evidence must be preserved on node edit');
+    assert.equal(graph.edges.length, 1, 'edges must be preserved on node edit');
+    assert.match(runCli(['check', file]), /^PASS /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

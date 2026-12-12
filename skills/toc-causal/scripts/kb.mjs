@@ -255,13 +255,10 @@ export function kbVerify({ project, epochId, outcome, evidence, note = '' }) {
         });
       }
     }
-    nextDraft.edges = nextDraft.edges
-      .filter((e) => !resolvedIds.has(e.to))
-      .map((e) => {
-        const remaining = e.from.filter((f) => !resolvedIds.has(f));
-        return { ...e, from: remaining, gate: remaining.length >= 2 ? 'and' : 'single' };
-      })
-      .filter((e) => e.from.length > 0);
+    // 联合边保留已归档的必要条件，供复诊时核对原判断。
+    nextDraft.edges = nextDraft.edges.filter((e) =>
+      !resolvedIds.has(e.to) && (e.gate === 'and' || !resolvedIds.has(e.from[0]))
+    );
     nextDraft.groups = (nextDraft.groups || [])
       .map((g) => ({ ...g, nodeIds: g.nodeIds.filter((id) => !resolvedIds.has(id)) }))
       .filter((g) => g.nodeIds.length >= 2);

@@ -2,7 +2,7 @@
 // L3
 //   COORD: skills/formal-verify-delivery-cycle/scripts/world.js
 //   INPUT: repo://skills/delivery-cycle/tests/fake-adapters.js（FakeLinear、FakeEvidence、WEEK、SCOPE、portError）
-//   OUTPUT: Chooser（选择序列回放）、World（在每个 port await 前注入环境事件与故障的 LinearPort）、SCENARIOS
+//   OUTPUT: Chooser（选择序列回放）、World（在每个 port await 前注入环境事件与故障的 LinearPort，提供 truth、hasDrift、restoreConfig）、SCENARIOS
 //   POS: 有界调度探索的环境；不复刻 delivery-cycle 业务规则，只模拟外部系统与时钟
 //   TEST: node skills/formal-verify-delivery-cycle/scripts/verify.js（含 mutants.js 的失败证明）
 // L6
@@ -23,8 +23,21 @@ export { FakeEvidence };
 
 // 场景：初始 Issue 与本次请求；每个 MMF 父项带 specRef，无子项
 export const SCENARIOS = Object.freeze({
-  carry: { issues: [{ id: 'P1' }, { id: 'P2', cycleId: 'cycle-0' }, { id: 'P3' }], exclude: [] },
-  exclude: { issues: [{ id: 'P1', cycleId: 'cycle-0' }, { id: 'P2' }], exclude: ['P1'] }
+  carry: {
+    issues: [{ id: 'P1' }, { id: 'P2', cycleId: 'cycle-0' }, { id: 'P3' }],
+    feasible: ['P1', 'P2', 'P3'],
+    excluded: []
+  },
+  exclude: {
+    issues: [{ id: 'P1', cycleId: 'cycle-0' }, { id: 'P2' }],
+    feasible: ['P2'],
+    excluded: ['P1']
+  },
+  idle: {
+    issues: [{ id: 'P1', cycleId: 'cycle-0' }],
+    feasible: ['P1'],
+    excluded: []
+  }
 });
 
 // patchIssue 结果：applied 表示平台是否真的写入；respond 是返回或抛出
@@ -37,9 +50,22 @@ const PATCH_OUTCOMES = Object.freeze([
   { name: 'permission_denied', applied: false, respond: () => { throw portError('permission_denied'); } },
   { name: 'ack_not_applied', applied: false, respond: () => ({ success: true }) }
 ]);
-const MANUAL_TARGET = 'P1';
 const CYCLE_ORDER = Object.freeze({ 'cycle-0': 0, 'cycle-1': 1 });
-const weekCycleAt = (at) => (Date.parse(at) < Date.parse(WEEK.start) ? 'cycle-0' : 'cycle-1');
+const weekCycleAt = (at) => (at < WEEK.start ? 'cycle-0' : 'cycle-1');
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+const ENV_EVENTS = Object.freeze({
+  roll: (world) => world.nativeRoll('cycle-0', 'cycle-1'),
+  monday: (world) => { world.clock = WEEK.start; },
+  manual: (world) => { world.issues.get('P1').cycleId = 'cycle-1'; },
+  drift: (world) => {
+    const currentId = weekCycleAt(world.clock);
+    world.cycles = world.cycles.map((cycle) => cycle.id === currentId
+      ? { ...cycle, endsAt: new Date(Date.parse(cycle.endsAt) + WEEK_MS).toISOString() }
+      : cycle);
+  }
+});
+const ENV_EVENT_NAMES = Object.keys(ENV_EVENTS);
 
 // 选择序列：prefix 之后一律取 0；taken／widths 供 DFS 求下一条序列
 export class Chooser {
@@ -66,38 +92,46 @@ export function nextPrefix({ taken, widths }) {
   return null;
 }
 
-// 每个 port await 前是一个选择点：环境事件（原生滚动、跨周一）与故障；log 记录可观察事实
+// 每个 port await 前是一个选择点：四类环境事件见 ENV_EVENTS，log 记录可观察事实
 export class World extends FakeLinear {
   constructor(scenario, chooser, bounds) {
     super({ cycles: CYCLES });
     for (const issue of scenario.issues) this.add({ specRef: `spec-${issue.id}`, ...issue });
     Object.assign(this, { chooser, env: bounds.env, faults: bounds.faults, clock: SUNDAY_LATE });
     Object.assign(this, { run: 0, log: [], violations: [], races: 0, frozen: false });
+    this.pendingEvents = ENV_EVENT_NAMES;
     this.patchBehavior = (id, patch, apply) => this.respond(id, patch, apply);
   }
 
   now = () => new Date(this.clock);
 
-  // 环境事件；frozen 时（R11 重跑）不分叉
   envStep() {
     if (this.frozen || this.env <= 0) return;
-    const options = ['none'];
-    if (!this.rolled?.has('cycle-0')) options.push('roll');
-    if (this.clock !== WEEK.start) options.push('monday');
-    if (!this.moved) options.push('manual');
-    const event = options[this.chooser.pick(options.length)];
-    if (event === 'none') return;
+    const choice = this.chooser.pick(this.pendingEvents.length + 1);
+    if (!choice) return;
+    const event = this.pendingEvents[choice - 1];
+    this.pendingEvents = this.pendingEvents.filter((name) => name !== event);
     this.env -= 1;
-    if (event === 'roll') this.nativeRoll('cycle-0', 'cycle-1');
-    else if (event === 'manual') this.manualMove();
-    else this.clock = WEEK.start;
+    ENV_EVENTS[event](this);
     this.log.push({ run: this.run, op: 'env', event });
   }
 
-  // 他人手动把 MANUAL_TARGET 排进下一周 cycle-1（每条轨迹至多一次）
-  manualMove() {
-    this.moved = true;
-    this.issues.get(MANUAL_TARGET).cycleId = 'cycle-1';
+  restoreConfig() {
+    this.cycles = CYCLES;
+    this.log.push({ run: this.run, op: 'restore' });
+  }
+
+  truth() {
+    const currentId = weekCycleAt(this.clock);
+    const issues = new Map();
+    for (const [id, { cycleId, labels }] of this.issues) issues.set(id, { cycleId, labels: [...labels] });
+    return { currentId, issues };
+  }
+
+  hasDrift(cycleId) {
+    const expected = CYCLES[CYCLE_ORDER[cycleId]];
+    const actual = this.cycles[CYCLE_ORDER[cycleId]];
+    return actual.startsAt !== expected.startsAt || actual.endsAt !== expected.endsAt;
   }
 
   fault(width) {
@@ -109,6 +143,7 @@ export class World extends FakeLinear {
 
   async listCycles(scope, cursor) {
     this.envStep();
+    if (this.hasDrift(this.runCycleId)) this.log.push({ run: this.run, op: 'observe-drift', cycleId: this.runCycleId });
     return super.listCycles(scope, cursor);
   }
 
@@ -138,12 +173,14 @@ export class World extends FakeLinear {
     return outcome.respond();
   }
 
-  // R8 与 R9 在发送时刻核对：只用发送前已被代码观察到的事实（本轮最后一次读、当前时钟）
+  // 发送时核对本轮最后一次前读、当前时钟和当周 Cycle 边界。
   checkSend(id, patch) {
     const mine = this.log.filter((e) => e.run === this.run && e.id === id);
     const last = mine.at(-1);
     const fail = (property, why) => this.violations.push({ property, run: this.run, id, patch, why });
-    if (patch.cycle && patch.cycle !== weekCycleAt(this.clock)) fail('R8', `时钟已在 ${weekCycleAt(this.clock)} 周仍写 ${patch.cycle}`);
+    const currentId = weekCycleAt(this.clock);
+    if (this.hasDrift(this.runCycleId)) fail('RD', `${this.runCycleId} 边界已漂移仍写入`);
+    if (patch.cycle && patch.cycle !== currentId) fail('R8', `时钟已在 ${currentId} 周仍写 ${patch.cycle}`);
     if (last?.op !== 'read' || !last.state) return fail('R9', '发送前没有本轮可读的新前读（盲重放）');
     if (patch.cycle && CYCLE_ORDER[last.state.cycleId] > CYCLE_ORDER[patch.cycle]) {
       fail('R8', `前读已在 ${last.state.cycleId}，仍写回 ${patch.cycle}`);

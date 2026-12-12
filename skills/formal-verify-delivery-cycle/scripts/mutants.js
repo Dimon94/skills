@@ -27,14 +27,27 @@ const MUTANTS = Object.freeze([
     to: 'function ensureClock({ now }, run) {\n  return;' },
   { name: 'skip-pre-read', expect: 'R9', from: '  const before = await preRead(target, deps, run);',
     to: '  const before = deps.plan.planned.get(target.issueId);' },
-  { name: 'send-when-conforming', expect: 'R9', from: "  if (!Object.keys(patch).length) return record(run, target, 'unchanged') ?? before;\n",
+  { name: 'send-when-conforming', expect: 'R9', also: /^VIOLATION R11 run3:/m, from: "  if (!Object.keys(patch).length) return record(run, target, 'unchanged') ?? before;\n",
     to: '' },
   { name: 'trust-claim-without-readback', expect: 'R9V', from: 'function classifyReadback(claim, after, remaining, action) {',
     to: "function classifyReadback(claim, after, remaining, action) {\n  if (claim === 'accepted') return ['verified'];" },
   { name: 'count-unchanged-as-changed', expect: 'R11', from: "  if (write === 'verified') run.changed += 1;",
     to: "  if (write === 'verified' || write === 'unchanged') run.changed += 1;" },
-  { name: 'partial-as-synchronized', expect: 'R9S', from: "  else if (conforming > 0) status = 'partial';",
-    to: "  else if (conforming > 0) status = 'synchronized';" }
+  { name: 'partial-as-synchronized', expect: 'RC', also: /^VIOLATION R9S /m, from: "  else if (conforming > 0) status = 'partial';",
+    to: "  else if (conforming > 0) status = 'synchronized';" },
+  { name: 'noop', expect: 'RP', also: /^VIOLATION RC run0: idle /m,
+    from: '  const week = { ...shanghaiWeek(now()), cycleId: null };',
+    to: "  return { status: 'unsynchronized', changed: 0, items: [], problems: [] };" },
+  { name: 'omit-week-check', expect: 'RD', from: '  await recheckWeek(deps, run);\n',
+    to: '' },
+  { name: 'hide-unreadable-target', expect: 'RC', also: /^VIOLATION RC run\d+ P\d+: .*实际 write=缺少结果/m,
+    scenarios: ['carry', 'exclude'], from: 'function recordUnreadable(run, target, cause) {',
+    to: 'function recordUnreadable(run, target, cause) {\n  run.blocked = true; return null;' },
+  { name: 'exclude-failure-as-unchanged', expect: 'RC', also: /^VIOLATION RC run\d+ P1: .*实际 write=unchanged/m,
+    scenarios: ['exclude'],
+    from: "  if (PORT_FAILURE[claim]) return record(run, target, 'failed', { code: claim, message: PORT_FAILURE[claim] });",
+    to: "  if (PORT_FAILURE[claim] && target.action === 'exclude') return record(run, target, 'unchanged');\n"
+      + "  if (PORT_FAILURE[claim]) return record(run, target, 'failed', { code: claim, message: PORT_FAILURE[claim] });" }
 ]);
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -53,14 +66,18 @@ function refuseDirty() {
   if (dirty) throw new Error(`${TARGET} 有未提交改动，拒绝写 scratch 变体`);
 }
 
-function runMutant({ name, expect, from, to }) {
+function runMutant({ name, expect, also, scenarios = [], from, to }) {
   const text = original.toString('utf8');
   if (text.split(from).length !== 2) return { name, caught: false, why: '变体锚点不唯一或已不存在：需更新 mutants.js' };
   writeFileSync(TARGET, text.replace(from, to));
-  const out = spawnSync(process.execPath, [VERIFY], { encoding: 'utf8' });
-  const hit = out.status === 1 && out.stdout.includes(`VIOLATION ${expect} `);
-  const line = out.stdout.split('\n').find((l) => l.startsWith('VIOLATION')) ?? out.stderr.split('\n')[0];
-  return { name, caught: hit, why: line };
+  const out = spawnSync(process.execPath, [VERIFY, ...scenarios], { encoding: 'utf8' });
+  const lines = (out.stdout ?? '').trimEnd().split('\n');
+  const primary = lines.find((line) => line.startsWith(`VIOLATION ${expect} `));
+  const secondary = also && lines.find((line) => also.test(line));
+  const summary = lines.at(-1);
+  const caught = out.status === 1 && summary === 'RESULT: FAIL' && Boolean(primary) && (!also || Boolean(secondary));
+  const why = out.error?.message ?? primary ?? (out.stderr?.trim() || lines.find((line) => line.startsWith('VIOLATION')));
+  return { name, caught, why: [why, secondary, `${summary} (exit=${out.status})`].filter(Boolean).join(' | ') };
 }
 
 refuseDirty();

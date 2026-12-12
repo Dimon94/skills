@@ -554,10 +554,9 @@ function dispatchBlocks(facts, add) {
         (spec.waves && (spec.waves.length !== waves.length || waves.some((w, i) => !sameSet(w, spec.waves[i]))))) {
       add('tickets', `波次与原生票或依赖不符，须逐票派发 ${spec.tickets}`, 'mmf');
     }
-    if (spec.changes?.length === 0) add('review', 'changes=[]，缺少改动项', 'review');
   }
   if (!branch || !epicKey) add('branch-name', '缺集成分支或原生父 Epic', 'mmf');
-  else if (branch.toLowerCase().includes(epicKey.toLowerCase())) {
+  else if (new RegExp(`(?:^|[^a-z0-9])${epicKey}(?:$|[^a-z0-9])`, 'i').test(branch)) {
     add('branch-name', `${branch} 含父 Epic ${epicKey}`, 'mmf', `git branch -m feat/${facts.branchSuffix}`);
   }
 }

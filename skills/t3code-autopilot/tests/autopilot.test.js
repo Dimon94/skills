@@ -34,7 +34,7 @@ const HEAD = 'a'.repeat(40);
 const ids = ['S1', 'S2', 'S3'];
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 const read = file => JSON.parse(fs.readFileSync(file));
-function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD } = {}) {
+function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewThreads = {} } = {}) {
   const base = path.dirname(h.ledger);
   const plan = path.join(base, 'mmf.json');
   const compare = path.join(base, 'compare', 'plan.json');
@@ -50,8 +50,9 @@ function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD } = {}) 
     const id = 'review-' + axis;
     const args = ['--stage', 'review', '--issue', issue, '--epic', h.deps.parentOf(issue)];
     const p = h.runAs('mmf-2', 'plan', ...args, '--label', '独立审查', '--review-scope', 'whole-change', '--axis', axis).output;
-    h.threads[id] = subThread('mmf-2', p.group.id, p.title, p.launch_args.target);
-    const lane = h.runAs('mmf-2', 'register', ...args, '--id', id, '--task-id', id, '--child', id,
+    const thread = reviewThreads[axis] || id;
+    h.threads[thread] = subThread('mmf-2', p.group.id, p.title, p.launch_args.target);
+    const lane = h.runAs('mmf-2', 'register', ...args, '--id', id, '--task-id', id, '--child', thread,
       '--read-only', '--plan-id', p.plan_id).output;
     files[axis] = lane.result_file;
     write(lane.result_file, { lane: id, axis, outcome: 'pass', head, openFindings: 0 });
@@ -660,17 +661,14 @@ test('S3 缺口、错提交、场景或清单不等、无独立审查及未收�
     ['open-leaf', 'repair', ({ h }) => h.leaf('repair')],
     ['open-leaf', 'review', ({ h }) => h.leaf('review', 'extra', 'spec')],
     ['open-leaf', 'mmf', ({ h }) => h.leaf('test')],
-    ['review', 'review', ({ spec }) => { spec.changes = []; }],
     ['branch-name', 'mmf', ({ h }) => { h.deps.gitHead = () => ({ head: HEAD, branch: 'feat/dd-725-x' }); }],
   ];
   for (const [gate, owner, change] of cases) {
     const h = startMmf();
     const e = evidence(h);
     const verdict = h.deps.verdict();
-    const spec = h.deps.specChain('DD-850');
     h.deps.verdict = () => verdict;
-    h.deps.specChain = () => spec;
-    change({ ...e, h, verdict, spec });
+    change({ ...e, h, verdict });
     const result = blocked(e.submit, gate, owner);
     if (verdict.gaps.length) assert.deepEqual(result.gaps, gaps);
     assert.deepEqual(h.writes(), []);
@@ -678,6 +676,22 @@ test('S3 缺口、错提交、场景或清单不等、无独立审查及未收�
     assert.equal(h.lane().stage, 'mmf');
     assert.equal(read(e.compare).head, undefined);
   }
+});
+
+test('S3 真实 changes 返回空列表时禁止送审', t => {
+  const { h, submit, issues, publish, spec } = stopTurn(t);
+  issues['DD-850'] = { description: publish(3, spec, []) };
+  blocked(submit, 'review', 'review', /changes=\[\]/);
+  assert.deepEqual(h.writes(), []);
+  assert.equal(h.run('list').output.lanes.find(l => l.id === 'm2').stage, 'mmf');
+});
+
+test('S3 当前 head 的 Review lane 不能复用 Dev 线程', () => {
+  const h = startMmf();
+  const e = evidence(h, { reviewThreads: { spec: 'dev-dd-850' } });
+  blocked(e.submit, 'review', 'review', /review-spec/);
+  assert.deepEqual(h.writes(), []);
+  assert.equal(h.lane().stage, 'mmf');
 });
 
 test('S5 已送审后新增 Repair 或 Review 退回，同 head 也撤销送审', () => {
@@ -694,9 +708,9 @@ test('S5 已送审后新增 Repair 或 Review 退回，同 head 也撤销送审'
   }
 });
 
-test('S6 送审后和确认后变更 head、planDigest 或 specLock 均回开发中', () => {
+test('S6 送审后和确认后变更 head、planDigest、specLock 或 reviews 均回开发中', () => {
   for (const confirmed of [false, true]) {
-    for (const field of ['head', 'planDigest', 'specLock']) {
+    for (const [field, gate] of [['head', 'verdict'], ['planDigest', 'verdict'], ['specLock', 'spec-lock'], ['reviews', 'review']]) {
       const h = startMmf();
       const e = evidence(h);
       e.submit();
@@ -706,7 +720,8 @@ test('S6 送审后和确认后变更 head、planDigest 或 specLock 均回开发
       if (field === 'head') h.deps.gitHead = () => ({ head: 'b'.repeat(40), branch: 'feat/scope' });
       if (field === 'planDigest') h.deps.verdict = () => ({ ...verdict, planDigest: 'e'.repeat(64) });
       if (field === 'specLock') h.deps.specChain = () => ({ ...spec, version: 3 });
-      blocked(confirmed ? e.submit : e.confirm, field === 'specLock' ? 'spec-lock' : 'verdict', null, new RegExp(field));
+      if (field === 'reviews') write(e.files.spec, { ...read(e.files.spec), reason: '当前提交上的更新审查记录' });
+      blocked(confirmed ? e.submit : e.confirm, gate, null, new RegExp(field));
       assert.equal(h.lane().stage, 'mmf');
       assert.equal(h.lane().delivery, undefined);
       blocked(e.close, 'verdict');
@@ -770,6 +785,7 @@ test('S7 确认须晚于送审且对比页原字节与页内三项均绑定', ()
   blocked(e.confirm, 'merge-confirmed');
   e.approve();
   fs.appendFileSync(e.compare, ' ');
+  blocked(e.submit, 'merge-confirmed', 'mmf', /对比页已替换/);
   blocked(e.confirm, 'merge-confirmed');
   write(e.compare, { ...page, planDigest: 'tampered' });
   blocked(e.confirm, 'merge-confirmed');
@@ -967,10 +983,32 @@ test('S10 旧 Dev 回收与同步标记、缺交付记录的待合入均不能�
   assert.deepEqual(h.calls.retire, []);
 });
 
+test('S10 旧 done lane 没有 delivery 也不能重新送审', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  const ledger = read(h.ledger);
+  Object.assign(ledger.lanes.m2, { stage: 'done', status: 'done' });
+  write(h.ledger, ledger);
+  blocked(e.submit, 'dispatch', 'mmf', /已关闭/);
+  assert.equal(h.lane().stage, 'done');
+  assert.equal(h.lane().delivery, undefined);
+  assert.deepEqual(h.writes(), []);
+});
+
+test('S5 MMF 送审后拒绝重新登记波次，保留当前交付', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  const { delivery } = e.submit();
+  blocked(() => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-850', '--waves', '[["DD-850"]]'),
+    'dispatch', 'mmf', /送审后不能重新派发/);
+  assert.deepEqual(h.lane().delivery, delivery);
+  assert.deepEqual(h.writes(), [['DD-850', 'review']]);
+});
+
 const sample = path.resolve(__dirname, '../../to-tickets/references/stop-turn');
 const readText = file => fs.readFileSync(file, 'utf8');
 
-function project(t, issue = 'DD-850') {
+function project(t, issue = 'DD-850', epic = 'DD-841') {
   const h = harness();
   const base = path.dirname(h.ledger);
   const repo = path.join(base, 'my-skills');
@@ -987,11 +1025,11 @@ function project(t, issue = 'DD-850') {
   const issues = {};
   Object.assign(h.deps, {
     specChain: real.specChain, waiver: real.waiver, verdict: real.verdict, gitHead: real.gitHead,
-    parentOf: () => 'DD-841', readIssue: id => issues[id],
+    parentOf: () => epic, readIssue: id => issues[id],
   });
   const mmf = planAndRegisterMmf(h, { issue, repo, extra: { worktreePath: repo } });
-  const publish = (version, spec) => {
-    const plan = JSON.stringify({ version, flows: [{ id: 'stop', change: 'added' }] });
+  const publish = (version, spec, flows = [{ id: 'stop', change: 'added' }]) => {
+    const plan = JSON.stringify({ version, flows });
     for (const suffix of ['', '-v' + version]) {
       fs.writeFileSync(path.join(cache, 'plan' + suffix + '.json'), plan);
       fs.writeFileSync(path.join(cache, 'spec-draft' + suffix + '.md'), spec);
@@ -1064,6 +1102,22 @@ test('S2 免拆只消费当前版本明确选择，旧确认和无关签版均�
   assert.deepEqual(dispatch().output.missing_dev, ['DD-850']);
 });
 
+test('S2 分支键匹配完整 issue 键，远端别名不代替当前本地分支', t => {
+  const { h, repo, issues, publish, commit, git } = project(t, 'DD-850', 'DD-84');
+  const spec = readText(path.join(sample, 'spec.md')).replace('Repo: stop-turn-example', '免拆票依据: 整票停止回合验收');
+  issues['DD-850'] = { description: publish(2, spec) };
+  fs.writeFileSync(path.join(repo, 'fixture.txt'), 'branch');
+  const head = commit();
+  approveSpecSignoff(h);
+  const dispatch = () => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-850', '--waves', '[["DD-850"]]');
+  git('branch', '-m', 'feat/part-Dd-84-work');
+  git('update-ref', 'refs/remotes/origin/feat/dd-850', head);
+  blocked(dispatch, 'branch-name', 'mmf', /feat\/part-Dd-84-work/);
+  git('branch', '-m', 'feat/dd-841-work');
+  assert.deepEqual(dispatch().output.missing_dev, ['DD-850']);
+  assert.deepEqual(h.writes(), []);
+});
+
 function approvedInput(issue, git, spec, check, sources) {
   const base = git('rev-parse', 'HEAD');
   const scenarios = spec.split('\n').filter(line => /^\| S\d+ \|/.test(line)).map(line => {
@@ -1095,7 +1149,7 @@ function stopTurn(t) {
   plan.record.gates[3] = { name: 'Standards', base: head, status: 'n/a', detail: 'code-review 未涉及权限和外部合同' };
   write(e.files.standards, { ...read(e.files.standards), outcome: 'skipped', reason: '未涉及权限和外部合同' });
   write(e.plan, plan);
-  return { ...e, h, head, issues, cache, git, repo };
+  return { ...e, h, head, issues, cache, git, repo, publish, spec };
 }
 
 test('S4 停止回合实跑 implement 两次，同键只送审一次，登记对比页摘要', t => {

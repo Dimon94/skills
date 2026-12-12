@@ -614,7 +614,6 @@ function renderDag(stage) {
 
   function drawEdges() {
     edgesLayer.innerHTML = '';
-    const activeIds = new Set(active.map((n) => n.id));
     const customMap = graph.layout || {};
     for (const e of activeEdges) {
       const targetPt = pos.get(e.to);
@@ -627,8 +626,8 @@ function renderDag(stage) {
       const sw = sel ? 3.2 : 2;
       const dash = isRisk ? '6,4' : '';
       const marker = sel ? 'url(#arrow-sel)' : (isRisk ? 'url(#arrow-risk)' : 'url(#arrow-norm)');
-      const sources = e.from.filter((id) => activeIds.has(id) && pos.has(id));
-      const useAutoRoute = Boolean(autoLayout?.routes?.[e.id]) && !customMap[e.to] && sources.every((sid) => !customMap[sid]);
+      const sources = e.from;
+      const useAutoRoute = !customMap[e.to] && sources.every((sid) => !customMap[sid]);
 
       const onSelectEdge = (ev) => {
         if (wasDragging()) return;
@@ -640,37 +639,17 @@ function renderDag(stage) {
       eg.onmouseenter = () => applyHoverFocus('edge', e.id);
       eg.onmouseleave = () => applyHoverFocus(null, null);
 
-      if (e.gate === 'and' && sources.length >= 2) {
-        const route = useAutoRoute ? autoLayout.routes[e.id] : null;
-        const hub = useAutoRoute && autoLayout.hubs?.[e.id] ? autoLayout.hubs[e.id] : null;
-        const avgX = sources.reduce((s, id) => s + pos.get(id)[0], 0) / sources.length;
-        const hubX = hub ? hub.x : Math.max(tx - 90, Math.min(tx + 90, avgX));
-        const hubY = hub ? hub.y : (ty + nodeH / 2 + 44);
-        if (route) {
-          for (const leg of route.inLegs) {
-            eg.appendChild(mk('path', { d: smoothSplinePath(leg.points), fill: 'none', stroke, 'stroke-width': sw }));
-          }
-          const dOut = smoothSplinePath(route.outLeg);
-          eg.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
-          const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-          hit.onpointerdown = (ev) => ev.stopPropagation();
-          hit.onclick = onSelectEdge;
-          eg.appendChild(hit);
-        } else {
-          for (const sid of sources) {
-            const [fx, fy] = pos.get(sid);
-            const startY = fy - nodeH / 2;
-            const midY = (startY + hubY + 12) / 2;
-            const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
-            eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
-          }
-          const dOut = `M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`;
-          eg.appendChild(mk('path', { d: dOut, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
-          const hit = mk('path', { d: dOut, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-          hit.onpointerdown = (ev) => ev.stopPropagation();
-          hit.onclick = onSelectEdge;
-          eg.appendChild(hit);
-        }
+      function drawArrow(d) {
+        const path = mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker });
+        eg.appendChild(path);
+        const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
+        hit.onpointerdown = (ev) => ev.stopPropagation();
+        hit.onclick = onSelectEdge;
+        eg.appendChild(hit);
+        return path;
+      }
+
+      function drawGate(hubX, hubY) {
         const g = mk('g', { style: 'cursor:pointer' });
         g.appendChild(mk('rect', { x: hubX - 20, y: hubY - 12, width: 40, height: 24, rx: 12, fill: sel ? '#1d4ed8' : '#2563eb', stroke: sel ? '#93c5fd' : 'none', 'stroke-width': 3 }));
         const t = mk('text', { x: hubX, y: hubY + 4, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700 });
@@ -679,26 +658,51 @@ function renderDag(stage) {
         g.onpointerdown = (ev) => ev.stopPropagation();
         g.onclick = onSelectEdge;
         eg.appendChild(g);
-      } else if (useAutoRoute && autoLayout.routes[e.id]) {
-        for (const leg of autoLayout.routes[e.id].inLegs) {
-          const d = smoothSplinePath(leg.points);
-          eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
-          const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-          hit.onpointerdown = (ev) => ev.stopPropagation();
-          hit.onclick = onSelectEdge;
-          eg.appendChild(hit);
+      }
+
+      const route = autoLayout.routes[e.id];
+      if (route.outLeg) {
+        const hub = useAutoRoute ? autoLayout.hubs[e.id] : null;
+        const avgX = sources.reduce((s, id) => s + pos.get(id)[0], 0) / sources.length;
+        const hubX = hub ? hub.x : Math.max(tx - 90, Math.min(tx + 90, avgX));
+        const hubY = hub ? hub.y : (ty + nodeH / 2 + 44);
+        if (useAutoRoute) {
+          for (const leg of route.inLegs) {
+            eg.appendChild(mk('path', { d: smoothSplinePath(leg.points), fill: 'none', stroke, 'stroke-width': sw }));
+          }
+          drawArrow(smoothSplinePath(route.outLeg));
+        } else {
+          for (const sid of sources) {
+            const [fx, fy] = pos.get(sid);
+            const startY = fy - nodeH / 2;
+            const midY = (startY + hubY + 12) / 2;
+            const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
+            eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
+          }
+          drawArrow(`M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`);
         }
+        drawGate(hubX, hubY);
       } else {
-        for (const sid of sources) {
+        const [sid] = sources;
+        const [leg] = route.inLegs;
+        let d;
+        if (useAutoRoute) {
+          d = smoothSplinePath(leg.points);
+        } else {
+          // 拖动后仍沿用各条线的端口间距，避免同一对逻辑块之间的线重叠。
           const [fx, fy] = pos.get(sid);
+          const startX = fx + leg.points[0][0] - autoLayout.nodes[sid].x;
+          const endX = tx + leg.points.at(-1)[0] - autoLayout.nodes[e.to].x;
           const startY = fy - nodeH / 2;
           const endY = ty + nodeH / 2 + 3;
-          const d = `M ${fx} ${startY} C ${fx} ${(startY + endY) / 2}, ${tx} ${(startY + endY) / 2}, ${tx} ${endY}`;
-          eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw, 'stroke-dasharray': dash, 'marker-end': marker }));
-          const hit = mk('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 20, style: 'cursor:pointer' });
-          hit.onpointerdown = (ev) => ev.stopPropagation();
-          hit.onclick = onSelectEdge;
-          eg.appendChild(hit);
+          const midY = (startY + endY) / 2;
+          d = `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`;
+        }
+        const path = drawArrow(d);
+        // 收起后可能只剩一条跨组线，原来的且门仍可点击。
+        if (e.gate === 'and') {
+          const mid = path.getPointAtLength(path.getTotalLength() / 2);
+          drawGate(mid.x, mid.y);
         }
       }
       edgesLayer.appendChild(eg);
@@ -932,7 +936,18 @@ function renderDrawer() {
         <span style="font-size:12px;color:var(--muted);margin-left:6px">${esc(kindLabels[n.kind])} · ${esc(n.id)}</span>
         <h3 style="margin:8px 0 4px;font-size:16px">${esc(n.label)}</h3>`;
       const evs = (n.evidence || []).map((e) => `<div class="card" style="font-size:12.5px"><b>${esc(e.source)}</b><div>${esc(e.summary)}</div></div>`).join('');
+      const reviews = STATE.projected.review.filter(({ edge }) => edge.to === n.id).map(({ edge, inactive }) => {
+        const conditions = edge.from.map((id) => targetLabel('node', id)).join(' 且 ');
+        const reasons = inactive.map(({ id, reason }) => `${id} ${reason === 'refuted' ? '已推翻' : '已归档'}`).join('、');
+        return `<div class="card" style="font-size:13px">
+          <b>${esc(edge.id)} 待复核，暂停采用</b>
+          <div>${esc(reasons)}</div>
+          <div>原条件：${esc(conditions)}</div>
+          ${edge.note ? `<div>原说明：${esc(edge.note)}</div>` : ''}
+        </div>`;
+      }).join('');
       bodyHtml = `${n.detail ? `<p style="font-size:13px;color:#374151;margin:0">${esc(n.detail)}</p>` : ''}
+        ${reviews}
         <div><b style="font-size:13px">已有证据 (${(n.evidence || []).length})</b>${evs || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无证据，建议补充事实或继续保持“待验证假设”。</div>'}</div>`;
     } else if (sel.type === 'group') {
       const g = (graph.groups || []).find((x) => x.id === sel.id);

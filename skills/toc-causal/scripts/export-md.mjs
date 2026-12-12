@@ -1,12 +1,11 @@
-import { KIND_LABEL_ZH, STATUS_LABEL_ZH, activeNodes } from './lib.mjs';
+import { KIND_LABEL_ZH, STATUS_LABEL_ZH, activeNodes, analyzeRelations, formatRelation } from './lib.mjs';
 
 function escMermaid(text) {
   return String(text || '').replace(/"/g, "'").replace(/\n/g, ' ');
 }
 
-export function buildMermaid(graph) {
+export function buildMermaid(graph, relations = analyzeRelations(graph)) {
   const active = activeNodes(graph);
-  const activeIds = new Set(active.map((n) => n.id));
   const lines = ['flowchart BT'];
 
   const renderNodeLine = (n, indent = '  ') => {
@@ -34,21 +33,17 @@ export function buildMermaid(graph) {
     if (!groupedNodeIds.has(n.id)) lines.push(renderNodeLine(n, '  '));
   }
 
-  for (const e of graph.edges) {
-    if (!activeIds.has(e.to)) continue;
-    const sources = e.from.filter((id) => activeIds.has(id));
-    if (sources.length === 0) continue;
+  for (const { edge: e, state } of relations.values()) {
+    if (state === 'review') continue;
     const targetNode = active.find((n) => n.id === e.to);
     const isRisk = targetNode && targetNode.kind === 'nbr';
-    if (e.gate === 'and' && sources.length >= 2) {
+    if (state === 'joint') {
       const hub = `and_${e.id}`;
       lines.push(`  ${hub}(("且"))`);
-      for (const s of sources) lines.push(`  ${s} --> ${hub}`);
+      for (const s of e.from) lines.push(`  ${s} --> ${hub}`);
       lines.push(isRisk ? `  ${hub} -.风险.-> ${e.to}` : `  ${hub} --> ${e.to}`);
     } else {
-      for (const s of sources) {
-        lines.push(isRisk ? `  ${s} -.风险.-> ${e.to}` : `  ${s} --> ${e.to}`);
-      }
+      lines.push(isRisk ? `  ${e.from[0]} -.风险.-> ${e.to}` : `  ${e.from[0]} --> ${e.to}`);
     }
   }
 
@@ -58,7 +53,7 @@ export function buildMermaid(graph) {
   return lines.join('\n');
 }
 
-export function exportMarkdown(graph) {
+export function exportMarkdown(graph, relations = analyzeRelations(graph)) {
   const active = activeNodes(graph);
   const refuted = graph.nodes.filter((n) => n.status === 'refuted' || n.archived);
   const verified = active.filter((n) => n.status === 'verified');
@@ -79,8 +74,14 @@ export function exportMarkdown(graph) {
   out.push('## 一、因果链路总览');
   out.push('');
   out.push('```mermaid');
-  out.push(buildMermaid(graph));
+  out.push(buildMermaid(graph, relations));
   out.push('```');
+  out.push('');
+
+  for (const { edge } of relations.values()) {
+    const note = edge.note ? `。原说明：${edge.note}` : '';
+    out.push(`- **${edge.id}**　${formatRelation(graph, edge, relations)}${note}`);
+  }
   out.push('');
 
   if (graph.cloud) {

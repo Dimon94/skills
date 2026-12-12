@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { withProjectLock, writeJsonAtomic } from './project-files.mjs';
@@ -199,6 +200,7 @@ function validateEdges(edges, nodeMap) {
     if (!Array.isArray(e.from) || e.from.length === 0) {
       errors.push(`连线 ${e.id} 缺少 from 节点数组。`);
     } else {
+      if (new Set(e.from).size !== e.from.length) errors.push(`连线 ${e.id} 的前提重复，请保留不同的节点。`);
       if (e.gate === 'and' && e.from.length < 2) {
         errors.push(`连线 ${e.id} 为 AND 门，但 from 仅有 ${e.from.length} 个原因（至少需要 2 个）。`);
       }
@@ -256,8 +258,11 @@ export function analyzeRelations(graph) {
   return relations;
 }
 
-function reviewReasons(relation) {
-  return relation.inactive.map(({ id, reason }) => `${id} ${reason === 'refuted' ? '已推翻' : '已归档'}`).join('、');
+function reviewReasons(relation, graph) {
+  return relation.inactive.map(({ id, reason }) => {
+    const label = graph.nodes.find(n => n.id === id).label;
+    return `${id} ${reason === 'refuted' ? '已推翻' : '已归档'}「${label}」`;
+  }).join('、');
 }
 
 export function formatRelation(graph, edge, relations) {
@@ -268,7 +273,7 @@ export function formatRelation(graph, edge, relations) {
   const assumptions = graph.nodes.filter((n) => n.status === 'assumption' && !n.archived && edge.from.includes(n.id));
   const pending = assumptions.length ? `（${assumptions.map((n) => n.id).join('、')} 待验证假设）` : '';
   if (relation.state === 'review') {
-    return `待复核，暂停采用。${original}${pending}。${reviewReasons(relation)}`;
+    return `待复核，暂停采用。${original}${pending}。${reviewReasons(relation, graph)}`;
   }
   return `${sources}${pending} → ${edge.to}`;
 }
@@ -307,12 +312,12 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
   const { errors: edgeErrors, connected } = validateEdges(graph.edges, nodeMap);
   errors.push(...edgeErrors);
 
-  const cycle = detectCycle(graph.nodes, graph.edges);
+  const cycle = !edgeErrors.length && detectCycle(graph.nodes, graph.edges);
   if (cycle) {
     errors.push(`图谱存在因果环路：${cycle.join(' -> ')}；请检查因果倒置或拆解环路。`);
   }
 
-  if (!allowIsolated && active.length > 1) {
+  if (!edgeErrors.length && !allowIsolated && active.length > 1) {
     const isolated = active.filter((n) => !connected.has(n.id)).map((n) => n.id);
     if (isolated.length > 0) {
       errors.push(`存在孤立活跃节点：${isolated.join(', ')}；请用 edge add 接入因果链或归档。`);
@@ -392,7 +397,7 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
       }
     }
   }
-  if (!cycle && groups.length > 0) {
+  if (!errors.length && groups.length > 0) {
     const qCycle = detectQuotientCycle(graph.nodes, graph.edges, groups);
     if (qCycle) {
       errors.push(`逻辑块分组导致收缩后的因果图成环：${qCycle.join(' -> ')}；请把夹在中间的节点一并纳入分组或拆开分组。`);
@@ -439,52 +444,179 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
   return errors;
 }
 
-export function computeUdeCoverage(graph, relations = analyzeRelations(graph)) {
+export function lockedNodes(graph) {
   const active = activeNodes(graph);
-  const activeIds = new Set(active.map((n) => n.id));
-  const udes = active.filter((n) => n.kind === 'ude');
-  const cores = active.filter((n) => n.kind === 'core_problem');
-  const adj = new Map([...activeIds].map((id) => [id, []]));
-  for (const { edge, state } of relations.values()) {
-    if (state === 'review') continue;
-    for (const id of edge.from) adj.get(id).push(edge.to);
-  }
-  const visited = new Set(cores.map((n) => n.id));
-  const queue = [...visited];
-  while (queue.length) {
-    const u = queue.shift();
-    for (const v of adj.get(u) || []) {
-      if (!visited.has(v)) {
-        visited.add(v);
-        queue.push(v);
-      }
-    }
-  }
-  const coveredUdes = udes.filter((u) => visited.has(u.id)).length;
-  const uncoveredIds = udes.filter((u) => !visited.has(u.id)).map((u) => u.id);
   return {
-    totalUdes: udes.length,
-    coveredUdes,
-    uncoveredIds,
-    ratio: udes.length === 0 ? null : coveredUdes / udes.length,
-    coreCount: cores.length
+    constraints: active.filter(n => n.kind === 'core_problem').map(n => ({
+      id: n.id, label: n.label, status: n.status, constraintType: n.constraintType || null
+    })),
+    injections: active.filter(n => n.kind === 'injection').map(n => ({
+      id: n.id, label: n.label, status: n.status, subordinate: n.subordinate || ''
+    }))
   };
 }
 
-export function computeWarnings(graph, relations = analyzeRelations(graph), cov = computeUdeCoverage(graph, relations)) {
-  const warnings = [];
-  for (const relation of relations.values()) {
-    if (relation.state === 'review') {
-      warnings.push(`连线 ${relation.edge.id} 待复核，暂停采用。${reviewReasons(relation)}。`);
+const clean = value => typeof value === 'string' ? value.trim() : '';
+const unique = values => [...new Set(values)];
+
+// 状态与折叠会变化。证据只绑定原关系和原话，联合前提换序不改变命题。
+function claim(edge, nodes) {
+  const proposition = id => {
+    const { label, detail = '' } = nodes.get(id);
+    return { id, label, detail };
+  };
+  return { id: edge.id, gate: edge.gate, note: edge.note || '',
+    from: [...edge.from].sort().map(proposition), to: proposition(edge.to) };
+}
+
+/** 只在目标节点追加证据。未指明关系的材料不承担因果支持。 */
+export function addEvidence(graph, nodeId, { source, summary, author = 'agent', supportsEdge }) {
+  const nodes = new Map(graph.nodes.map(n => [n.id, n]));
+  const node = nodes.get(nodeId);
+  if (!node) throw new Error(`找不到节点 ${nodeId}，请核对目标节点编号。`);
+  if (!clean(source) || !clean(summary)) throw new Error(`节点 ${nodeId} 需要非空的 --source 来源和 --summary 事实摘要。`);
+  const evidence = node.evidence ?? [];
+  const item = { id: `ev-${nodeId}-${evidence.length + 1}`, source: clean(source), summary: clean(summary), author };
+  if (supportsEdge !== undefined) {
+    const edge = graph.edges.find(e => e.id === clean(supportsEdge));
+    if (!edge || edge.to !== nodeId) throw new Error(`请把 --supports-edge ${supportsEdge} 改为指向 ${nodeId} 的现有连线编号。`);
+    const { errors } = validateEdges(graph.edges, nodes);
+    if (errors.length) throw new Error(errors.join('\n'));
+    item.supportsEdge = claim(edge, nodes);
+  }
+  node.evidence = [...evidence, item];
+  return item;
+}
+
+export function describeEvidence(graph, ev) {
+  const text = `[${ev.id}] ${ev.source}：${ev.summary}`;
+  const scope = ev.supportsEdge;
+  if (!scope) return text + '（节点材料）';
+  const edge = graph.edges.find(e => e.id === scope.id);
+  const matches = edge && isDeepStrictEqual(scope, claim(edge, new Map(graph.nodes.map(n => [n.id, n]))));
+  const quote = n => `${n.id}「${n.label}」${n.detail || ''}`;
+  return `${text}（${matches ? '对应' : '原命题已变或连线已移除'} ${scope.id}：${scope.from.map(quote).join(' 且 ')} → ${quote(scope.to)}${scope.note ? '，' + scope.note : ''}）`;
+}
+
+/** @typedef {{id:string, label:string, kind:'supported'|'pending'|'unexplained', reasons:string[], evidenceIds:string[]}} Pain */
+
+// 原图已通过环路和引用校验。每个节点只保留一条最强解释，旁支只须核实事实，
+// 核心路径上的中间推导必须连同上游缺口一起传递。暂停的边不进入候选路径。
+function explainPains(graph, relations) {
+  const nodes = new Map(graph.nodes.map(n => [n.id, n]));
+  const incoming = new Map();
+  for (const { edge, state } of relations.values()) {
+    if (state === 'review') continue;
+    if (!incoming.has(edge.to)) incoming.set(edge.to, []);
+    incoming.get(edge.to).push(edge);
+  }
+  const memo = new Map();
+  const material = n => (n.evidence || []).filter(e => clean(e.id) && clean(e.source) && clean(e.summary));
+  function fact(n) {
+    const evidenceIds = material(n).filter(e => !e.supportsEdge).map(e => e.id);
+    const gaps = [];
+    if (n.status !== 'verified') gaps.push(`请核实「${n.label}」`);
+    if (!evidenceIds.length) gaps.push(`请为 ${n.id}「${n.label}」补充事实来源`);
+    return { gaps, reasons: [], evidenceIds };
+  }
+  function infer(edge, target) {
+    const parents = edge.from.map(explain);
+    if (!parents.some(Boolean)) return null;
+    const premises = parents.map((path, i) => path || fact(nodes.get(edge.from[i])));
+    const scope = claim(edge, nodes);
+    const support = material(target).filter(e => isDeepStrictEqual(e.supportsEdge, scope));
+    const gaps = premises.flatMap(p => p.gaps);
+    if (target.status !== 'verified') gaps.push(`请核实 ${target.id}「${target.label}」`);
+    if (!support.length) gaps.push(`${edge.id} 缺少对应的因果证据，请核对同批记录或对照`);
+    const why = edge.from.map(id => nodes.get(id).label).join(' 且 ') + ' → ' + target.label;
+    return {
+      gaps: unique(gaps),
+      reasons: unique([...premises.flatMap(p => p.reasons), `${edge.id}（${why}）`]),
+      evidenceIds: unique([...premises.flatMap(p => p.evidenceIds), ...support.map(e => e.id)])
+    };
+  }
+  function explain(id) {
+    if (memo.has(id)) return memo.get(id);
+    const n = nodes.get(id);
+    let best = n.kind === 'core_problem' ? fact(n) : null;
+    for (const edge of incoming.get(id) || []) {
+      if (best?.gaps.length === 0) break;
+      const path = infer(edge, n);
+      if (path && (!best || path.gaps.length < best.gaps.length)) best = path;
     }
+    memo.set(id, best);
+    return best;
   }
-  if (cov.totalUdes > 0 && cov.coreCount > 0 && cov.ratio < 0.7) {
-    const pct = Math.round(cov.ratio * 100);
-    warnings.push(
-      `核心卡点仅覆盖 ${cov.coveredUdes}/${cov.totalUdes}（${pct}%）项表层痛点（建议 ≥70%，未覆盖：${cov.uncoveredIds.join(', ')}）；可继续通过画布顾问追问深挖共同根因。`
-    );
+  function breakPoint(edge) {
+    const relation = relations.get(edge.id);
+    if (!relation) return `${edge.id} 的前提 ${edge.from[0]} 已失效`;
+    if (relation.state === 'review') return `联合解释 ${edge.id} 已暂停`;
+    return `${edge.id} 的前提 ${edge.from.join('、')} 没有连到核心卡点`;
   }
-  return warnings;
+
+  return activeNodes(graph).filter(n => n.kind === 'ude').map(({ id, label }) => {
+    const path = explain(id);
+    if (!path) {
+      const reasons = graph.edges.filter(e => e.to === id).map(breakPoint);
+      reasons.push('请查找其他原因');
+      return { id, label, kind: 'unexplained', evidenceIds: [], reasons };
+    }
+    return { id, label, kind: path.gaps.length ? 'pending' : 'supported',
+      reasons: [...path.reasons, ...path.gaps], evidenceIds: path.evidenceIds };
+  });
+}
+
+function coverage(pains, coreCount) {
+  const uncoveredIds = pains.filter(p => p.kind === 'unexplained').map(p => p.id);
+  const coveredUdes = pains.length - uncoveredIds.length;
+  return { totalUdes: pains.length, coveredUdes, uncoveredIds, coreCount,
+    ratio: pains.length ? coveredUdes / pains.length : null };
+}
+
+export function computeUdeCoverage(graph) {
+  return assessGraph(graph).udeCoverage;
+}
+
+/** 从原图读取全部痛点。格式错误时不产生覆盖数字，读图阶段不判断方案和验收标准。 */
+export function assessGraph(graph) {
+  const errors = validateGraph(graph);
+  const { constraints, injections } = lockedNodes(graph);
+  const blockers = [];
+  const gaps = [];
+  if (errors.length) blockers.push(...errors, '请先修复上述图谱错误，再重新检查。');
+  if (!constraints.length) blockers.push('请标出一个活跃的核心卡点（core_problem）。');
+  if (!injections.length) blockers.push('请补充一个活跃的破局动作（injection）。');
+  const missing = injections.filter(n => !clean(n.subordinate)).map(n => n.id);
+  if (missing.length) gaps.push(`${missing.join('、')} 停做或降速安排未记录，请补充要暂停或放慢的工作。`);
+  const relations = errors.length ? new Map() : analyzeRelations(graph);
+  const review = [...relations.values()].filter(r => r.state === 'review');
+  const pains = errors.length ? [] : explainPains(graph, relations);
+  const udeCoverage = errors.length ? null : coverage(pains, constraints.length);
+  let coverageGap = '';
+  if (udeCoverage?.totalUdes === 0) {
+    blockers.push('先写下一件实际发生的问题，再尝试定稿。');
+    gaps.push('缺少解释痛点的证据，请核对原始记录。节点材料不能单独证明因果。');
+  } else if (udeCoverage && udeCoverage.ratio < 0.7) {
+    const { coveredUdes, totalUdes, ratio } = udeCoverage;
+    coverageGap = `核心卡点仅覆盖 ${coveredUdes}/${totalUdes}（${percent(ratio)}%），低于 70%。请继续查找共同原因，若确属独立问题，请说明理由。`;
+  }
+  const warnings = review.map(r =>
+    `连线 ${r.edge.id} 待复核。${reviewReasons(r, graph)}，暂停这条对 ${r.edge.to} 的解释。请核对原前提或另找原因。`);
+  return { relations, errors, udeCoverage, pains, review, constraints, injections, gaps, blockers, coverageGap, warnings };
+}
+
+export const percent = ratio => Number((ratio * 100).toFixed(2));
+
+/** 只有非零分母的结构缺口允许例外。单独保存假设不表示假设已获得证据。 */
+export function assessFreeze(assessment, { solution, criteria, forceReason = '' }) {
+  const reasons = [...assessment.blockers];
+  if (!clean(solution)) reasons.push('请用 --solution 写明要执行的方案。');
+  if (!clean(criteria)) reasons.push('请用 --criteria 写明验收标准。');
+  const reason = !reasons.length && assessment.coverageGap ? clean(forceReason) : '';
+  const needsReason = assessment.coverageGap && !reason;
+  const decision = reasons.length ? 'blocked' : needsReason ? 'needs-reason' : 'ready';
+  if (needsReason) reasons.push(assessment.coverageGap + (decision === 'needs-reason' ? '请用 --force-reason 记录理由。' : ''));
+  return { decision, reasons, forceReason: reason || null, solution: clean(solution), criteria: clean(criteria) };
 }
 
 export function rollupGroupState(members) {
@@ -574,37 +706,64 @@ export function projectCollapsedGraph(graph, relations = analyzeRelations(graph)
   return { nodes: visibleNodes, edges, expandedGroups, review };
 }
 
+const classification = { supported: '有证据支持', pending: '待核', unexplained: '未解释' };
+
+/** 只格式化已作出的判断。旧纪元没有判断时不得按新规则补算。 */
+export function formatBasis(graph, assessment, { freeze, compact = false, warningPrefix = '' } = {}) {
+  if (!assessment) return { summary: '当时的痛点判断 Unknown', lines: ['此纪元未记录痛点分类和依据。'], attention: true };
+  const { constraints, injections, pains, udeCoverage: cov, blockers, gaps, coverageGap, warnings } = assessment;
+  const counts = Object.entries(classification).map(([kind, label]) =>
+    `${label} ${pains.filter(p => p.kind === kind).length}`).join('　');
+  const summary = !cov ? '图谱有误，结构覆盖无法计算' : !cov.totalUdes ? '没有记录痛点，结构覆盖无法计算'
+    : `结构覆盖 ${cov.coveredUdes}/${cov.totalUdes}　${counts}`;
+  const evidence = new Map(activeNodes(graph).flatMap(n => Array.isArray(n.evidence) ? n.evidence.map(e => [e.id, e]) : []));
+  const lines = [];
+  const problems = freeze ? freeze.reasons || [] : [...blockers, coverageGap].filter(Boolean);
+  if (problems.length) lines.push((coverageGap ? warningPrefix : '') + '暂不能定稿。' + problems.join(' '));
+  if (freeze?.forceReason) lines.push('独立问题例外：' + freeze.forceReason);
+  const painLines = pains.map(p => {
+    const refs = !compact && pains.length > 1 && p.evidenceIds.length ? '（' + p.evidenceIds.join('、') + '）' : '';
+    return `${p.id}「${p.label}」${classification[p.kind]}${refs}。${p.reasons.join('。')}。`;
+  });
+  if (compact && painLines.length) lines.push(painLines.join(' '));
+  else lines.push(...painLines);
+  lines.push(...warnings.map(w => warningPrefix + w));
+  if (pains.some(p => p.kind === 'pending')) {
+    lines.push('建议先查原始记录，确认调整是否有用。也可保留假设，或继续找其他原因。');
+  }
+  const core = constraints.map(n => `${n.id}(${n.label}${n.constraintType ? ' · ' + CONSTRAINT_TYPE_LABEL_ZH[n.constraintType] : ''})`);
+  const actions = injections.map(n => `${n.id}(${n.label}${clean(n.subordinate) ? ' | 停做：' + n.subordinate : ''})`);
+  lines.push(`核心卡点：${core.join('、') || '未记录'}。破局动作：${actions.join('、') || '未记录'}。`, ...gaps);
+  const ids = unique(pains.flatMap(p => p.evidenceIds));
+  const sources = [];
+  for (const id of ids.length ? ids : evidence.keys()) {
+    const ev = evidence.get(id);
+    const source = `[${id}] ${ev?.source || '来源未记录'}`;
+    if (!compact && ids.length && ev?.supportsEdge) lines.push(`${source} · ${ev.summary}`);
+    else sources.push(source);
+  }
+  if (sources.length) lines.push((compact || !ids.length ? '材料：' : '节点材料：') + sources.join('、'));
+  if (freeze) lines.push(`方案：${freeze.solution || '未记录'}。验收标准：${freeze.criteria || '未记录'}。`);
+  else if (!problems.length) lines.push('定稿前请确认方案和验收标准。');
+  return { summary, lines, attention: Boolean(problems.length || gaps.length || warnings.length || pains.some(p => p.kind !== 'supported')) };
+}
+
 export function formatStatusSummary(graph) {
   const active = activeNodes(graph);
-  const refuted = graph.nodes.filter((n) => n.status === 'refuted' || n.archived);
-  const core = active.filter((n) => n.kind === 'core_problem');
-  const injections = active.filter((n) => n.kind === 'injection');
-  const openAssumptions = active.filter((n) => n.status === 'assumption');
-  const openInbox = (graph.annotations || []).filter((a) => a.status === 'open');
-  const openQuestions = (graph.questions || []).filter((q) => q.status === 'open');
-  const answeredQuestions = (graph.questions || []).filter((q) => q.status === 'answered');
+  const openAssumptions = active.filter(n => n.status === 'assumption');
+  const openInbox = (graph.annotations || []).filter(a => a.status === 'open');
+  const openQuestions = (graph.questions || []).filter(q => q.status === 'open');
+  const answeredQuestions = (graph.questions || []).filter(q => q.status === 'answered');
   const groups = graph.groups || [];
-  const collapsedCount = groups.filter((g) => g.collapsed).length;
-  const relations = analyzeRelations(graph);
-  const reviewCount = [...relations.values()].filter((r) => r.state === 'review').length;
-  const cov = computeUdeCoverage(graph, relations);
-  const warnings = computeWarnings(graph, relations, cov);
-  const errors = validateGraph(graph);
-  const fmtCore = (n) => `${n.id}(${n.label}${n.constraintType ? ` · ${CONSTRAINT_TYPE_LABEL_ZH[n.constraintType]}` : ''})`;
-  const fmtInj = (n) => `${n.id}(${n.label}${n.subordinate ? ` | 停做：${n.subordinate}` : ''})`;
-  const covLine = cov.totalUdes > 0
-    ? `${cov.coveredUdes}/${cov.totalUdes} (${Math.round(cov.ratio * 100)}%)${cov.ratio < 0.7 ? ' [低于70%建议继续深挖]' : ''}`
-    : '暂无表层痛点(ude)';
-  const lines = [
-    `[${graph.id}] ${graph.title} (v${graph.version})`,
+  const assessment = assessGraph(graph);
+  const { summary, lines } = formatBasis(graph, assessment, { compact: true });
+  return [
+    `[${graph.id}] ${graph.title} (v${graph.version}) | 校验状态：${assessment.errors.length ? 'FAIL，运行 check 查看' : 'PASS'}`,
     `目标：${graph.goal}`,
-    `节点：活跃 ${active.length} | 已推翻/归档 ${refuted.length} | 连线 ${graph.edges.length} | 待复核 ${reviewCount} | 逻辑块 ${groups.length}(收起 ${collapsedCount}) | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
-    `核心卡点：${core.length ? core.map(fmtCore).join('；') : '未标定'}`,
-    `痛点覆盖率：${covLine}`,
-    `破局动作：${injections.length ? injections.map(fmtInj).join('；') : '未标定'}`,
-    `待证假设(${openAssumptions.length})：${openAssumptions.length ? openAssumptions.map((n) => n.id).join(', ') : '无'}`,
-    `顾问追问：待答 ${openQuestions.length} | 已答待消费 ${answeredQuestions.length} | 未读批注 ${openInbox.length}${(openInbox.length + answeredQuestions.length) ? '（运行 inbox 查看）' : ''}`,
-    `校验状态：${errors.length === 0 ? (warnings.length ? `PASS (${warnings.length} 项软提示)` : 'PASS') : `FAIL (${errors.length} 项，运行 check 查看)`}`
-  ];
-  return lines.join('\n');
+    `节点：活跃 ${active.length} | 已推翻/归档 ${graph.nodes.length - active.length} | 连线 ${graph.edges.length} | 待复核 ${assessment.review.length} | 逻辑块 ${groups.length}(收起 ${groups.filter(g => g.collapsed).length}) | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
+    summary,
+    ...lines,
+    `待证假设(${openAssumptions.length})：${openAssumptions.map(n => n.id).join(', ') || '无'}`,
+    `顾问追问：待答 ${openQuestions.length} | 已答待消费 ${answeredQuestions.length} | 未读批注 ${openInbox.length}${openInbox.length + answeredQuestions.length ? '（运行 inbox 查看）' : ''}`,
+  ].join('\n');
 }

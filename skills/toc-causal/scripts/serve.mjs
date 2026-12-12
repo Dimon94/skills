@@ -11,8 +11,8 @@ import {
   KIND_LABEL_ZH,
   STATUS_LABEL_ZH,
   analyzeRelations,
-  computeUdeCoverage,
-  computeWarnings,
+  assessGraph,
+  formatBasis,
   loadGraph,
   projectCollapsedGraph,
   saveGraph,
@@ -60,7 +60,7 @@ function readCanvasGraph(absGraph, epochs) {
   return { graph, record, project };
 }
 
-export async function startServer({ graphPath, port = 0, writeLiveFile = true }) {
+export async function startServer({ graphPath, port = 0, writeLiveFile = true, snapshotEpoch }) {
   const absGraph = resolve(graphPath);
   const graphDir = dirname(absGraph);
   const liveFile = join(graphDir, '.toc-live.json');
@@ -88,25 +88,27 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
 
       if (req.method === 'GET' && url.pathname === '/api/state') {
         try {
-          const view = readCanvasGraph(absGraph, url.searchParams.getAll('epoch'));
+          const view = readCanvasGraph(absGraph, snapshotEpoch ? [snapshotEpoch] : url.searchParams.getAll('epoch'));
           if (view.error) return sendJson(res, view.status, { error: view.error });
           const { graph, record: epochRecord, project: epInfo } = view;
-          const relations = analyzeRelations(graph);
+          const { relations, ...draft } = epochRecord ? { relations: analyzeRelations(graph) } : assessGraph(graph);
+          const assessment = epochRecord ? epochRecord.assessment : draft;
           // toggleGroup 只表达本次查看与冻结时折叠状态的差异。原图和导出保持冻结状态。
           const toggled = new Set(url.searchParams.getAll('toggleGroup'));
           const groups = epochRecord && toggled.size
             ? graph.groups.map((g) => toggled.has(g.id) ? { ...g, collapsed: !g.collapsed } : g)
             : graph.groups;
           const projected = projectCollapsedGraph({ ...graph, groups }, relations);
-          const udeCoverage = computeUdeCoverage(graph, relations);
           const autoLayout = computeSugiyamaLayout(projected);
           sendJson(res, 200, {
             graph,
             projected,
             autoLayout,
-            errors: validateGraph(graph),
-            warnings: computeWarnings(graph, relations, udeCoverage),
-            udeCoverage,
+            errors: assessment?.errors || [],
+            warnings: assessment ? [...assessment.warnings, assessment.coverageGap].filter(Boolean) : [],
+            udeCoverage: assessment?.udeCoverage ?? null,
+            assessment,
+            basis: formatBasis(graph, assessment, { freeze: epochRecord }),
             constraintTypeLabels: CONSTRAINT_TYPE_LABEL_ZH,
             clrPrompts: CLR_PROMPTS,
             kindLabels: KIND_LABEL_ZH,

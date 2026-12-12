@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import fs, { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -11,10 +11,10 @@ import { fileURLToPath } from 'node:url';
 import * as kb from '../scripts/kb.mjs';
 import { loadGraph, saveGraph } from '../scripts/lib.mjs';
 import { startServer } from '../scripts/serve.mjs';
+import { epochFixture } from './epoch-fixture.mjs';
 
 const initialRoot = process.env.TOC_KB_ROOT;
 const cli = fileURLToPath(new URL('../scripts/cli.mjs', import.meta.url));
-const example = new URL('../examples/overseas-video-selection/graph.json', import.meta.url);
 const A = { outcome: 'unresolved', evidence: '首次观察 A', note: '第一期' };
 const B = { outcome: 'resolved', evidence: '二次观察 B', note: '' };
 const first = 'epoch-001';
@@ -34,8 +34,7 @@ function contents(root) {
 function fixture(t, { freeze = true, question = false, project = 'overseas', versionless = false } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'toc-epoch-'));
   const root = join(home, 'kb');
-  const source = join(home, 'case.json');
-  copyFileSync(example, source);
+  const source = epochFixture(home);
   if (versionless) {
     const { version, ...graph } = json(source);
     put(source, graph);

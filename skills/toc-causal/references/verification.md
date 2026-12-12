@@ -90,7 +90,7 @@ A 单顾问、B 共享历史多视角、C 独立上下文同模型、D 独立上
 3. **本地交互服务端到端回环**：
    - `serve --daemon` 探活 200 → `/api/group` 建组/折叠/展开/收起已核实块 → `POST /api/annotate` 提交 `group:<id>` 与多选批注 → `inbox` / `ack` → `export`（含 Mermaid `subgraph`）→ `snapshot` 输出 PNG → `stop` 干净退出。
 4. **POOGI 约束闭环与仓外知识库**：
-   - 隔离 `TOC_KB_ROOT` 与 `HOME` 下验证：未配置 `kb config` fail-close 提示询问用户 → `kb config --set` 持久化 → `kb init --from` 仓外建项 → `kb freeze` 4 项门禁 fail-close 与不可变纪元生成 → `kb verify`（`unresolved` 复诊与 `resolved` 自动派生下一纪元且保留 `refuted` 墓碑）→ `serve` 读取 `?epoch=epoch-001` 只读历史快照。
+   - 隔离 `TOC_KB_ROOT` 与 `HOME` 下验证：未配置 `kb config` fail-close 提示询问用户 → `kb config --set` 持久化 → `kb init --from` 仓外建项 → `kb freeze` 核对下述痛点依据与定稿条件 → `kb verify`（`unresolved` 复诊与 `resolved` 自动派生下一纪元且保留 `refuted` 墓碑）→ `serve` 读取 `?epoch=epoch-001` 只读历史快照。
 5. **原始材料核对与越界归因验收案例（S1–S6）**：
    - **隔离、只读与证据留存规则**：
      - 仅在复制到临时目录的 Skill/案例隔离副本、隔离 `HOME` 与隔离 `TOC_KB_ROOT` 下执行，不修改仓内真实案例或真实知识库。
@@ -126,3 +126,7 @@ A 单顾问、B 共享历史多视角、C 独立上下文同模型、D 独立上
    - S1–S6 从 CLI、历史画布和草稿核对连续验真、标题、补录冲突、旧纪元只读、跨项目及纪元的重试。冻结图、导出与已有快照按字节比对。
    - S7–S8 检查旧单条、矛盾资料、归属不明和非法请求。拒绝后读回原文件。
    - S9–S10 在两代纪元的首次和追加验真中，逐次中断实际文件写入、原子替换和提交凭据清除。重启后核对时间、历史、批注或归档、摘要与草稿归属。另让两个进程同时提交，确认竞争者可重试，中断后再编辑则保留补录并报冲突。
+8. **痛点依据与定稿**。用独立临时 `HOME`、`TOC_KB_ROOT`、`TMPDIR` 运行 `node --test skills/toc-causal/tests/assessment.test.mjs`。测试用 `--no-snapshot`，只在临时副本上启动服务。零痛点反例保留海外选品原图，纪元正例用[隔离夹具](../tests/epoch-fixture.mjs)。
+   - S1–S3 对照 `check`、`status`、画布和 `kb freeze`。零痛点有无理由都拒绝。只改一个必要前提，核实且有对照、尚待核实、已推翻依次为有支持、待核、未解释。原画布收展依据和折叠逻辑块不改变判断。对照第 5 项核实原话和同源转述的证明范围，程序不裁决盈利主张。
+   - S4–S6 核对非零分母的七成边界、例外、拒绝前后的文件内容及清单。核对第 6 项追问无预选。保留独立路径，逐段补齐证据，修改任一必要前提或结论后旧支持不能转移。
+   - S7 从历史画布和纪元快照核对定稿时的行动、依据和缺口。连续验真后仍可追溯，旧纪元缺失的判断保持 Unknown。

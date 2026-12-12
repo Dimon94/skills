@@ -23,7 +23,7 @@
 
 const dispatch = require('./dev-dispatch.js');
 const crypto = require('node:crypto');
-const { standardsExemption } = require('../../implement/scripts/standards-exemption.js');
+const { standardsExemption } = require('../../implement/scripts/implement.js');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { displayWidth, extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const { configKey, dispatchModel, assertDispatchedModel } = require('./model-routing.js');

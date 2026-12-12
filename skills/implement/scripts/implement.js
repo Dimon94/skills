@@ -10,7 +10,6 @@ const { isUtf8 } = require('node:buffer');
 const { spawnSync } = require('node:child_process');
 const { isDeepStrictEqual: equal } = require('node:util');
 const { covers } = require('../../delegate-ticket/scripts/prepare.js');
-const { standardsExemption } = require('./standards-exemption.js');
 
 const text = value => typeof value === 'string' && value.trim() !== '';
 const revision = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
@@ -207,6 +206,22 @@ function verifySources(frozen, bindings, head, gaps) {
   }
 }
 
+// Eligibility comes from code-review §2. Each author supplies their own evidence
+// for the same assertion about the reviewed diff.
+const RISKS = new Set(['permissions', 'data-exposure', 'persistent-state', 'external-contract']);
+
+function standardsExemption(reason) {
+  if (typeof reason !== 'string') return null;
+  const [basis, evidence, observation, ...extra] = reason.split('|').map(field => field.trim());
+  if (!evidence || !observation || extra.length) return null;
+  if (basis === 'code-review: no-risk') return 'no-risk';
+  const covered = /^code-review: covered\(([^()]+)\)$/.exec(basis)?.[1];
+  if (!covered) return null;
+  const risks = covered.split(',').map(risk => risk.trim());
+  if (risks.some(risk => !RISKS.has(risk)) || new Set(risks).size !== risks.length) return null;
+  return risks.sort().join(',');
+}
+
 function receipts(gates, head, gaps) {
   const checks = [];
   for (const name of ['E2E', 'ablation', 'full', 'Standards', 'Spec']) {
@@ -372,4 +387,4 @@ if (require.main === module) {
   console.log(JSON.stringify(result, null, 2));
   process.exitCode = result.gaps.length ? 1 : 0;
 }
-module.exports = { implement };
+module.exports = { implement, standardsExemption };

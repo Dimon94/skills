@@ -42,6 +42,25 @@ function sendJson(res, status, payload) {
   res.end(body);
 }
 
+/**
+ * 画布和导出只在省略 epoch 时读草稿。历史请求须命中项目登记和原纪元记录。
+ * @see repo://skills/toc-causal/tests/relations.test.mjs
+ */
+function readCanvasGraph(absGraph, epochs) {
+  const project = readProjectEpochs(absGraph);
+  if (!epochs.length) return { graph: loadGraph(absGraph).graph, record: null, project };
+  const [epoch] = epochs;
+  if (epochs.length !== 1 || typeof epoch !== 'string' || !/^epoch-\d{3,}$/.test(epoch)) {
+    return { status: 400, error: '纪元编号无效，请从画布的历史列表重新选择。' };
+  }
+  const registered = project?.index.epochs.some((entry) => entry.id === epoch);
+  const snapshot = registered && loadEpochSnapshot(project.pDir, epoch);
+  if (snapshot?.record?.id !== epoch) {
+    return { status: 404, error: `找不到历史纪元 ${epoch}，请检查项目的冻结记录。` };
+  }
+  return { ...snapshot, project };
+}
+
 export async function startServer({ graphPath, port = 0, writeLiveFile = true }) {
   const absGraph = resolve(graphPath);
   const graphDir = dirname(absGraph);
@@ -70,21 +89,9 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
 
       if (req.method === 'GET' && url.pathname === '/api/state') {
         try {
-          const epInfo = readProjectEpochs(absGraph);
-          const reqEpoch = url.searchParams.get('epoch');
-          let graph, readonly = false, epochRecord = null;
-          if (reqEpoch && epInfo) {
-            const snap = loadEpochSnapshot(epInfo.pDir, reqEpoch);
-            if (!snap) {
-              sendJson(res, 404, { error: `找不到历史纪元：${reqEpoch}` });
-              return;
-            }
-            graph = snap.graph;
-            epochRecord = snap.record;
-            readonly = true;
-          } else {
-            graph = loadGraph(absGraph).graph;
-          }
+          const view = readCanvasGraph(absGraph, url.searchParams.getAll('epoch'));
+          if (view.error) return sendJson(res, view.status, { error: view.error });
+          const { graph, record: epochRecord, project: epInfo } = view;
           const relations = analyzeRelations(graph);
           const projected = projectCollapsedGraph(graph, relations);
           const udeCoverage = computeUdeCoverage(graph, relations);
@@ -103,7 +110,7 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
             mermaid: buildMermaid(graph, relations),
             epochs: epInfo ? epInfo.index.epochs : [],
             currentEpoch: epInfo ? epInfo.index.currentEpoch : null,
-            readonly,
+            readonly: Boolean(epochRecord),
             epochRecord
           });
         } catch (err) {
@@ -271,14 +278,22 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
 
       if (req.method === 'POST' && url.pathname === '/api/export') {
         try {
-          const { graph } = loadGraph(absGraph);
+          const body = await readBody(req);
+          if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((key) => key !== 'epoch')) {
+            return sendJson(res, 400, { error: '导出请求只接受纪元编号 epoch，请重新选择后导出。' });
+          }
+          const epochs = url.searchParams.getAll('epoch');
+          if (Object.hasOwn(body, 'epoch')) epochs.push(body.epoch);
+          const view = readCanvasGraph(absGraph, epochs);
+          if (view.error) return sendJson(res, view.status, { error: view.error });
+          const { graph, record } = view;
           const errs = validateGraph(graph);
           if (errs.length) {
             sendJson(res, 400, { error: 'Validation failed', details: errs });
             return;
           }
           const md = exportMarkdown(graph);
-          const outPath = join(graphDir, `${graph.id}.md`);
+          const outPath = join(graphDir, record ? `${graph.id}.${record.id}.md` : `${graph.id}.md`);
           writeFileSync(outPath, md, 'utf8');
           sendJson(res, 200, { ok: true, path: outPath, markdown: md });
         } catch (err) {

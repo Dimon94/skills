@@ -1355,7 +1355,8 @@ document.getElementById('copyQaFeedback').onclick = copyAllFeedback;
 
 document.getElementById('exportMd').onclick = async () => {
   try {
-    const res = await api('/export', { method: 'POST' });
+    const body = STATE.readonly ? JSON.stringify({ epoch: STATE.epochRecord.id }) : undefined;
+    const res = await api('/export', { method: 'POST', body });
     toast('已导出纯文本归档：' + res.path);
   } catch (err) { toast('导出失败：' + err.message); }
 };

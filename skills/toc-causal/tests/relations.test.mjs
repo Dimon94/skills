@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeRelations, computeUdeCoverage, loadGraph, projectCollapsedGraph } from '../scripts/lib.mjs';
 import { buildMermaid, exportMarkdown } from '../scripts/export-md.mjs';
@@ -86,6 +86,43 @@ test('画布刷新和历史切换按原图解释，不写入复核状态或问�
   assert.deepEqual(frozen.projected, before.projected);
   assert.deepEqual((await state()).projected, current.projected);
   assert.deepEqual(readFileSync(draft), saved);
+});
+
+test('历史导出与冻结图一致，草稿另存，拒绝非法或未登记纪元', async (t) => {
+  const { cli, file, out } = fixture(t);
+  cli('kb', 'init', 'export', '--from', file);
+  const draft = cli('kb', 'draft-path', 'export').trim();
+  const project = dirname(dirname(draft));
+  const frozen = join(project, 'epochs', 'epoch-001', 'graph.json');
+  cli('kb', 'freeze', 'export', '--solution', '测试', '--criteria', '测试', '--no-snapshot');
+  const original = readFileSync(frozen);
+  cli('kb', 'verify', 'export', '--outcome', 'resolved', '--evidence', '测试');
+  cli('export', frozen, '--out', out);
+  const live = await startServer({ graphPath: draft, writeLiveFile: false });
+  t.after(() => live.server.close());
+  const post = (body) => fetch(live.url + '/api/export', {
+    method: 'POST', headers: { 'X-TOC-Token': live.token }, body: JSON.stringify(body)
+  });
+  const history = await (await post({ epoch: 'epoch-001' })).json();
+  assert.equal(history.ok, true);
+  assertJoint(history.markdown);
+  assert.equal(history.markdown, readFileSync(out, 'utf8'));
+  assert.equal(dirname(history.path), dirname(draft));
+  const current = await (await post()).json();
+  assert.match(current.markdown, /e1.*待复核.*n1 已归档/);
+  assert.notEqual(current.path, history.path);
+
+  writeFileSync(current.path, '保留草稿报告');
+  const index = join(project, 'index.json');
+  writeFileSync(index, JSON.stringify({ ...JSON.parse(readFileSync(index)), epochs: [] }));
+  for (const [epoch, status] of [['', 400], [null, 400], ['../epoch-001', 400], ['epoch-001', 404], ['epoch-999', 404]]) {
+    const res = await post({ epoch });
+    assert.equal(res.status, status);
+    assert.match((await res.json()).error, /纪元/);
+  }
+  assert.equal(readFileSync(current.path, 'utf8'), '保留草稿报告');
+  assert.equal(readFileSync(history.path, 'utf8'), history.markdown);
+  assert.deepEqual(readFileSync(frozen), original);
 });
 
 test('收起只合并可见端点，保留每条且门，展开还原', () => {

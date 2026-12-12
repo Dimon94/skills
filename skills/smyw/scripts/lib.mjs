@@ -1,4 +1,4 @@
-// Shared helpers for smyw: plan validation, hashing, path resolution, and generic CSS class auditing.
+// smyw plan validation, hashing, path resolution, CSS auditing and read-only Spec projection.
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -230,7 +230,9 @@ export function loadPlan(planFile, opts = {}) {
   const archive = /^plan-(v[1-9]\d*)\.json$/.exec(basename(planPath));
   const specFile = archive ? `spec-draft-${archive[1]}.md` : 'spec-draft.md';
   const locked = !archive && confirmedPlan(plan, planDir);
-  const spec = locked ? projectMarkdown(plan.confirmedSpecMarkdown) : projectSpecDraft(planDir, specFile);
+  const spec = locked
+    ? projectMarkdown(plan.confirmedSpecMarkdown, plan?.specDisplay ?? locked?.specDisplay)
+    : projectSpecDraft(planDir, specFile, plan);
   if ((opts.readLegacy || locked) && Array.isArray(plan?.questions)) plan.questions = plan.questions.map(readQuestion);
   const result = validatePlan(plan, planDir, { ...opts, specFile, hasSpec: spec.available });
   if (archive && archive[1] !== `v${plan?.version}`) result.errors.push('方案版本与归档文件名不一致，请核对同版归档。');
@@ -419,15 +421,15 @@ export function validatePlan(input, planDir, opts = {}) {
 function splitMarkdownSections(markdown) {
   const out = new Map();
   let current = null;
-  for (const line of String(markdown || '').split(/\r?\n/)) {
+  for (const [index, line] of markdown.split(/\r?\n/).entries()) {
     if (line.startsWith('## ')) {
-      current = line.slice(3).trim();
-      out.set(current, []);
+      current = { firstLine: index + 2, lines: [] };
+      out.set(line.slice(3).trim(), current);
     } else if (current) {
-      out.get(current).push(line);
+      current.lines.push(line);
     }
   }
-  return new Map([...out].map(([k, v]) => [k, v.join('\n').trim()]));
+  return out;
 }
 
 function parseScenarioTable(testingText) {
@@ -457,12 +459,153 @@ function parseScenarioTable(testingText) {
   return rows;
 }
 
-export function projectSpecDraft(planDir, specFile = 'spec-draft.md') {
-  const path = planDir && join(planDir, specFile);
-  return projectMarkdown(path && existsSync(path) ? readFileSync(path, 'utf8') : '');
+const stateHeader = /^\s*stateDiagram(?:-v2)?\s*$/m;
+const arrow = /^([^\s:]+)\s*-->\s*([^\s:]+)(?:\s*:\s*(.+))?$/;
+
+function readStateDiagram(body, firstLine) {
+  const states = new Map();
+  const transitions = [];
+  const issues = [];
+  for (const [offset, source] of body.split('\n').entries()) {
+    const line = firstLine + offset;
+    const raw = source.trimStart();
+    if (!raw || raw.startsWith('%%') || stateHeader.test(raw) || /^direction\s+(TB|BT|LR|RL|TD)\s*$/.test(raw)) continue;
+    const state = /^state\s+"([^"]+)"\s+as\s+([^\s{]+)\s*$/.exec(raw);
+    if (state) {
+      states.set(state[2], { id: state[2], label: state[1], line });
+      continue;
+    }
+    const match = arrow.exec(raw.trimEnd());
+    if (!match) {
+      issues.push({ kind: 'unparsed', line, raw });
+      continue;
+    }
+    const from = match[1] === '[*]' ? null : match[1];
+    const to = match[2] === '[*]' ? null : match[2];
+    for (const id of [from, to]) {
+      if (id && !states.has(id)) states.set(id, { id, label: id, line });
+    }
+    const label = match[3]?.trim() ?? '';
+    const [, id = null, event, condition = null] = /^(?:(T\d+)\b\s*)?(.*?)(?:\s*\[(.*)\])?$/.exec(label);
+    transitions.push({ id, from, to, event, condition, label, line, raw });
+  }
+  return { states: [...states.values()], transitions, issues };
 }
 
-function projectMarkdown(rawMarkdown) {
+function classifyTransitions(transitions) {
+  const outgoing = new Map();
+  for (const edge of transitions) {
+    if (edge.from === null) edge.kind = 'start';
+    else if (edge.to === null) edge.kind = 'end';
+    else if (edge.from === edge.to) edge.kind = 'self';
+    else edge.kind = 'forward';
+    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
+    outgoing.get(edge.from).push(edge);
+  }
+  const reached = new Set();
+  const path = new Set();
+  function visit(id) {
+    if (reached.has(id)) return;
+    reached.add(id);
+    path.add(id);
+    for (const edge of outgoing.get(id) || []) {
+      if (edge.to === null || edge.kind === 'self') continue;
+      if (path.has(edge.to)) edge.kind = 'back';
+      else visit(edge.to);
+    }
+    path.delete(id);
+  }
+  visit(null);
+  return reached;
+}
+
+function indexTransitions({ transitions, issues }, specDisplay) {
+  const counts = new Map();
+  for (const { id } of transitions) counts.set(id, (counts.get(id) || 0) + 1);
+  for (const edge of transitions) {
+    const { id, event, condition, line, raw } = edge;
+    const unique = id && counts.get(id) === 1;
+    edge.key = unique ? id : 'L' + line;
+    if (!unique) issues.push({ kind: id ? 'duplicate-id' : 'missing-id', line, raw });
+    const override = unique && specDisplay?.[id];
+    const title = typeof override?.title === 'string' && override.title.trim();
+    const note = typeof override?.note === 'string' && override.note.trim();
+    edge.display = title || note
+      ? { title: title || event, note: note || condition, source: 'plan' }
+      : { title: event, note: condition, source: 'raw' };
+  }
+  for (const id of Object.keys(specDisplay ?? {})) {
+    if (!counts.has(id)) issues.push({ kind: 'display-orphan', line: 0, raw: 'specDisplay.' + id });
+  }
+}
+
+function ruleOutcomes(rule, text, labels) {
+  const outcomes = [];
+  for (const [raw] of text.matchAll(/[^。！？.!?]+[。！？.!?]?/g)) {
+    let start = 0;
+    for (const exit of raw.matchAll(/以\s*(\d+)\s*退出/g)) {
+      const phrase = raw.slice(start, exit.index).split(/[；;]/).at(-1);
+      start = exit.index + exit[0].length;
+      const quoted = /[「『“"]([^」』”"]+)[」』”"][^「『“"]*$/.exec(phrase);
+      const state = labels.get(quoted?.[1] ?? phrase.split(/[，,]/).at(-1).trim());
+      if (state) outcomes.push({ state, exitCode: Number(exit[1]), rule, raw });
+    }
+  }
+  return outcomes;
+}
+
+function projectBusinessFlow(section, specDisplay) {
+  const text = section?.lines.join('\n') ?? '';
+  const blocks = [...text.matchAll(/```mermaid\s*?\n([\s\S]*?)```/g)];
+  const businessFlowMermaid = blocks[0]?.[1].trim() ?? null;
+  const transitions = [];
+  for (const line of businessFlowMermaid?.split('\n') ?? []) {
+    const label = arrow.exec(line.trimStart())?.[3];
+    if (label !== undefined) transitions.push(label.trim());
+  }
+
+  const block = blocks.find(([, body]) => stateHeader.test(body));
+  const firstLine = block ? section.firstLine + text.slice(0, block.index).split('\n').length : 0;
+  const flow = readStateDiagram(block?.[1] ?? '', firstLine);
+  flow.status = flow.transitions.length ? 'projected' : 'raw-only';
+  indexTransitions(flow, specDisplay);
+  const reached = classifyTransitions(flow.transitions);
+  for (const { id, line } of flow.states) {
+    if (!reached.has(id)) {
+      const raw = section.lines[line - section.firstLine].trimStart();
+      flow.issues.push({ kind: 'unreachable', line, raw });
+    }
+  }
+  const labels = new Map(flow.states.map(({ id, label }) => [label, id]));
+  const rules = [];
+  flow.outcomes = [];
+  let inCode = false;
+  for (const source of section?.lines ?? []) {
+    const line = source.trim();
+    if (line.startsWith('```')) inCode = !inCode;
+    const match = /^[-*]\s*((R\d+)\b\s*[:：]?\s*(.*))$/.exec(line);
+    if (!match) continue;
+    const [, raw, id, body] = match;
+    rules.push(raw);
+    if (!inCode) flow.outcomes.push(...ruleOutcomes(id, body, labels));
+  }
+  return { businessFlowMermaid, transitions, businessFlow: flow, rules };
+}
+
+// IN: 服务传当前已加载的 plan，独立调用读取同目录 plan.json。specDisplay 只覆盖展示文字。
+// OUT: transitions 保留首个 Mermaid 块的标签。businessFlow 的行号从草稿第 1 行算，孤立的 plan 编号用 0。
+// TEST: repo://skills/smyw/tests/wireflow-spec.test.mjs
+export function projectSpecDraft(planDir, specFileOrPlan = 'spec-draft.md', plan = null) {
+  const specFile = typeof specFileOrPlan === 'string' ? specFileOrPlan : 'spec-draft.md';
+  let activePlan = typeof specFileOrPlan === 'object' ? specFileOrPlan : plan;
+  if (!activePlan && planDir && existsSync(join(planDir, 'plan.json'))) {
+    activePlan = readPlanJson(join(planDir, 'plan.json')).plan;
+  }
+  const path = planDir && join(planDir, specFile);
+  return projectMarkdown(path && existsSync(path) ? readFileSync(path, 'utf8') : '', activePlan?.specDisplay);
+}
+
+function projectMarkdown(rawMarkdown, specDisplay) {
   const empty = {
     available: false,
     rawMarkdown: '',
@@ -470,29 +613,16 @@ function projectMarkdown(rawMarkdown) {
     solution: '',
     businessFlowMermaid: null,
     transitions: [],
+    businessFlow: { status: 'raw-only', states: [], transitions: [], outcomes: [], issues: [] },
     rules: [],
     scenarios: [],
     dependencies: [],
   };
   if (typeof rawMarkdown !== 'string' || !rawMarkdown.trim()) return empty;
   const sections = splitMarkdownSections(rawMarkdown);
-  const flowSec = sections.get('Business Flow') || '';
-  const mermaidMatch = /```mermaid\s*\n([\s\S]*?)```/.exec(flowSec);
-  const businessFlowMermaid = mermaidMatch ? mermaidMatch[1].trim() : null;
-  const transitions = [];
-  if (businessFlowMermaid) {
-    for (const line of businessFlowMermaid.split(/\r?\n/)) {
-      const tm = /^\s*[^\s:]+\s*-->\s*[^\s:]+\s*:\s*(.+)$/.exec(line);
-      if (tm) transitions.push(tm[1].trim());
-    }
-  }
-  const rules = flowSec
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => /^[-*]\s*R\d+\b/.test(line))
-    .map((line) => line.replace(/^[-*]\s*/, ''));
-  const scenarios = parseScenarioTable(sections.get('Testing Decisions') || '');
-  const dependencies = (sections.get('Dependencies') || '')
+  const sectionText = (name) => sections.get(name)?.lines.join('\n').trim() ?? '';
+  const scenarios = parseScenarioTable(sectionText('Testing Decisions'));
+  const dependencies = sectionText('Dependencies')
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => /^[-*]?\s*(?:Epic|MMF|Repo|Preview|Blocked by|Blocks)\s*[:：]/.test(line))
@@ -500,11 +630,9 @@ function projectMarkdown(rawMarkdown) {
   return {
     available: true,
     rawMarkdown,
-    problem: sections.get('Problem Statement') || '',
-    solution: sections.get('Solution') || '',
-    businessFlowMermaid,
-    transitions,
-    rules,
+    problem: sectionText('Problem Statement'),
+    solution: sectionText('Solution'),
+    ...projectBusinessFlow(sections.get('Business Flow'), specDisplay),
     scenarios,
     dependencies,
   };

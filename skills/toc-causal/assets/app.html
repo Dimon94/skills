@@ -612,9 +612,14 @@ function renderDag(stage) {
     }
   }
 
+  function atAutoPosition(id) {
+    const [x, y] = pos.get(id);
+    const auto = autoLayout.nodes[id];
+    return x === auto.x && y === auto.y;
+  }
+
   function drawEdges() {
     edgesLayer.innerHTML = '';
-    const customMap = graph.layout || {};
     for (const e of activeEdges) {
       const targetPt = pos.get(e.to);
       if (!targetPt) continue;
@@ -627,7 +632,7 @@ function renderDag(stage) {
       const dash = isRisk ? '6,4' : '';
       const marker = sel ? 'url(#arrow-sel)' : (isRisk ? 'url(#arrow-risk)' : 'url(#arrow-norm)');
       const sources = e.from;
-      const useAutoRoute = !customMap[e.to] && sources.every((sid) => !customMap[sid]);
+      const useAutoRoute = atAutoPosition(e.to) && sources.every(atAutoPosition);
 
       const onSelectEdge = (ev) => {
         if (wasDragging()) return;
@@ -662,24 +667,27 @@ function renderDag(stage) {
 
       const route = autoLayout.routes[e.id];
       if (route.outLeg) {
-        const hub = useAutoRoute ? autoLayout.hubs[e.id] : null;
-        const avgX = sources.reduce((s, id) => s + pos.get(id)[0], 0) / sources.length;
-        const hubX = hub ? hub.x : Math.max(tx - 90, Math.min(tx + 90, avgX));
-        const hubY = hub ? hub.y : (ty + nodeH / 2 + 44);
+        // 同一组可承接多个且门。拖动时保留每个门和端口相对目标的布局偏移。
+        const target = autoLayout.nodes[e.to];
+        const hub = autoLayout.hubs[e.id];
+        const hubX = tx + hub.x - target.x;
+        const hubY = ty + hub.y - target.y;
         if (useAutoRoute) {
           for (const leg of route.inLegs) {
             eg.appendChild(mk('path', { d: smoothSplinePath(leg.points), fill: 'none', stroke, 'stroke-width': sw }));
           }
           drawArrow(smoothSplinePath(route.outLeg));
         } else {
-          for (const sid of sources) {
-            const [fx, fy] = pos.get(sid);
+          for (const { from, points } of route.inLegs) {
+            const [fx, fy] = pos.get(from);
+            const startX = fx + points[0][0] - autoLayout.nodes[from].x;
             const startY = fy - nodeH / 2;
             const midY = (startY + hubY + 12) / 2;
-            const d = `M ${fx} ${startY} C ${fx} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
+            const d = `M ${startX} ${startY} C ${startX} ${midY}, ${hubX} ${midY}, ${hubX} ${hubY + 12}`;
             eg.appendChild(mk('path', { d, fill: 'none', stroke, 'stroke-width': sw }));
           }
-          drawArrow(`M ${hubX} ${hubY - 12} L ${tx} ${ty + nodeH / 2 + 3}`);
+          const endX = tx + route.outLeg.at(-1)[0] - target.x;
+          drawArrow(`M ${hubX} ${hubY - 12} L ${endX} ${ty + nodeH / 2 + 3}`);
         }
         drawGate(hubX, hubY);
       } else {
@@ -1241,12 +1249,24 @@ function highlightCanvasIds(ids) {
   });
 }
 
-function render() {
-  if (!STATE) return;
+function render(error) {
+  const stage = document.getElementById('stage');
+  for (const button of document.querySelectorAll('header button')) button.disabled = !STATE;
+  if (!STATE) {
+    if (!error) return;
+    document.getElementById('title').textContent = '画布读取失败';
+    document.getElementById('ver').textContent = '重试中';
+    document.getElementById('epochBanner').classList.remove('show');
+    document.getElementById('drawer').replaceChildren();
+    stage.classList.add('scroll-mode');
+    stage.innerHTML = `<div class="card" role="alert"><b>无法显示图谱</b>
+      <p>${esc(error.message)}</p>请检查图谱和连接，修复后画布会自动恢复。</div>`;
+    renderQaPanel();
+    return;
+  }
   document.getElementById('title').textContent = STATE.graph.title;
   document.getElementById('ver').textContent = 'v' + STATE.graph.version;
   renderEpochBar();
-  const stage = document.getElementById('stage');
   if (ACTIVE_TAB === 'dag') renderDag(stage);
   else if (ACTIVE_TAB === 'cloud') renderCloud(stage);
   else renderRefuted(stage);
@@ -1255,17 +1275,26 @@ function render() {
 }
 
 async function refresh(force = false) {
+  const epoch = VIEWING_EPOCH;
   try {
-    const q = VIEWING_EPOCH ? `?epoch=${encodeURIComponent(VIEWING_EPOCH)}` : '';
+    const q = epoch ? `?epoch=${encodeURIComponent(epoch)}` : '';
     const next = await api('/state' + q);
+    if (epoch !== VIEWING_EPOCH) return;
     const prevVer = STATE?.graph?.version;
     if (force || !STATE || next.graph.version !== prevVer) {
       const layoutReset = prevVer != null && next.graph.version !== prevVer && Object.keys(next.graph.layout || {}).length === 0;
       if (layoutReset) USER_MOVED_CAM = false;
+      SELECTED_LIST = SELECTED_LIST.filter(({ type, id }) =>
+        type !== 'edge' || next.projected.edges.some((edge) => edge.id === id));
       STATE = next;
       render();
     }
-  } catch {}
+  } catch (err) {
+    if (epoch !== VIEWING_EPOCH) return;
+    STATE = null;
+    SELECTED_LIST = [];
+    render(err);
+  }
 }
 
 document.getElementById('epochSelect').onchange = async (e) => {

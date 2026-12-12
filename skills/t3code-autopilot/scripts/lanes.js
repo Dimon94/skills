@@ -312,6 +312,30 @@ function initialWake() {
   return { event_seq: 0, acked_seq: 0, pending_handoff: null, stalled_reported_at: null };
 }
 
+function validTimestamp(value) {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+function readWake(lane) {
+  if (!Object.hasOwn(lane, 'wake')) return initialWake();
+  const wake = lane.wake;
+  const error = `lane "${lane.id}" 的 wake 账本状态无效`;
+  if (!wake || !Number.isSafeInteger(wake.event_seq) || !Number.isSafeInteger(wake.acked_seq)
+    || wake.acked_seq < 0 || wake.acked_seq > wake.event_seq
+    || (wake.stalled_reported_at !== null && !validTimestamp(wake.stalled_reported_at))
+    || (Object.hasOwn(wake, 'stalled_delivered_update') && !validTimestamp(wake.stalled_delivered_update))) {
+    throw new Error(error);
+  }
+  const pending = wake.pending_handoff;
+  const validPending = wake.event_seq === wake.acked_seq
+    ? pending === null
+    : pending?.seq === wake.event_seq && HANDOFF_REASONS.has(pending.reason)
+      && typeof pending.summary === 'string' && pending.summary.trim() && validTimestamp(pending.at)
+      && (pending.preview === null || (typeof pending.preview === 'string' && PREVIEW_URL_RE.test(pending.preview)));
+  if (!validPending) throw new Error(error);
+  return wake;
+}
+
 function canHandoff(lane) {
   return lane.status === 'active' || (lane.status === 'awaiting_merge' && isMmf(lane));
 }
@@ -325,8 +349,11 @@ function recordHandoff(ledger, id, { reason, summary, preview = null, now = new 
   if (preview !== null && (typeof preview !== 'string' || !PREVIEW_URL_RE.test(preview))) {
     throw new Error('handoff --preview 需要有效的 http(s) URL');
   }
-  const wake = lane.wake ??= initialWake();
+  const wake = readWake(lane);
+  if (wake.event_seq === Number.MAX_SAFE_INTEGER) throw new Error(`lane "${id}" 的交接序号已达上限`);
+  if (!validTimestamp(now)) throw new Error('handoff 需要有效时间');
   const event = { seq: wake.event_seq + 1, reason, summary: text, preview, at: now };
+  lane.wake = wake;
   wake.event_seq = event.seq;
   wake.pending_handoff = event;
   wake.stalled_reported_at = null;
@@ -335,7 +362,7 @@ function recordHandoff(ledger, id, { reason, summary, preview = null, now = new 
 
 function ackHandoff(ledger, id, upToSeq) {
   const lane = herdrLedger.requireLane(ledger, id);
-  const wake = lane.wake ?? initialWake();
+  const wake = readWake(lane);
   const seq = upToSeq ?? wake.event_seq;
   if (!Number.isSafeInteger(seq) || seq < 0 || seq > wake.event_seq) throw new Error(`lane "${id}" 无法确认未签发的交接序号 "${seq}"`);
   if (seq <= wake.acked_seq) return lane;
@@ -487,6 +514,8 @@ function escalateLanePolicy(ledger, id, flags = {}) {
 
 function resolveLanePolicy(ledger, id) {
   const lane = herdrLedger.requireLane(ledger, id);
+  readWake(lane);
+  if (lane.status !== 'escalated') return lane;
   const previousKind = lane.escalated_kind || null;
   herdrLedger.resolveLane(ledger, id);
   if (previousKind === 'spec_signoff' && lane.spec_signoff) {
@@ -518,10 +547,29 @@ function escalationCard(lane) {
 }
 
 function isThreadIdle(snap) {
-  return IDLE.has(snap?.status) && !(snap.pendingRequestCount > 0);
+  return IDLE.has(snap?.status) && !snap.activeRunId && !(snap.pendingRequestCount > 0);
+}
+
+function pendingRequestKey(snap) {
+  const identity = snap.pendingRequestIds?.length
+    ? ['ids', [...snap.pendingRequestIds].sort()]
+    : ['legacy', snap.tail ?? null];
+  return crypto.createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+}
+
+function recordStalledDelivery(ledger, owner, receipts) {
+  for (const { lane_id, stalled_update } of receipts) {
+    const lane = ledger.lanes[lane_id];
+    if (!lane || lane.owner_thread !== owner || !canHandoff(lane)) continue;
+    const wake = readWake(lane);
+    if (Date.parse(wake.stalled_delivered_update) >= Date.parse(stalled_update)) continue;
+    wake.stalled_delivered_update = stalled_update;
+    lane.wake = wake;
+  }
 }
 
 function pollLanes(ledger, owner, snapshots, opts = {}) {
+  const sentinelTick = opts.sentinelTick !== false;
   const now = opts.now ?? Date.now();
   const stallMs = (opts.stallMinutes ?? DEFAULT_STALL_MINUTES) * 60000;
   const out = {
@@ -546,7 +594,7 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
     const card = escalationCard(lane);
     if (card) { out.escalated.push(card); continue; }
     if (!isWatched(lane)) continue;
-    const wake = lane.wake ??= initialWake();
+    const wake = lane.wake = readWake(lane);
     const handoff = wake.pending_handoff;
     const snap = snapshots[lane.thread_id];
     const lastUpdate = Date.parse(snap?.updatedAt);
@@ -558,12 +606,18 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
     } else if (!snap) {
       out.missing.push({ ...brief(lane), status: null, pending: 0, tail: null });
     } else if (snap.pendingRequestCount > 0) {
-      out.needs_attention.push({ ...brief(lane), status: snap.status, pending: snap.pendingRequestCount });
+      out.needs_attention.push({
+        ...brief(lane), status: snap.status, pending: snap.pendingRequestCount, pending_request_key: pendingRequestKey(snap),
+      });
     } else if (isThreadIdle(snap) && snap.hasActiveChildren === false && now - lastUpdate >= stallMs) {
-      if (Date.parse(wake.stalled_reported_at) >= lastUpdate) out.unchanged.push(brief(lane));
+      const reported = Date.parse(wake.stalled_delivered_update) >= lastUpdate
+        || (!sentinelTick && Date.parse(wake.stalled_reported_at) >= lastUpdate);
+      if (reported) out.unchanged.push(brief(lane));
       else {
-        wake.stalled_reported_at = new Date(now).toISOString();
-        out.stalled.push({ ...brief(lane), status: snap.status, pending: 0, tail: snap.tail ?? null });
+        const stall = { ...brief(lane), status: snap.status, pending: 0, tail: snap.tail ?? null };
+        if (sentinelTick) stall.stalled_update = snap.updatedAt;
+        else wake.stalled_reported_at = new Date(now).toISOString();
+        out.stalled.push(stall);
       }
     } else {
       out.working += 1;
@@ -589,5 +643,6 @@ function activeOwned(ledger, owner) {
 module.exports = {
   STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_SPEC_ALIGN_REPLIES, MAX_SPEC_ALIGN_STALLS, ESCALATION_KINDS,
   isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
-  recordHandoff, ackHandoff, topCallbackPrompt, canHandoff, pollLanes, activeOwned, escalationCard, isThreadIdle,
+  recordHandoff, ackHandoff, readWake, validTimestamp, recordStalledDelivery, topCallbackPrompt, canHandoff,
+  pollLanes, activeOwned, escalationCard, isThreadIdle,
 };

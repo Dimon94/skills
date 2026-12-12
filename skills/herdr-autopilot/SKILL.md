@@ -178,10 +178,10 @@ Milestone 收口后接着派下一个 Milestone，不等用户催。若总控上
 
 哨兵每 15 秒巡检一次本线程订阅的 lane，从账本读取已报状态和无进展记录。状态变了才经 T3 注入的 `$T3CODE_CLI_PATH thread send` 发一条 `[herdr-autopilot WAKE]`，正文带 JSON 巡检结果。尾部的技能前缀用 JSON 转义，解码后可读原文。状态和尾部 10 分钟没动的 lane 报进 `stalled` 并唤醒一次，兜住子 worker 漏唤醒、后台命令挂死这类状态序号看不出的卡死。重启后继续使用原账本，已报状态不会重发。
 
-共享入口 `runSentinel` 接受可选的同步或异步 `isOwnerBusy(threadId)` 探针。有探针时，父总控忙碌期间暂存待发变化，转闲后合为一条唤醒。Herdr CLI 使用缺省探针，按空闲处理。
+共享入口 `runSentinel` 接受可选的同步或异步 `isOwnerBusy(threadId)` 探针。有探针时，父总控忙碌期间暂存待发变化，转闲后将最新巡检确认仍有效的变化合为一条唤醒。Herdr CLI 按空闲处理，每次增量发送失败后由总控手动分诊。
 
 lane 进入 `done` 或 `awaiting_merge` 后退订。最后一条 lane 退订后，哨兵在 `sentinel.log` 对应的文件写入 `nothing_watched`，再注销任务。lane 恢复执行时重新运行 `watch`。哨兵收到 SIGTERM、SIGHUP 或 SIGINT 会在退出前把信号名写入同一日志。
 
 - 不给巡检建 `schedule_task`、cron 或任何定时巡检。
-- 哨兵叫不醒线程时发一条 macOS 系统通知，并写进 `watch` 输出里的日志路径；看到通知就回总控线程跑 `poll --full`。
+- 同一传输故障只发一条 macOS 系统通知，并写进 `watch` 输出里的日志路径。看到通知就回总控线程跑 `poll --full`。
 - 唤醒通道断了（`watch` 报缺少 T3 环境、收到系统通知、lane 在动却长时间没有 WAKE）：告诉用户，改由用户发话驱动巡检。仍不建定时巡检。

@@ -28,7 +28,7 @@ const ROLES = {
   },
 };
 
-function harness(threads = {}, owner = EPIC_OWNER) {
+function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
   const ledger = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 't3ap-')), 'ledger.json');
   const calls = { sync: [], retire: [], sentinelEnsure: [], sentinelRetire: [], notifications: [] };
   let sentinelAlive = false;
@@ -46,7 +46,8 @@ function harness(threads = {}, owner = EPIC_OWNER) {
     sentinelRegistered: () => sentinelAlive,
     retireSentinel: (opts) => { sentinelAlive = false; calls.sentinelRetire.push(opts); },
   };
-  const runAs = (asOwner, ...argv) => runCli([...argv, '--ledger', ledger], { T3CODE_THREAD_ID: asOwner, T3CODE_CLI_PATH: '/bin/sh' }, deps);
+  const runAs = (asOwner, ...argv) => runCli([...argv, '--ledger', ledger],
+    { T3CODE_CLI_PATH: '/bin/sh', ...overrides, T3CODE_THREAD_ID: asOwner }, deps);
   const run = (...argv) => runAs(owner, ...argv);
   return { run, runAs, calls, deps, threads, ledger, setSentinelAlive: (v) => { sentinelAlive = v; } };
 }
@@ -92,6 +93,223 @@ function planAndRegisterMmf(h, { id = 'm2', issue = 'DD-778', threadId = 'mmf-2'
   h.run('register', '--plan-id', plan.plan_id, '--id', id, '--task-id', 't1', '--child', threadId, '--issue', issue, '--epic', 'DD-725', '--stage', 'mmf', '--seq', seq, ...where);
   return plan;
 }
+
+function seedFix(h, wake) {
+  fs.writeFileSync(h.ledger, JSON.stringify({
+    version: 1, session: 't3code', lanes: {
+      a: { id: 'a', stage: 'fix', issue: 'DD-862', status: 'active', owner_thread: EPIC_OWNER,
+        thread_id: 'fix', consecutive_replies: 0, max_consecutive_replies: 3, wake },
+    },
+  }));
+}
+
+test('DD-862 st-single-flight delivers each replacement question once and ignores timestamp churn', async (t) => {
+  for (const native of [true, false]) {
+    await t.test(native ? 'T3 request IDs' : 'legacy snapshot without IDs', async () => {
+      const h = harness();
+      seedFix(h);
+      const seen = [];
+      const request = (letter, ms, tail = 'question_' + letter) => ({
+        status: 'waiting', pendingRequestCount: 1, updatedAt: new Date(ms).toISOString(), tail,
+        ...(native ? { pendingRequestIds: ['runtime-' + letter] } : {}),
+      });
+      const snapshots = [request('A', 0), request('A', 5000, native ? 'other progress text' : 'question_A'),
+        request('B', 15000, native ? 'other progress text' : 'question_B'), request('B', 15000, native ? 'other progress text' : 'question_B')];
+      let tick = 0;
+      await runSentinel({
+        threadId: EPIC_OWNER,
+        poll: () => {
+          if (tick === snapshots.length) return { watching: 0 };
+          h.threads.fix = snapshots[tick];
+          return h.run('poll').output;
+        },
+        isOwnerBusy: () => tick === 2,
+        wake: ({ message }) => {
+          assert.doesNotMatch(message, /question_[AB]|other progress text|runtime-[AB]|"tail"/);
+          seen.push(tick);
+        },
+        notify: assert.fail,
+        sleep: () => { tick += 1; },
+      });
+      assert.deepEqual(seen, [0, 3]);
+    });
+  }
+});
+
+test('DD-862 st-ack-watermark a repeated resolve leaves a new handoff and other states intact', () => {
+  const h = harness({ fix: { status: 'waiting' } });
+  seedFix(h);
+  const submit = (reason, summary) => h.runAs('fix', 'handoff', '--reason', reason, '--summary', summary);
+  const resolve = () => h.run('resolve', '--id', 'a').output;
+  submit('blocked', '1');
+  assert.equal(h.run('poll').output.needs_attention[0].event_seq, 1);
+  h.run('escalate', '--id', 'a', '--kind', 'scope_drift', '--reason', '范围');
+  assert.equal(resolve().status, 'active');
+  submit('done', '2');
+  const previous = h.run('list').output.lanes[0];
+  assert.deepEqual(resolve(), previous);
+  assert.equal(h.run('poll').output.needs_attention[0].event_seq, 2);
+  h.run('set-stage', '--id', 'a', '--stage', 'awaiting_merge');
+  assert.equal(resolve().status, 'awaiting_merge');
+  h.run('set-stage', '--id', 'a', '--stage', 'done');
+  assert.equal(resolve().status, 'done');
+});
+
+test('DD-862 st-human-notify invalid keep flags leave the lane and notification channel untouched', () => {
+  const h = harness();
+  seedFix(h);
+  h.runAs('fix', 'handoff', '--reason', 'done', '--summary', '待确认');
+  const before = fs.readFileSync(h.ledger, 'utf8');
+  for (const flag of ['--keep-tree', '--keep-issue-open']) {
+    assert.throws(() => h.run('set-stage', '--id', 'a', '--stage', 'done', flag), /需要 --reason/);
+    assert.deepEqual(h.calls.notifications, []);
+    assert.deepEqual(h.calls.retire, []);
+    assert.deepEqual(h.calls.sync, []);
+    assert.equal(fs.readFileSync(h.ledger, 'utf8'), before);
+  }
+});
+
+test('DD-862 mod-wake-gating-ledger rediscovers an unsent stall after child activity and restart', async (t) => {
+  const tail = 'old';
+  const snap = { status: 'completed', updatedAt: new Date(0).toISOString(), pendingRequestCount: 0 };
+  const { env, db } = fakeT3(t, snap, tail);
+  const h = harness({ fix: { ...snap, tail } }, EPIC_OWNER, env);
+  seedFix(h);
+  const wakes = [];
+  const notices = [];
+  const observations = [];
+  let tick = 0;
+  let receiptAttempts = 0;
+  h.deps.runSentinel = (options) => runSentinel({
+    ...options,
+    poll: async () => {
+      if ([8, 10].includes(tick)) return { watching: 0 };
+      if (tick >= 3 && tick <= 5) throw new Error('fixture poll unavailable');
+      db.prepare('UPDATE orchestration_v2_projection_runs SET status = ?').run(tick === 1 ? 'running' : 'completed');
+      const result = await options.poll();
+      observations.push(result.stalled.length);
+      return result;
+    },
+    isOwnerBusy: () => tick < 3,
+    wake: ({ message }) => wakes.push([tick, JSON.parse(message.slice(message.indexOf('\n'))).stalled[0].tail]),
+    acknowledgeStalls: async (receipts) => {
+      receiptAttempts += 1;
+      if (receiptAttempts === 1) throw new Error('fixture lock error');
+      await options.acknowledgeStalls(receipts);
+    },
+    notify: (message) => notices.push(message),
+    sleep: () => { tick += 1; },
+  });
+  const run = () => h.run('sentinel');
+  assert.equal((await run()).output.reason, 'poll_failed');
+  assert.deepEqual(wakes, []);
+  assert.equal(notices.length, 1);
+  tick = 6;
+  assert.equal((await run()).output.reason, 'nothing_watched');
+  assert.deepEqual(wakes, [[6, tail]]);
+  assert.equal(receiptAttempts, 2);
+  assert.match(notices[1], /fixture lock error/);
+  assert.equal(h.run('list').output.lanes[0].wake.stalled_delivered_update, snap.updatedAt);
+  tick = 9;
+  assert.equal((await run()).output.reason, 'nothing_watched');
+  assert.deepEqual(wakes, [[6, tail]]);
+  assert.deepEqual(observations, [1, 0, 1, 1, 0, 0]);
+});
+
+test('DD-862 mod-wake-gating-ledger sends when child activity ends and the parent becomes idle', async () => {
+  const ledger = { lanes: { a: { id: 'a', status: 'active', owner_thread: EPIC_OWNER, thread_id: 'fix' } } };
+  const snap = { status: 'completed', updatedAt: new Date(0).toISOString(), pendingRequestCount: 0, tail: 'old' };
+  const wakes = [];
+  let tick = 0;
+  await runSentinel({
+    threadId: EPIC_OWNER,
+    poll: () => tick === 4 ? { watching: 0 } : {
+      ...pollLanes(ledger, EPIC_OWNER, { fix: { ...snap, hasActiveChildren: tick === 1 } }, { now: 1800000 + tick * 15000 }),
+      watching: 1,
+    },
+    isOwnerBusy: () => tick < 2,
+    wake: () => wakes.push(tick),
+    notify: assert.fail,
+    sleep: () => { tick += 1; },
+  });
+  assert.deepEqual(wakes, [2]);
+});
+
+function fakeT3(t, thread, tail) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dd862-t3-'));
+  fs.mkdirSync(path.join(home, 'userdata'));
+  const cli = path.join(home, 't3');
+  const output = JSON.stringify({ thread, messages: [{ text: tail }] });
+  fs.writeFileSync(cli, `#!/bin/sh
+[ "$1 $2" = "thread show" ] || exit 9
+cat <<'T3_FIXTURE'
+${output}
+T3_FIXTURE
+`, { mode: 0o700 });
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'));
+  db.exec(`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT, archived_at TEXT, deleted_at TEXT);
+    CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, status TEXT);
+    CREATE TABLE orchestration_v2_projection_runtime_requests (runtime_request_id TEXT PRIMARY KEY, thread_id TEXT, status TEXT);
+    INSERT INTO orchestration_v2_projection_threads VALUES ('child', '{"lineage":{"parentThreadId":"fix","relationshipToParent":"subagent"}}', NULL, NULL);
+    INSERT INTO orchestration_v2_projection_runs VALUES ('child', 'completed');`);
+  t.after(() => { db.close(); fs.rmSync(home, { recursive: true }); });
+  return { env: { REFRESH_HOME: home, T3CODE_CLI_PATH: cli }, db };
+}
+
+test('DD-862 st-single-flight reads only pending IDs for the target thread from the T3 projection', async (t) => {
+  const thread = { status: 'waiting', updatedAt: new Date(0).toISOString(), pendingRequestCount: 1 };
+  const { env, db } = fakeT3(t, thread, 'private transcript');
+  const h = harness({}, EPIC_OWNER, env);
+  h.deps.showThread = defaultDeps().showThread;
+  seedFix(h);
+  db.exec("INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('request-1','fix','pending')");
+  const wakes = [];
+  let tick = 0;
+  await runSentinel({
+    threadId: EPIC_OWNER,
+    poll: () => {
+      if (tick === 1) db.exec(`INSERT INTO orchestration_v2_projection_runtime_requests
+        VALUES ('other-thread','unrelated','pending'), ('old-answer','fix','resolved');`);
+      if (tick === 2) db.exec(`UPDATE orchestration_v2_projection_runtime_requests SET status = 'resolved'
+        WHERE runtime_request_id = 'request-1';
+        INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('request-2','fix','pending');`);
+      return tick === 4 ? { watching: 0 } : h.run('poll').output;
+    },
+    isOwnerBusy: () => tick === 2,
+    wake: ({ message }) => {
+      assert.doesNotMatch(message, /private transcript|request-[12]|pending_request_key/);
+      wakes.push(tick);
+    },
+    notify: assert.fail,
+    sleep: () => { tick += 1; },
+  });
+  assert.deepEqual(wakes, [0, 3]);
+});
+
+test('DD-862 malformed-watermark rejects damaged reads and writes, including sequence overflow', () => {
+  const h = harness({ fix: { status: 'waiting' } });
+  const pending = { seq: 2, reason: 'done', summary: '就绪', preview: null, at: new Date(0).toISOString() };
+  const valid = { event_seq: 2, acked_seq: 1, pending_handoff: pending, stalled_reported_at: null };
+  for (const damaged of [null, {}, { ...valid, acked_seq: 3 }, { ...valid, pending_handoff: null },
+    { ...valid, pending_handoff: { ...pending, seq: 1 } }, { ...valid, pending_handoff: { ...pending, summary: '' } }]) {
+    seedFix(h, damaged);
+    const before = fs.readFileSync(h.ledger, 'utf8');
+    for (const [owner, args] of [
+      [EPIC_OWNER, ['list']], [EPIC_OWNER, ['poll']], [EPIC_OWNER, ['record-reply', '--id', 'a']],
+      ['fix', ['handoff', '--reason', 'blocked', '--summary', '待确认']],
+    ]) assert.throws(() => h.runAs(owner, ...args), /wake/);
+    assert.equal(fs.readFileSync(h.ledger, 'utf8'), before);
+  }
+  seedFix(h, valid);
+  const ledger = JSON.parse(fs.readFileSync(h.ledger));
+  assert.deepEqual(ackHandoff(ledger, 'a', 1).wake, valid);
+  assert.throws(() => ackHandoff(ledger, 'a', 3), /未签发/);
+  seedFix(h, { ...valid, event_seq: Number.MAX_SAFE_INTEGER, acked_seq: Number.MAX_SAFE_INTEGER, pending_handoff: null });
+  const before = fs.readFileSync(h.ledger, 'utf8');
+  assert.throws(() => h.runAs('fix', 'handoff', '--reason', 'blocked', '--summary', '待确认'), /序号/);
+  assert.equal(fs.readFileSync(h.ledger, 'utf8'), before);
+});
 
 test('同一分组键在任何账本里都得到同一个确定性 UUID 与规范分组名', () => {
   const a = harness().run('plan', '--stage', 'mmf', '--seq', '1', '--issue', 'DD-766', '--epic', 'DD-725', '--label', '宿主能力面', '--group-label', '经营MVP').output;
@@ -558,10 +776,10 @@ test('S4 生产侧空闲超时只报一次并附尾段，自身忙或下级活�
   const snap = { ...thread, hasActiveChildren: false };
   const snapshot = { 'mmf-2': snap };
   const atThreshold = Date.parse(updatedAt) + 1200000;
-  assert.deepEqual(pollLanes(ledger, EPIC_OWNER, snapshot, { now: atThreshold - 1 }).stalled, []);
-  assert.equal(pollLanes(ledger, EPIC_OWNER, snapshot, { now: atThreshold }).stalled.length, 1);
+  assert.deepEqual(pollLanes(ledger, EPIC_OWNER, snapshot, { sentinelTick: false, now: atThreshold - 1 }).stalled, []);
+  assert.equal(pollLanes(ledger, EPIC_OWNER, snapshot, { sentinelTick: false, now: atThreshold }).stalled.length, 1);
   snap.updatedAt = new Date(atThreshold + 1).toISOString();
-  assert.equal(pollLanes(ledger, EPIC_OWNER, snapshot, { now: atThreshold + 1200001 }).stalled.length, 1);
+  assert.equal(pollLanes(ledger, EPIC_OWNER, snapshot, { sentinelTick: false, now: atThreshold + 1200001 }).stalled.length, 1);
   h.runAs('mmf-2', 'handoff', '--reason', 'blocked', '--summary', '仍需确认');
   assert.equal(h.run('list').output.lanes[0].wake.stalled_reported_at, null);
 });
@@ -591,7 +809,7 @@ test('S4 哨兵只补发仍有效的一次性超时，投递失败后可重试',
         poll: () => {
           if (tick === expectedCounts.length) return { watching: 0 };
           snap.hasActiveChildren = scenario === '恢复下级工作' && tick > 0;
-          const result = pollLanes(ledger, EPIC_OWNER, { 'mmf-2': snap }, { now: now + tick * 15000 });
+          const result = pollLanes(ledger, EPIC_OWNER, { 'mmf-2': snap }, { sentinelTick: false, now: now + tick * 15000 });
           reports.push(result.stalled.length);
           return { ...result, watching: 1 };
         },
@@ -650,7 +868,6 @@ test('S5 分诊确认序号 2，重放序号 1 保持静默且水位不回退', 
   const stale = ackHandoff(persisted, 'm2', 1);
   assert.equal(stale.wake.acked_seq, 2);
   assert.equal(stale.wake.pending_handoff, null);
-  stale.wake.pending_handoff = { seq: 1, reason: 'coordinator-review', summary: '旧版本', preview: null, at: stale.updated_at };
   assert.equal(pollLanes(persisted, EPIC_OWNER, { 'mmf-2': h.threads['mmf-2'] }).status, 'quiet');
 });
 

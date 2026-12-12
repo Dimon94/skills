@@ -967,6 +967,60 @@ test('S8 shared sentinel coalesces Herdr deltas with a busy probe and preserves 
   }
 });
 
+test('DD-862 mod-single-flight-sentinel drops Herdr pending lanes that recover, unsubscribe or lose identity', async (t) => {
+  for (const scenario of ['working', 'unsubscribe', 'identity']) {
+    await t.test(scenario, async () => {
+      const base = ['--ledger', makeTempLedger()];
+      const agents = ['a', 'b'].map(name => ({ name, pane_id: name, terminal_id: 'term-' + name, cwd: '/cwd',
+        agent_status: 'working', state_change_seq: 1 }));
+      const runner = liveAgents(() => agents);
+      const { launchctl } = fakeLaunchctl();
+      const cli = (command, ...args) => runCli([command, ...base, ...args], runner, { launchctl }).output;
+      for (const name of ['a', 'b']) {
+        cli('register', '--issue', 'DD-862', '--id', name, '--agent', name, '--stage', 'pipeline');
+        cli('watch', '--id', name);
+      }
+      editLedger(base[1], lanes => Object.assign(lanes.a, { pane: 'a', terminal_id: 'term-a', cwd: '/cwd' }));
+      let tick = 0;
+      const sent = [];
+      await runSentinel({
+        threadId: T3_ENV.T3CODE_THREAD_ID,
+        poll: () => {
+          if (tick === 3) return { watching: 0 };
+          if (tick === 0) for (const agent of agents) Object.assign(agent, { agent_status: 'idle', state_change_seq: 2 });
+          if (tick === 1 && scenario === 'working') Object.assign(agents[0], { agent_status: 'working', state_change_seq: 3 });
+          if (tick === 1 && scenario === 'unsubscribe') cli('set-stage', '--id', 'a', '--stage', 'awaiting_merge');
+          if (tick === 1 && scenario === 'identity') Object.assign(agents[0], { terminal_id: 'other-terminal', cwd: '/other' });
+          return cli('poll', '--thread', T3_ENV.T3CODE_THREAD_ID);
+        },
+        isOwnerBusy: () => tick === 0,
+        wake: ({ message }) => sent.push(JSON.parse(message.slice(message.indexOf('\n'))).needs_attention.map(lane => lane.id)),
+        notify: assert.fail,
+        sleep: () => { tick += 1; },
+      });
+      assert.deepEqual(sent, [['b']]);
+    });
+  }
+});
+
+test('DD-862 extra:herdr-retry-alerts default sentinel attempts a failed delta and alerts only once', async () => {
+  const attention = { status: 'attention', watching: 1, needs_attention: [{ id: 'a', state: 'idle' }], missing: [], stalled: [] };
+  const quiet = { status: 'quiet', watching: 1, needs_attention: [], missing: [], stalled: [] };
+  const ticks = [attention, quiet, quiet, { watching: 0 }];
+  const attempts = [];
+  const alerts = [];
+  await runSentinel({
+    threadId: 'fixture-owner',
+    poll: () => ticks.shift(),
+    wake: (payload) => { attempts.push(payload); throw new Error('offline'); },
+    notify: text => alerts.push(text),
+    sleep: () => {},
+  });
+  assert.equal(attempts.length, 1);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /offline/);
+});
+
 test('sentinel tells the human when it cannot wake the thread, and gives up after three failed polls', async () => {
   const attention = { status: 'attention', watching: 1, needs_attention: [{ id: 'a' }], missing: [] };
   const notes = [];

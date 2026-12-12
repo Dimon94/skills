@@ -45,7 +45,7 @@ ap handoff --reason coordinator-review --summary "草稿待审"
 
 按任务用 `coordinator-review`、`spec_signoff`、`awaiting_merge`、`done` 或 `blocked`。有预览时加 `--preview <smyw URL>`。同一线程有多个活跃 lane 时加 `--id <lane_id>`。调用身份由 T3 注入的 `T3CODE_THREAD_ID` 提供。等待自己的下级或只有内部进展时保持静默。
 
-账本保留最新交接，返回 `lane_id`、`event_seq` 和 `reason`。共享哨兵在父总控忙时暂存变化，空闲后合成一条唤醒。父总控执行 `record-reply`、`escalate`、`resolve` 或 `set-stage` 时确认账本当前序号，已确认的序号退出巡检。
+账本保留最新交接，返回 `lane_id`、`event_seq` 和 `reason`。共享哨兵在父总控忙时暂存变化，空闲后合成一条唤醒。父总控执行 `record-reply`、`escalate`、`set-stage` 或从人工升级状态执行 `resolve` 时确认账本当前序号，已确认的序号退出巡检。重复 `resolve` 保持当前状态和交接水位。
 
 ## 主循环
 
@@ -59,8 +59,8 @@ ap poll            # --full 也列出静默 lane 的身份；收到哨兵消息�
 
 - `quiet` 且无新任务：汇报一行活跃计数，结束本轮。
 - `dispatch_diagnostics` 提供缺派诊断。看到 `dispatch_needed` 时，原 MMF 在进入实施后执行 `ap dispatch`。看到 `missing_dev` 时，原 MMF 接续派发所列子票。缺派诊断可随巡检读回。
-- `needs_attention` 中，交接按 `reason`、`summary` 和 `preview` 分诊。唤醒正文只携带结构化交接字段。未决提问走 `t3_pending_request`。
-- `stalled` 表示线程自身空闲、没有活跃下级或待分诊信号且静止至少 20 分钟。同一次静止只报一次，附 `tail`。父总控转闲时，哨兵只补发仍静止的超时。出现 `missing` 时核对登记线程能否读回。
+- `needs_attention` 中，交接按 `reason`、`summary` 和 `preview` 分诊。未决提问走 `t3_pending_request` 查看正文和回答。哨兵以 T3 未决请求 ID 区分提问，缺 ID 的旧快照用尾段指纹，唤醒正文仅提供分诊字段。
+- `stalled` 表示线程自身空闲、没有活跃运行、活跃下级或待分诊信号且静止至少 20 分钟，附 `tail`。手动巡检记录已展示的超时。哨兵只发当前仍满足条件的超时，成功后记下投递回执供重启去重。出现 `missing` 时核对登记线程能否读回。
 - `sentinel_needed: true`：跑 `ap watch` 拉起或恢复 15 秒零 token 代码哨兵（`register` 登记顶层会话时已自动拉起；活跃 lane 归零后由 `--managed` 自动注销）。
 - `heartbeat_needed: true`（可选兜底）：`schedule_task({ title: "autopilot 心跳", schedule: { type: "interval", everyMs: 1200000 }, bindToCurrentThread: true, prompt: "[t3code-autopilot HEARTBEAT] 按 t3code-autopilot 主循环跑 ap poll" })`，再 `ap heartbeat --set <id>`。
 - `heartbeat_idle: true`：`delete_scheduled_task` 删掉旧心跳，再 `ap heartbeat --clear`。

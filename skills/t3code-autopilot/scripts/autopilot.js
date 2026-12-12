@@ -24,7 +24,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+const { execFile, execFileSync, spawnSync } = require('node:child_process');
+const { promisify } = require('node:util');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeout.js');
 const { syncIssueState, readMapFrontier, readChildIssues, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
@@ -38,6 +39,7 @@ const NAMESPACE = 't3code-autopilot';
 const WAKE_HINT = '按 t3code-autopilot 主循环第 3 步分诊处理。';
 const TAIL_CHARS = 600;
 const UNLOCKED = new Set(['--help', '-h', 'list', 'sync-issue', 'frontier', 'sentinel', 'model']);
+const runFile = promisify(execFile);
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -83,6 +85,19 @@ function readLaunch(threadId, env) {
   }
 }
 
+// thread show returns pendingRequestCount. Read the IDs from the same runtime-request projection.
+function readPendingRequestIds(threadId, env) {
+  const db = openT3State(env);
+  try {
+    return db.prepare(`
+      SELECT runtime_request_id FROM orchestration_v2_projection_runtime_requests
+      WHERE thread_id = ? AND status = 'pending'
+    `).all(threadId).map(row => row.runtime_request_id);
+  } finally {
+    db.close();
+  }
+}
+
 function defaultShowThread(threadId, env = process.env, messageLimit = 1, forRegistration = false) {
   const cli = env.T3CODE_CLI_PATH || 't3';
   let raw;
@@ -97,7 +112,10 @@ function defaultShowThread(threadId, env = process.env, messageLimit = 1, forReg
   const launch = forRegistration && (!thread.parentThreadId || thread.runCount > 1)
     ? readLaunch(threadId, env)
     : null;
-  return { ...thread, tail: last && last.slice(-TAIL_CHARS), firstUserText, ...launch };
+  const pendingRequestIds = !forRegistration && messageLimit > 0 && thread.pendingRequestCount > 0
+    ? readPendingRequestIds(threadId, env)
+    : undefined;
+  return { ...thread, tail: last && last.slice(-TAIL_CHARS), firstUserText, pendingRequestIds, ...launch };
 }
 
 function defaultIsThreadBusy(threadId, env) {
@@ -178,11 +196,13 @@ function setStage(ledger, flags, env, deps, checkpoint) {
   const { lane } = owned(ledger, flags, env);
   const stage = String(flags.stage || '').trim();
   if (!['awaiting_merge', 'done'].includes(stage)) return lanes.setLaneStage(ledger, lane.id, stage);
+  const keepTree = stage === 'done' ? keepReason(flags, 'keep-tree') : null;
+  const keepIssue = stage === 'done' ? keepReason(flags, 'keep-issue-open') : null;
   if (lanes.isMmf(lane)) dispatch.requireDelivery(ledger, lane, deps.childIssues);
   const keepsSpec = lane.tag === 'Dev' && Object.values(ledger.lanes).some(mmf =>
     mmf.thread_id === lane.owner_thread && mmf.dispatch?.spec === dispatch.issueKey(lane.issue));
   try {
-    if (stage === 'done') finish(lane, flags, deps, checkpoint, keepsSpec);
+    if (stage === 'done') finish(lane, { keepTree, keepIssue, keepsSpec }, deps, checkpoint);
     else if (!keepsSpec) lane.issue_sync = deps.syncIssue(lane.dispatch?.spec || lane.issue, 'review');
   } catch (err) {
     lanes.escalateLanePolicy(ledger, lane.id, { kind: 'irreversible', reason: `set-stage ${stage} 失败：${err.message}` });
@@ -193,15 +213,14 @@ function setStage(ledger, flags, env, deps, checkpoint) {
 }
 
 function keepReason(flags, key) {
-  if (flags[key] !== true) return null;
-  const reason = String(flags.reason || '').trim();
+  if (flags[key] === undefined) return null;
+  if (flags[key] !== true) throw new Error(`--${key} 不接受参数值`);
+  const reason = typeof flags.reason === 'string' ? flags.reason.trim() : '';
   if (!reason) throw new Error(`--${key} 需要 --reason "<原因>"`);
   return reason;
 }
 
-function finish(lane, flags, deps, checkpoint, keepsSpec) {
-  const keepTree = keepReason(flags, 'keep-tree');
-  const keepIssue = keepReason(flags, 'keep-issue-open');
+function finish(lane, { keepTree, keepIssue, keepsSpec }, deps, checkpoint) {
   if (lane.tree && !keepTree && !lane.tree.retired) {
     deps.retireTree(lane.tree, checkpoint);
     lane.tree.retired = true;
@@ -226,7 +245,8 @@ function poll(ledger, flags, env, deps, _checkpoint, ledgerPath) {
     const snap = deps.showThread(id, env, 1);
     return [id, snap && { ...snap, hasActiveChildren: registeredParents.has(id) || nativeParents.has(id) }];
   }));
-  const result = lanes.pollLanes(ledger, owner, snapshots, { full: flags.full === true, stallMinutes });
+  const result = lanes.pollLanes(ledger, owner, snapshots,
+    { full: flags.full === true, stallMinutes, sentinelTick: flags['sentinel-tick'] === true });
   const heartbeat = ledger.heartbeats?.[owner] || null;
   const watching = activeLanes.length;
   const sentinelAlive = deps.sentinelRegistered(SESSION, owner, deps.launchctl, NAMESPACE);
@@ -237,6 +257,17 @@ function poll(ledger, flags, env, deps, _checkpoint, ledgerPath) {
     ...result, watching, sentinel_needed: watching > 0 && !sentinelAlive,
     heartbeat, heartbeat_needed: watching > 0 && !heartbeat, heartbeat_idle: watching === 0 && !!heartbeat,
   };
+}
+
+function recordStalledDelivery(ledger, flags, env) {
+  const owner = herdrLedger.callerThread(flags, env);
+  const receipts = JSON.parse(flags.receipts);
+  if (!Array.isArray(receipts) || !receipts.every(receipt =>
+    typeof receipt?.lane_id === 'string' && lanes.validTimestamp(receipt.stalled_update))) {
+    throw new Error('无效的超时投递回执');
+  }
+  lanes.recordStalledDelivery(ledger, owner, receipts);
+  return { recorded: receipts.length };
 }
 
 function watch(ledger, flags, env, deps, _checkpoint, ledgerPath) {
@@ -306,13 +337,17 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
       stallMinutes: lanes.DEFAULT_STALL_MINUTES,
       isOwnerBusy: (id) => deps.isThreadBusy(id, env),
       notify: (message) => process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), error: message })}\n`),
-      poll: () => lockedPoll({ ledgerPath, session: SESSION, threadId, scriptPath: __filename, managed: flags.managed === true }),
+      poll: () => lockedPoll({ ledgerPath, session: SESSION, threadId, scriptPath: __filename, env,
+        managed: flags.managed === true, sentinelTick: true }),
+      acknowledgeStalls: (receipts) => runFile(process.execPath,
+        [__filename, 'ack-stalled', '--ledger', ledgerPath, '--thread', threadId, '--receipts', JSON.stringify(receipts)], { env }),
     }).then((output) => ({ exitCode: output.exit, output }));
   }
   const ledger = herdrLedger.loadLedger(ledgerPath, SESSION);
+  for (const lane of Object.values(ledger.lanes)) lanes.readWake(lane);
   if (command === 'list') return { exitCode: 0, output: { ledger: ledgerPath, groups: ledger.groups || {}, lanes: Object.values(ledger.lanes) } };
   if (command === 'frontier') return { exitCode: 0, output: frontier(ledger, flags, deps) };
-  const handler = COMMANDS[command];
+  const handler = command === 'ack-stalled' ? recordStalledDelivery : COMMANDS[command];
   if (!handler) throw new Error(`unknown command "${command}"`);
   const escalationLane = ['escalate', 'record-reply', 'set-stage'].includes(command) ? flags.id : null;
   let notifiedKind = lanes.escalationCard(ledger.lanes[escalationLane])?.kind;

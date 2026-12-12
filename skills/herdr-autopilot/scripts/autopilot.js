@@ -206,22 +206,28 @@ function sentinelPoll(ledger, session, threadId, opts, runner = defaultHerdrRunn
   for (const lane of Object.values(ledger.lanes)) {
     if (lane.wake_thread === threadId && laneOwner(lane) === threadId && !clearTerminalWatch(lane)) mine.push(lane);
   }
-  const out = { session, thread: threadId, status: 'quiet', watching: mine.length, needs_attention: [], missing: [], stalled: [] };
+  const out = { session, thread: threadId, status: 'quiet', watching: mine.length, needs_attention: [], missing: [], stalled: [],
+    continuing: { needs_attention: [], missing: [], stalled: [] } };
   const active = mine.filter((lane) => lane.status === 'active');
   if (active.length === 0) return out;
 
   const observe = observer(adapters, opts);
   const refreshed = [];
   for (const lane of active) {
-    const { bucket, sig, state, detail, tail, refreshed: termRefresh } = observe(lane);
+    const { bucket, sig, state, detail, tail, refreshed: termRefresh, identityMismatch } = observe(lane);
+    if (identityMismatch) continue;
     if (termRefresh) refreshed.push(termRefresh);
     if (bucket !== 'working' && sig === null) throw noSeqError(lane);
     if (bucket !== 'missing') {
       const text = tail();
       const minutes = stalledMinutes(lane, stallFingerprint(state, text), opts.now);
       if (minutes !== null) out.stalled.push(view(lane, { pane: lane.pane, state, stalled_minutes: minutes, tail: text }));
+      else if (lane.stall_woken) out.continuing.stalled.push(lane.id);
     }
-    if (lane.woken_sig === sig) continue;
+    if (lane.woken_sig === sig) {
+      if (bucket !== 'working') out.continuing[bucket].push(lane.id);
+      continue;
+    }
     lane.woken_sig = sig;
     if (bucket === 'working') continue;
     lane.reported_sig = sig;

@@ -17,6 +17,7 @@
 //   5. 顶层回报合同受门禁保护：plan 为顶层输出 callback_prompt，register 校验首轮交接合同。
 //   6. plan 冻结每条待启动 lane 的模型路由；register 核对线程的 provider/model 后消费计划。
 // - CHAIN: MMF 进入 awaiting_merge 后继续巡检和派发同组叶子任务；独立 Fix 在该状态暂停巡检。
+// - pollLanes 默认在报告时标记超时，观测到恢复活动后可再报；sentinelTick: true 按送达回执去重。
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
 // ============================================================================
 
@@ -569,7 +570,7 @@ function recordStalledDelivery(ledger, owner, receipts) {
 }
 
 function pollLanes(ledger, owner, snapshots, opts = {}) {
-  const sentinelTick = opts.sentinelTick !== false;
+  const sentinelTick = opts.sentinelTick === true;
   const now = opts.now ?? Date.now();
   const stallMs = (opts.stallMinutes ?? DEFAULT_STALL_MINUTES) * 60000;
   const out = {
@@ -598,6 +599,8 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
     const handoff = wake.pending_handoff;
     const snap = snapshots[lane.thread_id];
     const lastUpdate = Date.parse(snap?.updatedAt);
+    const hasActiveWork = snap?.hasActiveChildren === true || snap?.activeRunId || snap?.status === 'running';
+    if (!sentinelTick && hasActiveWork) wake.stalled_reported_at = null;
     if (handoff && handoff.seq > wake.acked_seq) {
       out.needs_attention.push({
         lane_id: lane.id, issue: lane.issue, stage: lane.stage, event_seq: handoff.seq,

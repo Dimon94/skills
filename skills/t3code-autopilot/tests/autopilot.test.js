@@ -775,11 +775,18 @@ test('S4 生产侧空闲超时只报一次并附尾段，自身忙或下级活�
   ledger.lanes.m2.wake.stalled_reported_at = null;
   const snap = { ...thread, hasActiveChildren: false };
   const snapshot = { 'mmf-2': snap };
-  const atThreshold = Date.parse(updatedAt) + 1200000;
-  assert.deepEqual(pollLanes(ledger, EPIC_OWNER, snapshot, { sentinelTick: false, now: atThreshold - 1 }).stalled, []);
-  assert.equal(pollLanes(ledger, EPIC_OWNER, snapshot, { sentinelTick: false, now: atThreshold }).stalled.length, 1);
-  snap.updatedAt = new Date(atThreshold + 1).toISOString();
-  assert.equal(pollLanes(ledger, EPIC_OWNER, snapshot, { sentinelTick: false, now: atThreshold + 1200001 }).stalled.length, 1);
+  const stallMs = 20 * 60_000;
+  const atThreshold = Date.parse(updatedAt) + stallMs;
+  const pollAt = (now) => pollLanes(ledger, EPIC_OWNER, snapshot, { now }).stalled;
+  assert.deepEqual(pollAt(atThreshold - 1), []);
+  assert.deepEqual([0, 1, 2].map(offset => pollAt(atThreshold + offset).length), [1, 0, 0]);
+  snap.hasActiveChildren = true;
+  assert.deepEqual(pollAt(atThreshold + 3), []);
+  snap.hasActiveChildren = false;
+  assert.equal(pollAt(atThreshold + 4).length, 1);
+  assert.deepEqual(pollAt(atThreshold + 5), []);
+  snap.updatedAt = new Date(atThreshold + 6).toISOString();
+  assert.equal(pollAt(Date.parse(snap.updatedAt) + stallMs).length, 1);
   h.runAs('mmf-2', 'handoff', '--reason', 'blocked', '--summary', '仍需确认');
   assert.equal(h.run('list').output.lanes[0].wake.stalled_reported_at, null);
 });
@@ -809,7 +816,7 @@ test('S4 哨兵只补发仍有效的一次性超时，投递失败后可重试',
         poll: () => {
           if (tick === expectedCounts.length) return { watching: 0 };
           snap.hasActiveChildren = scenario === '恢复下级工作' && tick > 0;
-          const result = pollLanes(ledger, EPIC_OWNER, { 'mmf-2': snap }, { sentinelTick: false, now: now + tick * 15000 });
+          const result = pollLanes(ledger, EPIC_OWNER, { 'mmf-2': snap }, { now: now + tick * 15000 });
           reports.push(result.stalled.length);
           return { ...result, watching: 1 };
         },

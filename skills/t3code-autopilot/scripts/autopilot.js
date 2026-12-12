@@ -32,6 +32,7 @@ const { ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeou
 const { syncIssueState, readMapFrontier, readChildIssues, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
 const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv } = require('../../herdr-autopilot/scripts/watch.js');
 const { assertFeedbackConfirmed } = require('../../spec-preview/feedback.mjs');
+const { standardsExemption } = require('../../implement/scripts/standards-exemption.js');
 const { extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const lanes = require('./lanes.js');
 const dispatch = require('./dev-dispatch.js');
@@ -302,6 +303,11 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
   const mmf = payload?.input?.mmf;
   const matches = mmf && (mmf === spec || mmf === facts.spec?.planId);
   facts.verdict = matches ? deps.verdict(lane.tree, facts.planFile, payload) : null;
+  const gates = payload?.record?.gates;
+  if (Array.isArray(gates)) {
+    const receipt = gates.find(g => g?.name === 'Standards' && g.base === facts.treeHead && g.status === 'n/a');
+    facts.standardsReceipt = standardsExemption(receipt?.detail);
+  }
   const compareFile = flags.compare || lane.delivery?.compare?.file;
   const bind = target === 'awaiting_merge' && !lane.delivery?.reviewedAt;
   facts.compare = readComparison(compareFile, bind ? lanes.evidenceKey(facts) : null);

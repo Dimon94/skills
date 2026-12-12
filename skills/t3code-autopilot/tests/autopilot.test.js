@@ -87,7 +87,7 @@ function harness(threads = {}, owner = EPIC_OWNER) {
         mode: tickets.length ? 'sliced' : 'waived', tickets: tickets.length ? tickets : [spec] };
     },
     verdict: () => ({ head: HEAD, planDigest: 'd'.repeat(64), verdict: 'pass', gaps: [],
-      scenarios: ids.map(id => ({ id })), checks: [{ name: 'Spec', status: 'pass', source: 'receipt' }] }),
+      scenarios: ids.map(id => ({ id })), checks: ['Standards', 'Spec'].map(name => ({ name, status: 'pass', source: 'receipt' })) }),
     mapFrontier: () => ({ frontier: [] }),
     resolveRole: (key) => key.split('.').reduce((object, part) => object?.[part], ROLES),
     ownedTree: (repo, worktree, base) => ({ repo, path: worktree, ref: 'refs/heads/t3/x', target: `refs/heads/${base}` }),
@@ -678,6 +678,37 @@ test('S3 缺口、错提交、场景或清单不等、无独立审查及未收�
   }
 });
 
+test('S3 q5 逐类核对当前 head 回执和独立 Review 的免查资格', () => {
+  const noRisk = 'code-review: no-risk | README.md | 仅修文字';
+  const covered = 'code-review: covered(persistent-state,external-contract) | check.cjs | S1 通过';
+  const independent = 'code-review: covered(external-contract,persistent-state) | tests/close.test.js | 核对落地与状态迁移';
+  const cases = [
+    ['n/a', covered, 'pass', undefined, false],
+    ['pass', '审查通过', 'skipped', covered, false],
+    ['n/a', '没时间审', 'skipped', independent, false],
+    ['n/a', covered, 'skipped', '没时间审', false],
+    ['n/a', covered, 'skipped', 'code-review: covered(ocr-native) | check.cjs | 通过', false],
+    ['n/a', covered, 'skipped', '涉及权限且缺机械检查', false],
+    ['n/a', covered, 'skipped', 'code-review: covered(persistent-state) | check.cjs | 通过', false],
+    ['n/a', noRisk, 'skipped', noRisk, true],
+    ['n/a', covered, 'skipped', independent, true],
+  ];
+  for (const [status, detail, outcome, reason, allowed] of cases) {
+    const h = startMmf();
+    const e = evidence(h);
+    const payload = read(e.plan);
+    payload.record = { gates: [{ name: 'Standards', base: HEAD, status, detail }] };
+    write(e.plan, payload);
+    const verdict = h.deps.verdict();
+    verdict.checks.find(g => g.name === 'Standards').status = status;
+    h.deps.verdict = () => verdict;
+    write(e.files.standards, { ...read(e.files.standards), outcome, reason });
+    if (allowed) assert.equal(e.submit().stage, 'awaiting_merge');
+    else blocked(e.submit, 'review', 'review', /standards/);
+    assert.deepEqual(h.writes(), allowed ? [['DD-850', 'review']] : []);
+  }
+});
+
 test('S3 真实 changes 返回空列表时禁止送审', t => {
   const { h, submit, issues, publish, spec } = stopTurn(t);
   issues['DD-850'] = { description: publish(3, spec, []) };
@@ -1146,8 +1177,9 @@ function stopTurn(t) {
   deliverUnsplit(h, mmf, 'DD-850');
   const e = evidence(h, { head });
   const plan = approvedInput('DD-850', git, spec, () => ['node', 'check.cjs', 'all'], ['check.cjs']);
-  plan.record.gates[3] = { name: 'Standards', base: head, status: 'n/a', detail: 'code-review 未涉及权限和外部合同' };
-  write(e.files.standards, { ...read(e.files.standards), outcome: 'skipped', reason: '未涉及权限和外部合同' });
+  plan.record.gates[3] = { name: 'Standards', base: head, status: 'n/a', detail: 'code-review: covered(persistent-state,external-contract) | check.cjs | 停止回合 S1 实跑通过' };
+  write(e.files.standards, { ...read(e.files.standards), outcome: 'skipped',
+    reason: 'code-review: covered(external-contract,persistent-state) | check.cjs | 核对停止状态与结果保留' });
   write(e.plan, plan);
   return { ...e, h, head, issues, cache, git, repo, publish, spec };
 }

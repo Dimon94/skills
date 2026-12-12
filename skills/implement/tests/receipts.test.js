@@ -32,13 +32,25 @@ test('Standards 免查须有 code-review 理由，Spec 一律不能免查', t =>
     });
     return JSON.parse(result.stdout);
   }
-  const reason = 'code-review 已由机械检查覆盖持久状态合同';
-  for (const [axis, detail] of [['Standards', '  '], ['Spec', reason]]) {
+  const noRisk = 'code-review: no-risk | check.js | 仅改测试输出，无适用风险';
+  const covered = risk => `code-review: covered(${risk}) | check.js | 当前提交 S1 通过`;
+  for (const [axis, detail] of [
+    ['Standards', '  '],
+    ['Standards', '本轮来不及审查'],
+    ['Standards', 'code-review: no-risk | check.js | '],
+    ['Standards', 'code-review: covered(permissions) | check.js | '],
+    ['Standards', '涉及权限，且没有机械检查覆盖'],
+    ['Standards', covered('ocr-native')],
+    ['Standards', covered('permissions,permissions')],
+    ['Spec', noRisk],
+  ]) {
     const result = exempt(axis, detail);
-    assert.equal(result.verdict, 'return');
+    assert.equal(result.verdict, 'return', detail);
     assert.ok(result.gaps.some(g => g.kind === 'gate' && g.actual.includes(axis)));
   }
-  const result = exempt('Standards', reason);
-  assert.equal(result.verdict, 'pass');
-  assert.deepEqual(result.checks.find(g => g.name === 'Standards'), { name: 'Standards', status: 'n/a', source: 'receipt' });
+  for (const reason of [noRisk, ...['permissions', 'data-exposure', 'persistent-state', 'external-contract'].map(covered)]) {
+    const result = exempt('Standards', reason);
+    assert.equal(result.verdict, 'pass', reason);
+    assert.deepEqual(result.checks.find(g => g.name === 'Standards'), { name: 'Standards', status: 'n/a', source: 'receipt' });
+  }
 });

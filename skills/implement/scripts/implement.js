@@ -10,6 +10,7 @@ const { isUtf8 } = require('node:buffer');
 const { spawnSync } = require('node:child_process');
 const { isDeepStrictEqual: equal } = require('node:util');
 const { covers } = require('../../delegate-ticket/scripts/prepare.js');
+const { standardsExemption } = require('./standards-exemption.js');
 
 const text = value => typeof value === 'string' && value.trim() !== '';
 const revision = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
@@ -212,7 +213,8 @@ function receipts(gates, head, gaps) {
     const matches = list(gates).filter(gate => gate?.name === name && gate.base === head);
     const [gate] = matches;
     // Standards 免查理由沿用 detail，审查出处由调度核对独立 Review lane。
-    const exempt = ['E2E', 'ablation', 'Standards'].includes(name) && gate?.status === 'n/a';
+    const exempt = gate?.status === 'n/a' && (['E2E', 'ablation'].includes(name) ||
+      (name === 'Standards' && standardsExemption(gate.detail) !== null));
     if (matches.length !== 1 || !text(gate?.detail) || !(exempt || gate.status === 'pass')) {
       gaps.push({ kind: 'gate', actual: `${name} 缺当前提交的唯一通过回执或合法豁免`, rerun: [] });
     }

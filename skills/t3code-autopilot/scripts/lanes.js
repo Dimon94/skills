@@ -23,6 +23,7 @@
 
 const dispatch = require('./dev-dispatch.js');
 const crypto = require('node:crypto');
+const { standardsExemption } = require('../../implement/scripts/standards-exemption.js');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { displayWidth, extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const { configKey, dispatchModel, assertDispatchedModel } = require('./model-routing.js');
@@ -562,7 +563,7 @@ function dispatchBlocks(facts, add) {
 }
 
 function reviewBlocks(facts, add) {
-  const { dispatchPending, openLeaves, reviews, verdict, spec, treeHead } = facts;
+  const { dispatchPending, openLeaves, reviews, verdict, spec, treeHead, standardsReceipt } = facts;
   if (dispatchPending.length) add('dispatch', `开发未收口或缺开发者 ${dispatchPending.join(', ')}`, 'dev');
   for (const id of openLeaves) add('open-leaf', `叶子 ${id} 尚未收尾`, facts.owners?.[id] || 'mmf', `ap set-stage --id ${id} --stage done`);
   if (!treeHead || verdict?.verdict !== 'pass' || !Array.isArray(verdict.gaps) || verdict.gaps.length ||
@@ -579,9 +580,13 @@ function reviewBlocks(facts, add) {
   for (const axis of ['standards', 'spec']) {
     const current = reviews.filter(r => r.axis === axis && r.head === treeHead);
     const [record] = current;
-    const skipped = axis === 'standards' && record?.outcome === 'skipped' && nonempty(record.reason);
-    const exempt = axis === 'standards' && verdict?.checks?.some(g => g.name === 'Standards' && g.status === 'n/a');
-    if (current.length !== 1 || !nonempty(record.lane) || (exempt && !skipped) || record.openFindings !== 0 || !(record.outcome === 'pass' || skipped)) {
+    const receipt = verdict?.checks?.find(g => g.name === (axis === 'standards' ? 'Standards' : 'Spec'));
+    const skipped = record?.outcome === 'skipped';
+    const exempt = axis === 'standards' && receipt?.status === 'n/a';
+    const exemption = skipped ? standardsExemption(record.reason) : null;
+    const match = exempt ? skipped && exemption !== null && exemption === standardsReceipt
+      : receipt?.status === 'pass' && record?.outcome === 'pass';
+    if (current.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || !match) {
       add('review', `${axis} 需要唯一的当前提交独立审查、零未处理发现和有效结论`, 'review');
     }
   }

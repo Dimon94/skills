@@ -1172,7 +1172,7 @@ function renderQaPanel() {
     const noteVal = q.answer?.note || '';
     const optsHtml = (q.options || []).map((opt, oi) => {
       const isPicked = picked === opt;
-      const isRec = oi === Number(q.recommendedIndex);
+      const isRec = oi === q.recommendedIndex;
       return `<button class="qa-opt${isPicked ? ' picked' : ''}" data-qid="${esc(q.id)}" data-opt="${esc(opt)}">
         <span>${isPicked ? '✓ ' : ''}${esc(opt)}</span>
         ${isRec ? '<span class="qa-rec">推荐</span>' : ''}

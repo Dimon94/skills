@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ function runCli(args, expectFail = false, envOverride = {}) {
     if (expectFail) assert.fail(`Expected CLI to fail: ${args.join(' ')}`);
     return out;
   } catch (err) {
-    if (!expectFail) throw err;
+    if (!expectFail || !err.status) throw err;
     return (err.stdout || '') + (err.stderr || '');
   }
 }
@@ -391,6 +391,33 @@ test('POOGI out-of-repo KB: first-run config, freeze gates, immutable epochs, ve
   }
 });
 
+test('question add rejects invalid options, recommendations and anchors without changing the graph', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'toc-questions-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'graph.json');
+  const add = ['question', 'add', file, '--id', 'next', '--prompt', '预算有限，建议先算单笔余额以排除亏损方向。先做哪件事？', '--options'];
+  const pair = '找新品|算单笔余额';
+  const before = readFileSync(GOLDEN);
+  function reject(args, error) {
+    copyFileSync(GOLDEN, file);
+    assert.match(runCli([...add, ...args], true), error);
+    assert.deepEqual(readFileSync(file), before);
+  }
+  for (const options of ['甲|乙|丙|丁|戊', '甲|  ', '甲| 甲']) {
+    reject([options], /next.*options.*2.*4/);
+  }
+  for (const value of ['2', '-1', '0.5', 'x', '', '1e0', '0x0']) {
+    reject([pair, '--recommend', value], /next.*recommend.*0.*1/);
+  }
+  reject([pair, '--recommend'], /next.*recommend.*0.*1/);
+  reject([pair, '--anchors', 'n1,ghost'], /next.*anchors.*ghost.*节点.*边/);
+  runCli([...add, pair + '|访谈|复盘', '--recommend', '1', '--anchors', 'n1,e1']);
+  const { questions } = loadGraph(file).graph;
+  assert.equal(questions.length, 1);
+  assert.equal(questions[0].recommendedIndex, 1);
+  assert.deepEqual(questions[0].anchorIds, ['n1', 'e1']);
+});
+
 test('visual advisor Q&A loop + two-speed UDE coverage gate (soft draft warn, freeze gate + force-reason)', async () => {
   const fakeHome = mkdtempSync(join(tmpdir(), 'toc-qa-home-'));
   const kbRoot = join(fakeHome, 'kb');
@@ -425,28 +452,34 @@ test('visual advisor Q&A loop + two-speed UDE coverage gate (soft draft warn, fr
     runCli([
       'question', 'add', draftPath,
       '--id', 'q1',
-      '--title', '确认复购断点根因',
-      '--prompt', '老客复购低，主要是因为没建私域，还是本身买量进来的就是一次性场景？',
-      '--options', '主要是买量选品就是一次性场景|主要是缺私域承接工具|两者都有但选品占比更大',
-      '--recommend', '0',
+      '--title', '核实付费订单',
+      '--prompt', '上周有没有收到付费订单？',
+      '--options', '有|没有|暂时不清楚',
       '--anchors', 'c1,u2'
     ], false, envClean);
+    const [question] = loadGraph(draftPath).graph.questions;
+    assert.equal(question.recommendedIndex, null);
+    assert.equal(question.status, 'open');
+    assert.equal(question.answer, null);
+    assert.match(runCli(['inbox', draftPath], false, envClean), /INBOX EMPTY/);
 
     runCli(['serve', draftPath, '--daemon'], false, envClean);
     const live = JSON.parse(readFileSync(join(dirname(draftPath), '.toc-live.json'), 'utf8'));
     const ansRes = await fetch(`${live.url}/api/answer`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-TOC-Token': live.token },
-      body: JSON.stringify({ questionId: 'q1', choice: '主要是买量选品就是一次性场景', note: '已看过去30天留存数据' })
+      body: JSON.stringify({ questionId: 'q1', choice: '没有', note: '仅统计已支付订单' })
     });
     assert.equal(ansRes.status, 200);
     const inboxOut = runCli(['inbox', draftPath], false, envClean);
     assert.match(inboxOut, /\[q1\] \(question-answer anchors\(c1,u2\)\)/);
-    assert.match(inboxOut, /主要是买量选品就是一次性场景/);
+    assert.match(inboxOut, /=> 没有.*仅统计已支付订单/);
+    assert.equal(runCli(['inbox', draftPath], false, envClean), inboxOut);
 
     runCli(['ack', draftPath, 'q1'], false, envClean);
     const inboxAfter = runCli(['inbox', draftPath], false, envClean);
     assert.match(inboxAfter, /INBOX EMPTY/);
+    assert.match(runCli(['question', 'list', draftPath], false, envClean), /\[q1\] \(closed\).*没有.*仅统计已支付订单/);
     runCli(['stop', draftPath], false, envClean);
 
     // Connect c1 -> m1 -> u2 so UDE coverage reaches 2/2 (100%) and freeze succeeds cleanly

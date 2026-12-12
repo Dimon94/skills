@@ -1,0 +1,221 @@
+{
+  "id": "DD-841-M5",
+  "title": "M5 独立验证并行执行",
+  "summary": "仓根新增项目验证入口：冻结作业清单，按执行位并行实跑，每个作业独占 HOME、临时目录、缓存与空 Git 全局配置，浏览器作业自取端口与上下文。检查断言失败判本批失败；缺环境未验、取消、漏项、零执行、跳过、超时和污染判本批无效。每批按自身输入顺序报告，跨批按作业名对齐比较。smyw 收起→刷新等 UI 状态序列作为单独集成验收，与八作业共跑并与串行对照。不开缓存，不改 implement。",
+  "stage": "spec",
+  "version": 2,
+  "target": "",
+  "pages": [],
+  "flows": [
+    {
+      "id": "F1",
+      "name": "开发者跑一批独立检查",
+      "change": "add",
+      "note": "唯一公开 Seam 是 verify CLI；状态全部归「验证批次」Module。",
+      "steps": [
+        {
+          "id": "F1-1",
+          "actor": "user",
+          "text": "在仓根调用 verify，可带执行位、清单、子集和超时",
+          "fn": "verify",
+          "change": "add"
+        },
+        {
+          "id": "F1-2",
+          "actor": "backend",
+          "text": "冻结并校验清单；为空、重名、未知名称或声明的环境缺失（如缺 Chromium）直接判无效并写未验（T1、T2）",
+          "fn": "discoverJobs",
+          "change": "add"
+        },
+        {
+          "id": "F1-3",
+          "actor": "backend",
+          "text": "记录工作树指纹，按执行位派发作业，每个作业一套私有目录（T3、R3）",
+          "fn": "runBatch",
+          "change": "add"
+        },
+        {
+          "id": "F1-4",
+          "actor": "system",
+          "text": "node --test 子进程实跑，按测试运行器汇总判定作业结论（R5、R6）",
+          "fn": "node --test",
+          "change": "add"
+        },
+        {
+          "id": "F1-5",
+          "actor": "backend",
+          "text": "按本批输入顺序汇总批结论：通过、失败或无效，失败附重放命令；跨批按作业名对齐比较（T4–T8、R1、R2、R4）",
+          "fn": "BatchReport",
+          "change": "add"
+        },
+        {
+          "id": "F1-6",
+          "actor": "user",
+          "text": "读退出码 0/1/2 与报告；implement 的 full 门禁 detail 引用该报告",
+          "fn": "exit code",
+          "change": "add"
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "name": "取消一批",
+      "change": "add",
+      "note": "取消属于无效原因，不另设平行标志。",
+      "steps": [
+        {
+          "id": "F2-1",
+          "actor": "user",
+          "text": "运行中按下中断",
+          "fn": "SIGINT",
+          "change": "add"
+        },
+        {
+          "id": "F2-2",
+          "actor": "backend",
+          "text": "停止派发，终止在跑子进程并等待退出，删除私有目录（T7、R3）",
+          "fn": "runBatch",
+          "change": "add"
+        },
+        {
+          "id": "F2-3",
+          "actor": "user",
+          "text": "拿到退出码 2 与取消原因",
+          "fn": "exit code",
+          "change": "add"
+        }
+      ]
+    },
+    {
+      "id": "F3",
+      "name": "UI 集成验收",
+      "change": "add",
+      "note": "浏览器作业经同一入口隔离运行，不进缺省清单与计时对照。",
+      "steps": [
+        {
+          "id": "F3-1",
+          "actor": "user",
+          "text": "用 UI 集成清单调用 verify：八作业加 smyw 浏览器回归",
+          "fn": "verify --manifest",
+          "change": "add"
+        },
+        {
+          "id": "F3-2",
+          "actor": "backend",
+          "text": "在父环境解析 Chromium，缺失则整批未启动并报未验",
+          "fn": "runBatch",
+          "change": "add"
+        },
+        {
+          "id": "F3-3",
+          "actor": "external",
+          "text": "浏览器作业自取端口、独立上下文，跑检查器展开、收起、刷新、重开序列",
+          "fn": "smyw 浏览器回归",
+          "change": "add"
+        },
+        {
+          "id": "F3-4",
+          "actor": "backend",
+          "text": "按计数行判定结论，与串行基线按作业名逐项对照（R1、R3）",
+          "fn": "BatchReport",
+          "change": "add"
+        }
+      ]
+    }
+  ],
+  "backend": [
+    {
+      "id": "B1",
+      "name": "验证批次（新建 Module）",
+      "kind": "service",
+      "change": "add",
+      "note": "独占清单、调度、隔离、判定与报告；删掉它，复杂度会散回各处临时脚本。结论只用三值 Verdict 加原因，不设并行布尔标志。",
+      "items": [
+        {
+          "id": "B1-0",
+          "kind": "field",
+          "name": "Job.kind / requires / countLine",
+          "change": "add",
+          "note": "两种作业：node 测试文件与独立脚本；requires 在派发前解析，缺失即未验；脚本必须输出计数行，否则判无效"
+        },
+        {
+          "id": "B1-1",
+          "kind": "function",
+          "name": "discoverJobs(root) → Job[]",
+          "change": "add",
+          "note": "缺省清单：仓库内每个 node 测试文件一项，按名称排序"
+        },
+        {
+          "id": "B1-2",
+          "kind": "function",
+          "name": "runBatch(jobs, {root, workers, timeoutMs, signal}) → BatchReport",
+          "change": "add",
+          "note": "每项恰好一次，报告按清单顺序；取消、零执行、跳过、超时、污染判无效"
+        },
+        {
+          "id": "B1-3",
+          "kind": "field",
+          "name": "BatchReport.verdict / jobs / firstFailureMs / totalMs / reasons",
+          "change": "add",
+          "note": "首个有效失败只认带用例名的断言失败"
+        },
+        {
+          "id": "B1-4",
+          "kind": "field",
+          "name": "JobResult.replay",
+          "change": "add",
+          "note": "仓根可直接执行，只跑该作业、同样隔离"
+        },
+        {
+          "id": "B1-5",
+          "kind": "config",
+          "name": "缺省执行位",
+          "change": "add",
+          "note": "提议：二执行位整批中位 ≤ 串行 × 0.9 且首个失败中位 ≤ 串行 × 0.6 取 2，否则取 1；研究值 0.86 与 0.45"
+        },
+        {
+          "id": "B1-6",
+          "kind": "field",
+          "name": "InvalidReason",
+          "change": "add",
+          "note": "无效原因枚举：清单非法、缺环境未验、启动失败、超时、零执行、跳过、待办、缺计数行、取消、污染；失败只表示断言失败"
+        }
+      ]
+    },
+    {
+      "id": "B2",
+      "name": "verify CLI",
+      "kind": "api",
+      "change": "add",
+      "note": "开发者手跑与 implement 整体验收共用的同一入口。",
+      "items": [
+        {
+          "id": "B2-1",
+          "kind": "api",
+          "name": "verify [--jobs N] [--manifest <json>] [--only <name>...] [--timeout <秒>] [--json]",
+          "change": "add",
+          "note": "退出码：通过 0，失败 1，无效 2"
+        },
+        {
+          "id": "B2-2",
+          "kind": "config",
+          "name": "UI 集成清单",
+          "change": "add",
+          "note": "八作业加 smyw 浏览器回归，requires chromium，不进缺省清单"
+        }
+      ]
+    },
+    {
+      "id": "B3",
+      "name": "implement 整体验收",
+      "kind": "service",
+      "change": "keep",
+      "note": "不改契约脚本、MmfVerdict 与门禁名单；full 门禁 detail 引用本入口报告。",
+      "items": []
+    }
+  ],
+  "questions": [
+    "缺省清单下仓库全部测试当前是否全绿：Unknown，实施首步实测。",
+    "试点阈值 0.9 与 0.6 是提议（依据见 S8），请确认或改值。"
+  ]
+}

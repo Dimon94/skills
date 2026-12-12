@@ -169,6 +169,7 @@ try {
   await send('Runtime.enable');
   await send('Page.navigate', { url: srv.url });
   await sleep(2000);
+  await waitFor(`[...document.querySelectorAll('#smyw-canvas-layer iframe[data-smyw-frame="after"][data-smyw-panel]')].every((f) => f.contentDocument?.querySelector('[data-smyw-panel-keep="target"]'))`).catch(() => {});
 
   await test('Default edit mode mounts all secondary panel iframes without swallowing clicks', async () => {
     const res = await evalJs(`(() => {
@@ -610,40 +611,478 @@ try {
     }
   });
 
-  await test('Spec Business Flow separates self-loop labels and preserves their full hover text', async () => {
-    const dir = join(work, 'spec-flow');
+  const openSpec = async (url, width, height) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url });
+    await waitFor(`!!window.smyw && document.readyState === 'complete'`);
+    await evalJs(`(async () => { await document.fonts.ready; window.smyw.setTab('spec'); })()`);
+    await waitFor(`!!document.querySelector('.vflow .vf-entry, .vflow[data-flow-status="raw-only"]')`);
+  };
+  const serveSpec = async (name, draft, plan) => {
+    const dir = join(work, name);
     mkdirSync(dir);
-    const planPath = join(dir, 'plan.json');
-    const transitions = [
-      'T1 用户切换设置并完成保存',
-      'T2 上游更新后自动同步所有设置 [更新成功]'
-    ];
-    writeFileSync(planPath, JSON.stringify({ id: 'spec-flow', title: '状态图', version: 1, pages: [] }));
-    writeFileSync(join(dir, 'spec-draft.md'), [
-      '## Business Flow', '```mermaid', 'stateDiagram-v2',
-      ...transitions.map((text) => `  active --> active: ${text}`), '```'
-    ].join('\n'));
-    const spec = await startLiveServer({ planPath, port: 0 });
+    writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
+    writeFileSync(join(dir, 'spec-draft.md'), draft);
+    return { dir, spec: await startLiveServer({ planPath: join(dir, 'plan.json'), port: 0 }) };
+  };
+  const closeSpec = async (spec) => { spec.server.closeAllConnections(); await spec.close(); };
+
+  await test('Spec Business Flow keeps both self-loop transitions readable without overlap', async () => {
+    const transitions = ['T1 用户切换设置并完成保存', 'T2 上游更新后自动同步所有设置 [更新成功]'];
+    const draft = ['## Business Flow', '```mermaid', 'stateDiagram-v2', ...transitions.map((text) => `  active --> active: ${text}`), '```'].join('\n');
+    const { spec } = await serveSpec('spec-self-loop', draft, { id: 'spec-flow', title: '状态图', version: 1, pages: [] });
     try {
-      await send('Page.navigate', { url: spec.url });
-      await waitFor(`!!document.querySelector('svg[aria-label="业务流程图"]')`);
-      const labels = await evalJs(`(async () => {
-        await document.fonts.ready;
-        return [...document.querySelectorAll('svg[aria-label="业务流程图"] g > text')]
-          .filter((label) => /^T[12] /.test(label.textContent))
-          .map((label) => {
-            const { top, bottom } = label.getBoundingClientRect();
-            return { top, bottom, title: label.parentElement.querySelector('title')?.textContent };
-          });
-      })()`);
-      assert.deepEqual(labels.map((label) => label.title), transitions);
+      await openSpec(spec.url, 1440, 900);
+      const labels = await evalJs(`[...document.querySelectorAll('.vflow [data-spec-target="transition"]')].map((el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        const txt = el.querySelector('.vf-txt');
+        return { key: el.dataset.specKey, top, bottom, title: el.title, text: el.innerText.replace(/\\s+/g, ' '), clipped: txt.scrollWidth > txt.clientWidth + 1 || txt.scrollHeight > txt.clientHeight + 1 };
+      })`);
+      assert.deepEqual(labels.map((l) => l.title), transitions.map((t) => `active --> active: ${t}`));
+      assert.deepEqual(labels.map((l) => l.text), ['↻ T1 用户切换设置并完成保存', '↻ T2 上游更新后自动同步所有设置 更新成功']);
       assert.ok(labels[0].bottom <= labels[1].top, 'self-loop transition labels overlap');
+      assert.deepEqual(labels.map((l) => l.clipped), [false, false]);
     } finally {
-      spec.server.closeAllConnections();
-      await spec.close();
+      await closeSpec(spec);
     }
   });
 
+  const m5Dir = join(root, 'tests/fixtures/dd-841-m5-v2');
+  const m5Draft = readFileSync(join(m5Dir, 'spec-draft.md'), 'utf8');
+  const m5Plan = JSON.parse(readFileSync(join(m5Dir, 'plan.json'), 'utf8'));
+  const { specDisplay } = JSON.parse(readFileSync(join(m5Dir, 'prototype-display.json'), 'utf8'));
+  const evidenceDir = process.env.SMYW_EVIDENCE_DIR || '';
+  const prototypeTop = { 1639: 532, 1280: 525 };
+  // 页面内的 A 视图判定：返回实测几何和违例列表，任何一条违例都判失败。
+  const judgeA = (expected) => `(() => {
+    const X = ${JSON.stringify(expected)};
+    const fail = [];
+    const R = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; };
+    const overlap = (a, b) => a.x < b.r - 0.5 && b.x < a.r - 0.5 && a.y < b.b - 0.5 && b.y < a.b - 0.5;
+    const flow = document.querySelector('.vflow');
+    const fig = flow.querySelector(':scope > .vf-fig');
+    const forks = [...fig.querySelectorAll('.vf-fork')].map((f) => ({ el: f, n: Number(f.style.getPropertyValue('--n')) }));
+    const multi = forks.filter((f) => f.n > 1);
+    const joins = [...fig.querySelectorAll('.vf-join')];
+    const entry = fig.querySelector('[data-spec-target="entry"]');
+    const shape = multi.map((f) => f.n).join(',');
+    if (shape !== '2,3') fail.push('分叉形状应为 2,3，实为 ' + shape);
+    if (joins.length !== 1) fail.push('汇合连线应恰一组，实为 ' + joins.length);
+    const two = multi.find((f) => f.n === 2);
+    const three = multi.find((f) => f.n === 3);
+    const hubNode = joins[0]?.nextElementSibling?.querySelector(':scope > .vf-state');
+    const hub = hubNode && { key: hubNode.dataset.specKey, cls: hubNode.className, bg: getComputedStyle(hubNode).backgroundColor, name: hubNode.querySelector('.vf-name').textContent };
+    if (!hub || hub.key !== 'running' || !/\\bhub\\b/.test(hub.cls) || hub.name !== '运行中') fail.push('汇合后应接蓝色运行中，实为 ' + JSON.stringify(hub));
+    else {
+      const [r, g, b] = hub.bg.match(/\\d+/g).map(Number);
+      if (!(b > r && b >= g)) fail.push('运行中底色不是蓝色：' + hub.bg);
+    }
+    const across = joins[0] ? [...joins[0].querySelectorAll('.vf-j-turn')].map((e) => R(e).w) : [];
+    if (!across.some((w) => w > 4)) fail.push('汇入运行中的连线没有转弯');
+    if (two && entry && R(two.el).y < R(entry).b) fail.push('两列分叉不在入口下方');
+    if (three && hubNode && R(three.el).y < R(hubNode).b) fail.push('三列分叉不在运行中下方');
+    const geo = { results: [], column3: [] };
+    if (three) {
+      const results = [...three.el.querySelectorAll(':scope > .vf-dest > .vf-state')];
+      geo.results = results.map((el) => ({ key: el.dataset.specKey, ...R(el) }));
+      if (results.length !== 3) fail.push('三列结果框数量为 ' + results.length);
+      const bottoms = geo.results.map((r) => r.b);
+      geo.bottomSpread = Math.max(...bottoms) - Math.min(...bottoms);
+      if (!(geo.bottomSpread <= 2)) fail.push('三列底边差 ' + geo.bottomSpread);
+      geo.resultTop = Math.min(...geo.results.map((r) => r.y));
+      geo.prototypeTop = X.prototypeTop;
+      geo.topDelta = geo.resultTop - X.prototypeTop;
+      if (!(Math.abs(geo.topDelta) <= 12)) fail.push('结果框顶边与原型差 ' + geo.topDelta);
+      const col3 = [...three.el.querySelectorAll(':scope > .vf-labels')].find((c) => c.style.gridColumn.startsWith('3'));
+      geo.column3 = col3 ? [...col3.querySelectorAll('[data-spec-target="transition"]')].sort((a, b) => R(a).y - R(b).y).map((e) => e.dataset.specKey) : [];
+      if (geo.column3.join() !== 'T6,T7,T8') fail.push('第三列自上而下为 ' + geo.column3.join());
+    }
+    const labels = [...fig.querySelectorAll('[data-spec-target="transition"]')];
+    const boxes = [...fig.querySelectorAll('[data-spec-target="state"], [data-spec-target="entry"], [data-spec-target="end"]')];
+    const flowBox = R(flow);
+    geo.labels = labels.map((el) => {
+      const txt = el.querySelector('.vf-txt');
+      const parts = [...el.querySelectorAll('.vf-ev, .vf-cond')];
+      const cs = parts.map((p) => getComputedStyle(p));
+      return {
+        key: el.dataset.specKey, ...R(el),
+        text: [...el.querySelectorAll('.vf-ev, .vf-cond')].map((p) => p.innerText),
+        clipped: [txt, ...parts].some((p) => p.scrollWidth > p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1),
+        hidden: cs.some((c) => c.visibility !== 'visible' || Number(c.opacity) < 1 || parseFloat(c.fontSize) < 11 || c.textOverflow === 'ellipsis' || c.webkitLineClamp !== 'none'),
+      };
+    });
+    for (const l of geo.labels) {
+      const want = X.text[l.key];
+      if (JSON.stringify(l.text) !== JSON.stringify(want)) fail.push(l.key + ' 文字应为 ' + JSON.stringify(want) + '，实为 ' + JSON.stringify(l.text));
+      if (l.clipped) fail.push(l.key + ' 文字被裁切');
+      if (l.hidden) fail.push(l.key + ' 文字被隐藏或缩小');
+      if (l.x < flowBox.x - 0.5 || l.r > flowBox.r + 0.5) fail.push(l.key + ' 超出流程卡');
+    }
+    const rects = [...geo.labels.map((l) => [l.key, l]), ...boxes.map((b) => [b.dataset.specKey + '@' + b.dataset.specLine, R(b)])];
+    geo.overlaps = [];
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) if (overlap(rects[i][1], rects[j][1])) geo.overlaps.push(rects[i][0] + '×' + rects[j][0]);
+    if (geo.overlaps.length) fail.push('重叠：' + geo.overlaps.join(' '));
+    for (let el = flow; el; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      if (cs.transform !== 'none' || (cs.zoom && cs.zoom !== '1') || (cs.scale && cs.scale !== 'none')) fail.push('流程卡祖先有缩放：' + el.className);
+    }
+    const sc = document.getElementById('smyw-doc-scroll');
+    geo.scroll = { scrollWidth: sc.scrollWidth, clientWidth: sc.clientWidth, docScrollWidth: document.documentElement.scrollWidth, innerWidth, flowScrollWidth: flow.scrollWidth, flowClientWidth: flow.clientWidth };
+    if (sc.scrollWidth > sc.clientWidth || document.documentElement.scrollWidth > innerWidth || flow.scrollWidth > flow.clientWidth) fail.push('出现横向溢出 ' + JSON.stringify(geo.scroll));
+    const panels = ['.f-panel.f-left', '.f-panel.f-right'].map((s) => document.querySelector(s));
+    geo.sidebars = panels.map((p) => p && !p.classList.contains('collapsed') ? Math.round(R(p).w) : 0);
+    if (geo.sidebars.some((w) => w < 200)) fail.push('侧栏未展开 ' + geo.sidebars);
+    const pick = document.querySelector('[data-spec-pick="transition"]');
+    geo.inspector = pick ? Object.fromEntries([...pick.querySelectorAll('[data-pick]')].map((r) => [r.dataset.pick, r.querySelector('.spec-pick-v').innerText])) : null;
+    if (JSON.stringify(geo.inspector) !== JSON.stringify(X.inspector)) fail.push('右栏应为 ' + JSON.stringify(X.inspector) + '，实为 ' + JSON.stringify(geo.inspector));
+    return { fail, geo };
+  })()`;
+
+  // 页面内的连线连续性判定：分叉刻度要落在实际列心上，汇合线要从该列竖线末端接起、经横线接到汇入竖线。
+  // 只比较相邻线段的边界，不锁坐标、字号或颜色；容差 0.5 CSS px。
+  const judgeLines = `(() => {
+    const fail = [];
+    const T = 0.5;
+    const R = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom, c: r.x + r.width / 2 }; };
+    const near = (a, b, t = T) => Math.abs(a - b) <= t;
+    const forks = [...document.querySelectorAll('.vflow .vf-fork')].filter((f) => Number(f.style.getPropertyValue('--n')) > 1);
+    const lines = { forks: [], joins: [] };
+    forks.forEach((fork, f) => {
+      const n = Number(fork.style.getPropertyValue('--n'));
+      const cells = [...fork.querySelectorAll(':scope > .vf-labels')].sort((a, b) => parseInt(a.style.gridColumnStart) - parseInt(b.style.gridColumnStart));
+      const centres = cells.map((c) => R(c).c);
+      const bar = fork.previousElementSibling;
+      const ticks = bar ? [...bar.querySelectorAll(':scope > .vf-tick')].map(R) : [];
+      const span = bar?.querySelector(':scope > .vf-span');
+      const entry = { n, centres, ticks: ticks.map((t) => t.c) };
+      lines.forks.push(entry);
+      if (ticks.length !== n) fail.push('分叉 ' + f + ' 刻度数 ' + ticks.length + ' ≠ ' + n);
+      ticks.forEach((t, i) => {
+        if (!near(t.c, centres[i])) fail.push('分叉 ' + f + ' 第 ' + (i + 1) + ' 列刻度 ' + t.c.toFixed(2) + ' 偏离列心 ' + centres[i].toFixed(2));
+        if (!near(t.b, R(cells[i]).y, 1)) fail.push('分叉 ' + f + ' 第 ' + (i + 1) + ' 列刻度未接到列顶');
+      });
+      const spanStyle = span && getComputedStyle(span);
+      if (!span) fail.push('分叉 ' + f + ' 缺横梁');
+      else if (spanStyle.borderTopStyle === 'none' || !(parseFloat(spanStyle.borderTopWidth) > 0)) fail.push('分叉 ' + f + ' 横梁不可见');
+      else if (ticks.length) {
+        const s = R(span);
+        entry.span = [s.x, s.r];
+        if (!near(s.x, ticks[0].x) || !near(s.r, ticks.at(-1).r)) fail.push('分叉 ' + f + ' 横梁 [' + s.x.toFixed(2) + ',' + s.r.toFixed(2) + '] 两端未落在首末刻度');
+        if (s.h < 2) fail.push('分叉 ' + f + ' 横梁没有向下的圆角边');
+        ticks.forEach((t, i) => {
+          const end = i === 0 || i === ticks.length - 1;
+          if (end ? !(t.y > s.y && t.y <= s.b + T) : !near(t.y, s.y, 1)) fail.push('分叉 ' + f + ' 第 ' + (i + 1) + ' 列刻度未接横梁');
+        });
+      }
+      const stubs = [...fork.querySelectorAll('.vf-stub')].map(R);
+      for (let join = fork.nextElementSibling; join && join.classList.contains('vf-join'); join = join.nextElementSibling?.nextElementSibling) {
+        const into = R(join.querySelector(':scope > .vf-j-in'));
+        // 每个转角是一个盒子：列侧竖边接上方列线，底边（6px 圆角）横到中线，汇入竖线从底边接起。
+        const turns = [...join.querySelectorAll(':scope > .vf-j-turn')];
+        const j = { fork: f, into: into.c, ups: [] };
+        lines.joins.push(j);
+        if (turns.length !== Number(join.dataset.sources)) fail.push('汇合线转角数 ' + turns.length + ' ≠ 来源 ' + join.dataset.sources);
+        turns.forEach((el, k) => {
+          const turn = R(el);
+          const right = el.classList.contains('r');
+          const x = right ? turn.r - 0.5 : turn.x + 0.5;
+          const above = stubs.filter((s) => near(s.c, x, 2)).sort((a, b) => b.b - a.b)[0];
+          j.ups.push({ x, stub: above ? above.c : null, gapX: above ? x - above.c : null, gapY: above ? turn.y - above.b : null });
+          if (!above || !near(above.c, x)) fail.push('汇合线 ' + k + ' 竖线 ' + x.toFixed(2) + ' 未对齐上方列线 ' + (above ? above.c.toFixed(2) : '无'));
+          else if (!near(above.b, turn.y, 1)) fail.push('汇合线 ' + k + ' 竖线与上方列线纵向断开 ' + (turn.y - above.b).toFixed(2));
+          const reach = right ? turn.x + 0.5 : turn.r - 0.5;
+          if (!el.classList.contains('c') && !near(reach, into.c)) fail.push('汇合线 ' + k + ' 转角横线止于 ' + reach.toFixed(2) + '，未接汇入竖线 ' + into.c.toFixed(2));
+          if (!near(into.y, turn.b - 1, 1)) fail.push('汇合线 ' + k + ' 汇入竖线未接转角底边');
+        });
+      }
+    });
+    return { fail, lines };
+  })()`;
+
+  const toastGone = async () => {
+    for (let i = 0; i < 60 && await evalJs(`!!document.getElementById('smyw-toast')`); i++) await sleep(100);
+    assert.equal(await evalJs(`!!document.getElementById('smyw-toast')`), false, '截屏前 toast 未消失');
+  };
+  // 页面内遮挡与溢出判定：状态框、结束框与转移点选目标两两不相交，页面与流程图都没有横向滚动。
+  const judgeBoxes = `(() => {
+    const fail = [];
+    const R = (el) => el.getBoundingClientRect();
+    const boxes = [...document.querySelectorAll('.vflow .vf-state, .vflow .vf-end, .vflow [data-spec-target="transition"], .vflow .vf-entry')]
+      .map((el) => ({ el, key: el.dataset.specKey || el.className, r: R(el) }));
+    for (const b of boxes) if (!(b.r.width > 0 && b.r.height > 0)) fail.push('不可见 ' + b.key);
+    for (let i = 0; i < boxes.length; i++) for (let k = i + 1; k < boxes.length; k++) {
+      const a = boxes[i], b = boxes[k];
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+      const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+      if (w > 0.5 && h > 0.5) fail.push(a.key + ' 与 ' + b.key + ' 重叠 ' + w.toFixed(1) + '×' + h.toFixed(1));
+    }
+    for (const el of document.querySelectorAll('.vflow .vf-txt, .vflow .vf-name')) {
+      if (el.scrollWidth > el.clientWidth + 1) fail.push('文字被截断 ' + el.textContent);
+    }
+    const flow = document.querySelector('.vflow');
+    const doc = document.getElementById('smyw-doc-scroll');
+    const overflow = Math.max(flow.scrollWidth - flow.clientWidth, doc ? doc.scrollWidth - doc.clientWidth : 0, document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (overflow > 0) fail.push('横向溢出 ' + overflow);
+    const nodes = boxes.filter((b) => b.el.matches('.vf-state')).map((b) => ({ key: b.key, x: b.r.x, y: b.r.y, w: b.r.width, h: b.r.height }));
+    return { fail, nodes, overflow };
+  })()`;
+  const shoot = async (name, data) => {
+    if (!evidenceDir) return;
+    mkdirSync(evidenceDir, { recursive: true });
+    await waitFor(`[...document.querySelectorAll('.stage-layer.fade-in')].every((el) => getComputedStyle(el).opacity === '1')`);
+    await toastGone();
+    const shot = await send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(evidenceDir, `${name}.png`), Buffer.from(shot.data, 'base64'));
+    writeFileSync(join(evidenceDir, `${name}.json`), JSON.stringify(data, null, 2));
+  };
+
+  for (const [variant, plan] of [['raw', m5Plan], ['specDisplay', { ...m5Plan, specDisplay }]]) {
+    for (const [width, height] of [[1639, 884], [1280, 800]]) {
+      await test(`S3/S10 A 纵向视图 · ${variant} plan · ${width}×${height} · 选中 T7`, async () => {
+        const { dir, spec } = await serveSpec(`spec-a-${variant}-${width}`, m5Draft, plan);
+        try {
+          const { businessFlow } = (await import('../scripts/lib.mjs')).projectSpecDraft(dir);
+          const t7 = businessFlow.transitions.find((e) => e.key === 'T7');
+          const expected = {
+            prototypeTop: prototypeTop[width],
+            text: Object.fromEntries(businessFlow.transitions.map((e) => {
+              const shown = variant === 'raw' ? [e.event, e.condition] : [specDisplay[e.id].title, specDisplay[e.id].note];
+              return [e.key, shown.filter(Boolean)];
+            })),
+            inspector: { trace: '运行中　→　本批无效', event: t7.event, condition: '原文未写条件', raw: t7.raw },
+          };
+          await openSpec(spec.url, width, height);
+          await evalJs(`document.querySelector('.vflow [data-spec-target="transition"][data-spec-key="T7"][data-spec-line="${t7.line}"]').click()`);
+          await waitFor(`!!document.querySelector('[data-spec-pick="transition"]')`);
+          const { fail, geo } = await evalJs(judgeA(expected));
+          const joined = await evalJs(judgeLines);
+          fail.push(...joined.fail);
+          geo.lines = joined.lines;
+          if (evidenceDir) {
+            mkdirSync(evidenceDir, { recursive: true });
+            await waitFor(`[...document.querySelectorAll('.stage-layer.fade-in')].every((el) => getComputedStyle(el).opacity === '1')`);
+            await toastGone();
+            const shot = await send('Page.captureScreenshot', { format: 'png' });
+            writeFileSync(join(evidenceDir, `s10-${variant}-${width}x${height}.png`), Buffer.from(shot.data, 'base64'));
+            writeFileSync(join(evidenceDir, `s10-${variant}-${width}x${height}.json`), JSON.stringify({ variant, viewport: [width, height], fail, ...geo }, null, 2));
+          }
+          assert.deepEqual(fail, []);
+        } finally {
+          await closeSpec(spec);
+        }
+      });
+    }
+  }
+
+  await test('S10 连线连续：2/3/4 列分叉的刻度、横梁与汇合转角共用实际列心', async () => {
+    const draft = ['## Business Flow', '```mermaid', 'stateDiagram-v2',
+      '  [*] --> a: T1 进入 a', '  [*] --> b: T2 进入 b', '  [*] --> hub: T3 直达 hub', '  [*] --> d: T4 进入 d',
+      '  a --> hub: T5 a 汇入',
+      '  hub --> e: T6 进入 e', '  hub --> hub2: T7 直达 hub2', '  hub --> g: T8 进入 g',
+      '  e --> hub2: T9 e 汇入',
+      '  hub2 --> p: T10 进入 p', '  hub2 --> hub3: T11 直达 hub3',
+      '  p --> hub3: T12 p 汇入',
+      '  hub3 --> ok: T13 通过', '  hub3 --> [*]: T14 放弃', '```'].join('\n');
+    const { spec } = await serveSpec('spec-lines', draft, { id: 'spec-lines', title: '连线', version: 1, pages: [] });
+    try {
+      for (const [width, height] of [[1639, 884], [1280, 800]]) {
+        await openSpec(spec.url, width, height);
+        const { fail, lines } = await evalJs(judgeLines);
+        assert.equal(lines.forks.map((f) => f.n).join(), '4,3,2,2', '样本应含 4、3、2 列分叉');
+        assert.deepEqual(lines.joins.map((j) => j.ups.length), [2, 2, 2], '样本应含三组双源汇合线');
+        assert.deepEqual(fail, [], `${width}×${height} ` + JSON.stringify(lines));
+      }
+    } finally {
+      await closeSpec(spec);
+    }
+  });
+
+  await test('DD-853 反例：删掉分叉横梁时连线判定必须失败', async () => {
+    const { spec } = await serveSpec('spec-no-span', m5Draft, m5Plan);
+    try {
+      await openSpec(spec.url, 1639, 884);
+      assert.deepEqual((await evalJs(judgeLines)).fail, []);
+      await evalJs(`document.querySelectorAll('.vflow .vf-span').forEach((el) => el.remove())`);
+      const { fail } = await evalJs(judgeLines);
+      assert.ok(fail.some((f) => f.includes('缺横梁')), JSON.stringify(fail));
+      await openSpec(spec.url, 1639, 884);
+      await evalJs(`document.querySelectorAll('.vflow .vf-span').forEach((el) => { el.style.borderTopStyle = 'none'; })`);
+      assert.ok((await evalJs(judgeLines)).fail.some((f) => f.includes('横梁不可见')));
+      await openSpec(spec.url, 1639, 884);
+      await evalJs(`document.querySelectorAll('.vflow .vf-span').forEach((el) => { el.style.borderTopWidth = '0px'; })`);
+      assert.ok((await evalJs(judgeLines)).fail.some((f) => f.includes('横梁不可见')));
+    } finally {
+      await closeSpec(spec);
+    }
+  });
+
+  await test('DD-853 同层两个多去向入口各自展开，T2 的线连到 b 而不接在 y 后面', async () => {
+    const draft = ['## Business Flow', '```mermaid', 'stateDiagram-v2',
+      '[*] --> a: T1 第一入口', '[*] --> b: T2 第二入口', 'a --> x: T3 正常', 'a --> y: T4 失败',
+      'b --> z: T5 正常', 'b --> w: T6 失败', '```'].join('\n');
+    const { spec } = await serveSpec('spec-hubs', draft, { id: 'spec-hubs', title: '双入口', version: 1, pages: [] });
+    try {
+      for (const [width, height] of [[1280, 800], [1639, 884]]) {
+        await openSpec(spec.url, width, height);
+        const own = await evalJs(`(() => {
+          const col = (el) => el.closest('.vf-fork > *')?.style.gridColumnStart || null;
+          const top = document.querySelector('.vflow .vf-fork');
+          const cell = (key) => [...top.children].find((c) => c.querySelector('[data-spec-target="transition"][data-spec-key="' + key + '"]') && c.parentElement === top);
+          const inside = (key, stateKey) => {
+            const c = col(cell(key));
+            return [...top.children].filter((k) => k.style.gridColumnStart === c).some((k) => k.querySelector('.vf-state[data-spec-key="' + stateKey + '"]'));
+          };
+          return {
+            joins: document.querySelectorAll('.vflow .vf-join').length,
+            states: [...document.querySelectorAll('.vflow .vf-state')].map((el) => el.dataset.specKey).sort(),
+            transitions: [...document.querySelectorAll('.vflow [data-spec-target="transition"]')].map((el) => el.dataset.specKey).sort(),
+            t1: ['a', 'x', 'y'].map((k) => inside('T1', k)), t1Wrong: ['b', 'z', 'w'].map((k) => inside('T1', k)),
+            t2: ['b', 'z', 'w'].map((k) => inside('T2', k)), t2Wrong: ['a', 'x', 'y'].map((k) => inside('T2', k)),
+          };
+        })()`);
+        assert.equal(own.joins, 0, '两个不同的多去向状态不应串成汇合线');
+        assert.deepEqual(own.states, ['a', 'b', 'w', 'x', 'y', 'z']);
+        assert.deepEqual(own.transitions, ['T1', 'T2', 'T3', 'T4', 'T5', 'T6']);
+        assert.deepEqual([own.t1, own.t2], [[true, true, true], [true, true, true]], JSON.stringify(own));
+        assert.deepEqual([own.t1Wrong, own.t2Wrong], [[false, false, false], [false, false, false]], JSON.stringify(own));
+        const lines = await evalJs(judgeLines);
+        assert.deepEqual(lines.fail, [], JSON.stringify(lines.lines));
+        assert.ok(lines.lines.forks.length >= 3, '入口与 a、b 都应有两列分叉');
+        const boxes = await evalJs(judgeBoxes);
+        assert.deepEqual(boxes.fail, []);
+        await shoot(`hubs-${width}x${height}`, { viewport: [width, height], own, lines: lines.lines, ...boxes });
+      }
+    } finally {
+      await closeSpec(spec);
+    }
+  });
+
+  await test('DD-853 六条短入口转移在 1280 与 1639 宽下不遮挡、无横向滚动', async () => {
+    const draft = ['## Business Flow', '```mermaid', 'stateDiagram-v2',
+      ...[1, 2, 3, 4, 5, 6].map((i) => `[*] --> ${'abcdef'[i - 1]}: T${i} 入口${i}`), '```'].join('\n');
+    const { spec } = await serveSpec('spec-six', draft, { id: 'spec-six', title: '六入口', version: 1, pages: [] });
+    try {
+      for (const [width, height] of [[1280, 800], [1639, 884]]) {
+        await openSpec(spec.url, width, height);
+        const keys = await evalJs(`[...document.querySelectorAll('.vflow [data-spec-target="transition"]')].map((el) => el.dataset.specKey)`);
+        assert.deepEqual(keys, ['T1', 'T2', 'T3', 'T4', 'T5', 'T6']);
+        const boxes = await evalJs(judgeBoxes);
+        assert.deepEqual(boxes.fail, [], JSON.stringify(boxes.nodes));
+        assert.equal(boxes.nodes.length, 6);
+        const lines = await evalJs(judgeLines);
+        assert.deepEqual(lines.fail, []);
+        await evalJs(`document.querySelector('.vflow [data-spec-key="T6"]').click()`);
+        await waitFor(`!!document.querySelector('[data-spec-pick="transition"]')`);
+        await shoot(`six-${width}x${height}`, { viewport: [width, height], lines: lines.lines, ...boxes });
+      }
+    } finally {
+      await closeSpec(spec);
+    }
+  });
+
+  // 六列入口落在两侧栏展开后的窄中栏：名字盒不互相压住、不顶出横向滚动，同层终态底线一致。
+  const judgeSixColumns = `(() => {
+    const flow = document.querySelector('.vflow');
+    const all = (sel) => [...flow.querySelectorAll(sel)].map((el) => el.getBoundingClientRect());
+    const names = all('.vf-name');
+    const bottoms = all('.vf-state').map((r) => r.bottom);
+    const sidebars = ['.f-panel.f-left', '.f-panel.f-right'].map((s) => document.querySelector(s)).map((p) => p && !p.classList.contains('collapsed') ? Math.round(p.getBoundingClientRect().width) : 0);
+    return {
+      count: names.length,
+      sidebars,
+      overlap: Math.max(0, ...names.slice(1).map((r, i) => names[i].right - r.left)),
+      overflow: flow.scrollWidth - flow.clientWidth,
+      spread: Math.max(...bottoms) - Math.min(...bottoms),
+    };
+  })()`;
+
+  await test('DD-853 六列长英文标识与多行中文状态名：不重叠、不溢出、终态底线对齐', async () => {
+    const six = (states, decl = []) => ['## Business Flow', '```mermaid', 'stateDiagram-v2', ...decl,
+      ...states.map((id, i) => `[*] --> ${id}: T${i + 1} 入口${i + 1}`), '```'].join('\n');
+    const cn = ['已发布', '等待审核', '待执行', '待确认', '已关闭', '等待负责人确认结果'];
+    const cases = [
+      ['camel', six([1, 2, 3, 4, 5, 6].map((i) => 'awaitingConfirmation' + i))],
+      ['snake', six([0, 1, 2, 3, 4, 5].map((i) => `stage_${i}_pending_review`))],
+      ['cn', six(cn.map((_, i) => 'a' + i), cn.map((label, i) => `state "${label}" as a${i}`))],
+    ];
+    for (const [name, draft] of cases) {
+      const { spec } = await serveSpec('spec-six-' + name, draft, { id: 'spec-six-' + name, title: '六列', version: 1, pages: [] });
+      try {
+        await openSpec(spec.url, 1280, 800);
+        const geo = await evalJs(judgeSixColumns);
+        assert.equal(geo.count, 6);
+        assert.ok(geo.sidebars.every((w) => w >= 200), '侧栏未展开 ' + geo.sidebars);
+        assert.equal(geo.overlap, 0, name + ' 名字重叠 ' + JSON.stringify(geo));
+        assert.equal(geo.overflow, 0, name + ' 横向溢出 ' + JSON.stringify(geo));
+        assert.ok(geo.spread <= 2, name + ' 终态底边差 ' + JSON.stringify(geo));
+        const boxes = await evalJs(judgeBoxes);
+        assert.deepEqual(boxes.fail, [], JSON.stringify(boxes.nodes));
+        const lines = await evalJs(judgeLines);
+        assert.deepEqual(lines.fail, []);
+        await shoot(`six-long-${name}-1280x800`, { viewport: [1280, 800], geo, lines: lines.lines, ...boxes });
+      } finally {
+        await closeSpec(spec);
+      }
+    }
+  });
+
+  await test('DD-853 纯文字 Business Flow 展示本节原文；状态检查器展示真实原文行；章节按基线顺序', async () => {
+    const text = m5Draft.replace(/## Business Flow[\s\S]*?(?=\n- R1)/, '## Business Flow\n仅人工复核，不自动放行。\n');
+    const { dir, spec } = await serveSpec('spec-text-flow', text, m5Plan);
+    try {
+      const { businessFlow } = (await import('../scripts/lib.mjs')).projectSpecDraft(dir);
+      await openSpec(spec.url, 1639, 884);
+      assert.match(await evalJs(`document.querySelector('.vflow .vf-source')?.textContent || ''`), /仅人工复核，不自动放行。/);
+      await evalJs(`document.querySelector('.vf-whole').click()`);
+      await waitFor(`!!document.querySelector('[data-spec-pick="flow"]')`);
+      const raw = await evalJs(`document.querySelector('[data-spec-pick="flow"] [data-pick="raw"]').textContent`);
+      assert.match(raw, new RegExp('第 ' + businessFlow.sectionLine + ' 行'));
+      assert.doesNotMatch(raw, /第 0 行/);
+      const order = await evalJs(`[...document.querySelectorAll('#smyw-doc-scroll .doc-inner > .card .card-h .t')].map((el) => el.textContent)`);
+      assert.deepEqual(order.filter((t) => ['业务流程', 'Problem Statement', 'Solution', 'Testing Decisions', 'Dependencies', 'Spec 原文'].includes(t)),
+        ['业务流程', 'Problem Statement', 'Solution', 'Testing Decisions', 'Dependencies', 'Spec 原文'].filter((t) => order.includes(t)));
+      assert.equal(order[0], '业务流程');
+    } finally {
+      await closeSpec(spec);
+    }
+    const { spec: m5Spec } = await serveSpec('spec-state-raw', m5Draft, m5Plan);
+    try {
+      await openSpec(m5Spec.url, 1639, 884);
+      await evalJs(`document.querySelector('.vflow [data-spec-target="state"][data-spec-key="running"]').click()`);
+      await waitFor(`!!document.querySelector('[data-spec-pick="state"]')`);
+      const pick = await evalJs(`({ raw: document.querySelector('[data-spec-pick="state"] [data-pick="raw"]').textContent, id: document.querySelector('[data-spec-pick="state"] [data-pick="id"]').textContent })`);
+      assert.match(pick.raw, /第 20 行/);
+      assert.match(pick.raw, /state "运行中" as running/);
+      assert.match(pick.id, /running/);
+    } finally {
+      await closeSpec(m5Spec);
+    }
+  });
+
+  await test('S10 反例：八条都在的时间轴卡片版式被同一结构判定拒绝', async () => {
+    const { dir, spec } = await serveSpec('spec-a-timeline', m5Draft, m5Plan);
+    try {
+      const { businessFlow } = (await import('../scripts/lib.mjs')).projectSpecDraft(dir);
+      await openSpec(spec.url, 1639, 884);
+      await evalJs(`(async () => {
+        const { renderVerticalFlow } = await import('/__smyw/spec-flow.mjs');
+        const flow = ${JSON.stringify(businessFlow)};
+        const layout = { sections: [{ state: null, branches: flow.transitions.map((e) => ({ to: e.to, mode: 'terminal', transitions: [e] })) }], unreachable: [] };
+        const view = renderVerticalFlow(flow, { layout });
+        document.querySelector('.vflow').replaceWith(view);
+        return view.flowCoverage.missing.length;
+      })()`);
+      const { fail } = await evalJs(judgeA({ prototypeTop: 532, text: {}, inspector: null }));
+      assert.equal(businessFlow.transitions.length, 8);
+      assert.ok(fail.some((f) => f.startsWith('分叉形状应为 2,3')), JSON.stringify(fail));
+      assert.ok(fail.some((f) => f.startsWith('汇合连线应恰一组')), JSON.stringify(fail));
+    } finally {
+      await closeSpec(spec);
+    }
+  });
+
+  await send('Emulation.clearDeviceMetricsOverride');
   assert.deepEqual(runtimeExceptions, [], 'Uncaught browser runtime exceptions occurred');
   ws.close();
 } finally {
@@ -652,4 +1091,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log(`\nPassed ${passed}/9 browser E2E regression tests.`);
+console.log(`\nPassed ${passed} browser E2E regression tests.`);

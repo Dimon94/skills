@@ -84,7 +84,7 @@ function checkDispatch(base, draft) {
   for (const kind of ['contract', 'structure', 'spike']) {
     const wrong = contract.replace('Kind: contract', 'Kind: ' + kind).replace('Owns: 无', 'Owns: R1');
     const findings = errors(spec, wrong + '\n' + onlyRespects);
-    assert.ok(findings.some(([, rule, reason]) => rule === 'owner' && reason.includes('R1') && reason.includes('实际 0')));
+    assert.ok(findings.some(([, rule, reason]) => rule === 'owner-missing' && /R1.*\bC\b.*TURN-1/.test(reason)));
     const result = dispatch(wrong, scenarios[0], { ...frozen, owns: ['R1'] }, 1);
     assert.equal(result.ticket, 'C');
     assert.ok(result.missing.some(item => item.field === 'owns' && item.reason.includes('R1')));

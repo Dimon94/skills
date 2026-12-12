@@ -556,8 +556,8 @@ function dispatchBlocks(facts, add) {
       add('tickets', `波次与原生票或依赖不符，须逐票派发 ${spec.tickets}`, 'mmf');
     }
   }
-  if (!branch || !epicKey) add('branch-name', '缺集成分支或原生父 Epic', 'mmf');
-  else if (new RegExp(`(?:^|[^a-z0-9])${epicKey}(?:$|[^a-z0-9])`, 'i').test(branch)) {
+  if (!branch || epicKey === undefined) add('branch-name', '缺集成分支或原生父 Epic', 'mmf');
+  else if (epicKey !== null && new RegExp(`(?:^|[^a-z0-9])${epicKey}(?:$|[^a-z0-9])`, 'i').test(branch)) {
     add('branch-name', `${branch} 含父 Epic ${epicKey}`, 'mmf', `git branch -m feat/${facts.branchSuffix}`);
   }
 }

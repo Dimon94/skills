@@ -304,8 +304,14 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
       facts.treeHead = head;
       facts.branch = branch;
       const parent = deps.parentOf(spec);
-      facts.epicKey = parent && extractIssueKey(parent);
-      if (facts.epicKey !== ledger.groups[lane.group_key]?.key) facts.dispatchError = '原生父 Epic 与登记分组不符';
+      facts.epicKey = parent === null ? null : extractIssueKey(parent);
+      if (parent !== null && !facts.epicKey) throw new Error(`GraphQL 未读到 ${spec} 原生父项`);
+      const groupKey = ledger.groups[lane.group_key]?.key;
+      const ownGroup = spec === dispatch.issueKey(lane.issue) && groupKey === extractIssueKey(spec);
+      const wrongParent = ownGroup
+        ? parent !== null
+        : parent === null || facts.epicKey !== groupKey || dispatch.issueKey(parent) === spec;
+      if (wrongParent) facts.dispatchError = '原生父 Epic 与登记分组不符';
       facts.spec = deps.specChain(spec, lane.tree, env, deps);
     } catch (error) {
       if (error.evidenceRejected) facts.specError = error;

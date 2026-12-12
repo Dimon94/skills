@@ -60,7 +60,9 @@ ap poll            # 用户发话、新线程、交接后的首次用 ap poll --
 
 Map 地图先跑 `ap frontier --map <地图>`，仅派 `frontier` 中未派发的票：`research` 走 `search`（SubAgent），其余票走 `grill` / `proto`（顶层新会话），产出的新 Epic 走独立 `Epic` 分组。
 
-MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品代码、测试夹具和审查修复。按以下步骤从拆票交给开发：
+MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品代码、测试夹具和审查修复。
+
+独立 MMF 登记时 `--epic` 与 `--issue` 填同一坐标。开工和送审须读回该 Spec 的原生父项为空。Epic 下的 MMF 核对登记分组与父 Epic 一致，集成分支名须避开父 Epic 的票号。
 
 1. 原生子票发布并读回后，在已登记的 MMF 线程执行 `ap dispatch --spec <直接 Spec> --waves '[["DD-101"],["DD-102","DD-103"]]'`。波次取 `to-tickets` 发布结果。GitHub 用完整 issue URL。当前版有独立免拆确认时传 `[[Spec坐标]]`，Spec 签版和免拆依据分别核对。按当前依赖与授权派发返回的 `missing_dev`。
 2. 对当前波次每个可开工 ticket 走下方四步，使用 `--stage dev`、票面任务类型、`isolation: "worktree"` 和 `role: "implementation"`。叶子基于 MMF 已提交的集成基线，登记时 `--base` 指向 MMF 集成分支。单张票也执行此步。派发完成向 Epic 回报每张票和对应开发线程的 link。
@@ -146,6 +148,13 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
 - 本轮推进或归档的 lane（`lane_id`、`issue`、动作）。
 - `escalated`：每条写「`kind` + 卡点 + 推荐项 + 理由」；`spec_signoff` 必附已探活 `smyw` 预览地址与 Coordinator 代决摘要（供人类事后纠偏）。
 - `awaiting_merge`：PR/MR 坐标、验收状态与 `smyw` 对比页确认进度。
+
+## 交付关口回归
+
+`node --test skills/t3code-autopilot/tests/autopilot.test.js` 使用临时账本。S11 读回用例在临时 `HOME` 与 `XDG_*` 下加归档输入，`HOME/.agents/skills/smyw` 指向待验工作树的 `skills/smyw`。
+
+- `DD851_ARCHIVE` 指向完整 DD-851 v3 快照，含 `readback-v3.md`、当前及 v3 双归档和 v3 确认文件。可用 `--test-name-pattern='S11 DD-851 v3'` 单跑拒绝路径。
+- `DD851_V4_ARCHIVE` 指向完整 DD-851 v4 归档，含 `readback-v4.md`、当前及 v4 双归档和 v4 确认文件。`DD851_V4_DISPATCH` 指向同版冻结的 `dispatch-v4.json`。可用 `--test-name-pattern='S11 DD-851 v4'` 单跑开工与送审。
 
 ## 交接
 

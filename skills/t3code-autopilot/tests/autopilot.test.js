@@ -48,7 +48,7 @@ function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewT
   const files = {}, prompts = {};
   for (const axis of ['standards', 'spec']) {
     const id = 'review-' + axis;
-    const args = ['--stage', 'review', '--issue', issue, '--epic', h.deps.parentOf(issue)];
+    const args = ['--stage', 'review', '--issue', issue, '--epic', h.deps.parentOf(issue) ?? issue];
     const p = h.runAs('mmf-2', 'plan', ...args, '--label', '独立审查', '--review-scope', 'whole-change', '--axis', axis).output;
     prompts[axis] = p.review_prompt;
     const thread = reviewThreads[axis] || id;
@@ -133,7 +133,7 @@ function deliverUnsplit(h, mmf, issue = 'DD-778', thread = 'mmf-2', laneId = 'm2
 }
 
 function planAndRegisterMmf(h, { id = 'm2', issue = 'DD-778', threadId = 'mmf-2', seq = '2', extra = {}, readOnly = false, repo = '/repo' } = {}) {
-  const epic = h.deps.parentOf(issue);
+  const epic = h.deps.parentOf(issue) ?? issue;
   const plan = h.run('plan', '--stage', 'mmf', '--seq', seq, '--issue', issue, '--epic', epic, '--label', 'Bot与总线', '--group-label', '经营MVP').output;
   h.threads[EPIC_OWNER] = topThread(plan.group.id, `[Coord] ${epic} 经营MVP`);
   h.threads[threadId] = topThread(plan.group.id, plan.title, { firstUserText: plan.callback_prompt, ...extra });
@@ -1201,14 +1201,14 @@ test('S2 分支键匹配完整 issue 键，远端别名不代替当前本地分�
   assert.deepEqual(h.writes(), []);
 });
 
-function approvedInput(issue, git, spec, check, sources) {
+function approvedInput(issue, git, spec, check, sources, dispatch = { mode: 'waived', decision: '已确认整份 Spec 不拆票' }) {
   const base = git('rev-parse', 'HEAD');
   const scenarios = spec.split('\n').filter(line => /^\| S\d+ \|/.test(line)).map(line => {
     const [id, covers, given, when, then, source, seam] = line.split('|').slice(1, -1).map(cell => cell.trim());
     return { id, covers: covers.split(', '), given, when, then, source, seam };
   });
   const frozen = { at: base, sources: Object.fromEntries(sources.map(file => [file, git('rev-parse', 'HEAD:' + file)])) };
-  const input = { mmf: issue, base, scenarios, frozen, dispatch: { mode: 'waived', decision: '已确认整份 Spec 不拆票' }, evidence: [],
+  const input = { mmf: issue, base, scenarios, frozen, dispatch, evidence: [],
     scenarioChecks: scenarios.map(({ id, seam, then, covers }) => ({
       id, seam, expected: then, covers, check: check(id), effect: 'local', sources, timeoutMs: 30000,
     })) };
@@ -1218,10 +1218,12 @@ function approvedInput(issue, git, spec, check, sources) {
   return { input, record: { gates } };
 }
 
-function stopTurn(t) {
-  const { h, repo, cache, issues, publish, commit, git, mmf } = project(t);
+function stopTurn(t, epic) {
+  const issue = 'DD-850';
+  const { h, repo, cache, issues, publish, commit, git, mmf } = project(t, issue, epic);
   const spec = readText(path.join(sample, 'spec.md')).replace('Repo: stop-turn-example', '免拆票依据: 整票停止回合验收');
-  issues['DD-850'] = { description: publish(2, spec) };
+  issues[issue] = { description: publish(2, spec) };
+  if (epic === null) git('branch', '-m', 'feat/dd-850');
   fs.cpSync(path.join(sample, 'example'), repo, { recursive: true });
   fs.writeFileSync(path.join(repo, 'results.js'), 'module.exports = turn => [...turn.results];\n');
   fs.writeFileSync(path.join(repo, 'status.js'), "module.exports = () => 'stopped';\n");
@@ -1235,6 +1237,44 @@ function stopTurn(t) {
   write(e.plan, plan);
   return { ...e, h, head, issues, cache, git, repo, publish, spec };
 }
+
+test('独立 MMF（--epic 与 --issue 相同）用无父读回开工送审，父项异常时拒绝', t => {
+  const { h, head, submit } = stopTurn(t, null);
+  const dispatch = () => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-850', '--waves', '[["DD-850"]]');
+  const ledger = readText(h.ledger);
+  for (const [readParent, gate, missing] of [
+    [() => 'DD-841', 'dispatch', /父 Epic 与登记分组不符/],
+    [() => 'https://linear.app/erplus/issue/DD-850', 'dispatch', /父 Epic 与登记分组不符/],
+    [() => { throw new Error('父项读取超时'); }, 'spec-lock', /父项读取超时/],
+    [() => undefined, 'spec-lock', /未读到.*原生父项/],
+  ]) {
+    h.deps.parentOf = readParent;
+    blocked(dispatch, gate, undefined, missing);
+    blocked(submit, gate, undefined, missing);
+    assert.equal(readText(h.ledger), ledger);
+    assert.deepEqual(h.writes(), []);
+  }
+  h.deps.parentOf = () => null;
+  const delivery = submit();
+  assert.equal(delivery.stage, 'awaiting_merge');
+  assert.equal(delivery.delivery.key.head, head);
+  assert.deepEqual(h.writes(), [['DD-850', 'review']]);
+});
+
+test('Epic 锚点派发仍须读回本组直接 Spec 与正确父项', () => {
+  const h = harness();
+  planAndRegisterMmf(h, { issue: 'DD-725' });
+  approveSpecSignoff(h);
+  h.deps.childIssues = issue => issue === 'DD-725' ? ['DD-850'] : [];
+  const dispatch = issue => h.runAs('mmf-2', 'dispatch', '--spec', issue, '--waves', JSON.stringify([[issue]]));
+  const before = readText(h.ledger);
+  blocked(() => dispatch('DD-851'), 'dispatch', 'mmf', /不属于 MMF/);
+  h.deps.parentOf = () => null;
+  blocked(() => dispatch('DD-850'), 'dispatch', 'mmf', /父 Epic 与登记分组不符/);
+  assert.equal(readText(h.ledger), before);
+  h.deps.parentOf = () => 'DD-725';
+  assert.deepEqual(dispatch('DD-850').output.missing_dev, ['DD-850']);
+});
 
 test('S4 停止回合实跑 implement 两次，同键只送审一次，登记对比页摘要', t => {
   const { h, submit, compare, head, git, confirm, approve, close } = stopTurn(t);
@@ -1281,64 +1321,127 @@ test('S11 真实 changes、check-tickets 和 implement 各自失败均阻断送�
 });
 
 // M1 分别在 Git 导出副本中运行每个场景的公开入口测试。未选中任何用例也算失败。
-function runScenario() {
+function runScenario(smyw) {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
   const scenario = process.argv[2];
   const input = ['--test', '--test-reporter=tap', '--test-name-pattern=^' + scenario + ' ', 'skills/t3code-autopilot/tests/autopilot.test.js'];
-  const result = require('node:child_process').spawnSync(process.execPath, input, { encoding: 'utf8' });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dd851-scenario-'));
+  const skills = path.join(home, '.agents', 'skills');
+  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, XDG_CACHE_HOME: path.join(home, 'cache'),
+    XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_STATE_HOME: path.join(home, 'state'),
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  let result;
+  try {
+    fs.mkdirSync(skills, { recursive: true });
+    fs.symlinkSync(smyw, path.join(skills, 'smyw'), 'dir');
+    result = require('node:child_process').spawnSync(process.execPath, input, { encoding: 'utf8', env });
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
   const seen = result.stdout;
   const ok = result.status === 0 && /^# pass [1-9]/m.test(seen);
   console.log(JSON.stringify({ scenario, cases: [{ input, seen, ok }] }));
   if (!ok) process.exitCode = 1;
 }
 
-// 只在显式提供本机归档时联验。归档字节和 GraphQL 读回只读，执行输入、账本、Git 提交均在临时目录。
-if (process.env.DD851_ARCHIVE) test('S11 DD-851 v3 原始读回与全部场景联验（仅免拆决定用替身）', t => {
+function archivedMmf(t, source, version) {
   const issue = 'DD-851';
-  const { h, repo, cache, issues, commit, git, mmf } = project(t, issue);
-  const source = process.env.DD851_ARCHIVE;
-  const spec = readText(path.join(source, 'spec-draft-v3.md'));
-  issues[issue] = { description: readText(path.join(source, 'readback-v3.md')) };
+  const fixture = project(t, issue);
+  const { cache, issues } = fixture;
+  const draft = `spec-draft-v${version}.md`;
+  const plan = `plan-v${version}.json`;
+  const approved = `.live-inbox/approved-v${version}.md`;
+  const body = readText(path.join(source, `readback-v${version}.md`));
+  issues[issue] = { description: body };
   fs.mkdirSync(path.join(cache, '.live-inbox'));
-  for (const name of ['plan.json', 'plan-v3.json', 'spec-draft.md', 'spec-draft-v3.md', '.live-inbox/approved-v3.md']) {
+  for (const name of ['plan.json', plan, 'spec-draft.md', draft, approved]) {
     fs.copyFileSync(path.join(source, name), path.join(cache, name));
   }
+  return { ...fixture, issue, body, spec: readText(path.join(cache, draft)), plan: path.join(cache, plan),
+    approved: path.join(cache, approved) };
+}
+
+// 显式提供归档与 GraphQL 原文，账本、Git 提交和所有写入均落在临时目录。
+if (process.env.DD851_ARCHIVE) test('S11 DD-851 v3 缺免拆确认，开工和旧派发后的送审均拒绝', t => {
+  const { h, issue, repo, commit } = archivedMmf(t, process.env.DD851_ARCHIVE, 3);
+  fs.writeFileSync(path.join(repo, 'fixture.txt'), 'v3');
+  const head = commit();
+  approveSpecSignoff(h);
+  const before = readText(h.ledger);
+  const binding = { spec: issue, waves: [[issue]] };
+  blocked(() => h.runAs('mmf-2', 'dispatch', '--spec', issue, '--waves', JSON.stringify(binding.waves)),
+    'tickets', 'spec', /DD-851 缺免拆票确认依据/);
+  assert.equal(readText(h.ledger), before);
+  const ledger = read(h.ledger);
+  ledger.lanes.m2.dispatch = binding;
+  write(h.ledger, ledger);
+  const { submit } = evidence(h, { issue, head });
+  blocked(submit, 'tickets', 'spec', /DD-851 缺免拆票确认依据/);
+  assert.deepEqual(h.writes(), []);
+});
+
+if (process.env.DD851_V4_ARCHIVE) test('S11 DD-851 v4 用真实免拆确认和 M1/M2 证据开工送审', t => {
+  const { h, issue, repo, body, spec, plan, approved, commit, git, mmf } = archivedMmf(t, process.env.DD851_V4_ARCHIVE, 4);
+  const frozen = read(process.env.DD851_V4_DISPATCH);
+  const approval = readText(approved);
+  const question = read(plan).questions.find(q => q.id === 'q6');
+  const choice = question.options.find(option => approval.includes(`- **${question.q}** → ${option}\n`));
+  const lock = `v4 sha256:${sha(fs.readFileSync(plan))} spec-sha256:${sha(spec)}`;
+  assert.ok(choice, '确认归档须包含 v4 拆票问题的原始选择');
+  assert.equal(frozen.mode, 'waived');
+  assert.ok(frozen.decision.startsWith(`${issue} v4 q6 → ${choice} | `));
+  for (const evidence of [`approved-v4.md sha256:${sha(approval)}`, `Preview: ${lock}`, `readback-v4.md sha256:${sha(body)}`]) {
+    assert.ok(frozen.decision.includes(evidence), `冻结派发缺归档绑定 ${evidence}`);
+  }
+
   for (const dir of ['t3code-autopilot', 'herdr-autopilot', 'spec-preview', 'to-spec', 'to-tickets', 'implement', 'delegate-ticket']) {
     fs.cpSync(path.resolve(__dirname, '../..', dir), path.join(repo, 'skills', dir), { recursive: true });
   }
   const planChanges = 'skills/smyw/scripts/plan-changes.cjs';
   fs.mkdirSync(path.dirname(path.join(repo, planChanges)), { recursive: true });
   fs.copyFileSync(path.resolve(__dirname, '../../..', planChanges), path.join(repo, planChanges));
-  fs.writeFileSync(path.join(repo, 'run-scenario.cjs'), '(' + runScenario.toString() + ')();');
+  const smyw = path.resolve(__dirname, '../../smyw');
+  fs.writeFileSync(path.join(repo, 'run-scenario.cjs'), '(' + runScenario.toString() + ')(' + JSON.stringify(smyw) + ');');
   const head = commit();
-  const waiver = h.deps.waiver;
   approveSpecSignoff(h);
-  blocked(() => h.runAs('mmf-2', 'dispatch', '--spec', issue, '--waves', JSON.stringify([[issue]])),
-    'tickets', 'spec', /DD-851 缺免拆票确认依据/);
-  // 归档只确认 q5。替身仅用于继续联验三个真实入口，不证明 DD-851 获得免拆授权。
-  h.deps.waiver = () => '隔离联验的免拆替身';
+  fs.renameSync(approved, approved + '.parked');
+  blocked(() => h.runAs('mmf-2', 'dispatch', '--spec', issue, '--waves', JSON.stringify([[issue]])), 'tickets', 'spec');
+  assert.equal(read(h.ledger).lanes.m2.dispatch, undefined);
+  fs.renameSync(approved + '.parked', approved);
+  const chains = [];
+  const specChain = h.deps.specChain;
+  h.deps.specChain = (...args) => {
+    const chain = specChain(...args);
+    chains.push(chain);
+    return chain;
+  };
   deliverUnsplit(h, mmf, issue);
   const e = evidence(h, { issue, head });
   write(e.compare, { stage: 'done', version: 4, title: 'M3 实现对比' });
   const payload = approvedInput(issue, git, spec, id => ['node', 'run-scenario.cjs', id],
-    ['run-scenario.cjs', 'skills/t3code-autopilot/tests/autopilot.test.js']);
+    ['run-scenario.cjs', 'skills/t3code-autopilot/tests/autopilot.test.js'], frozen);
   write(e.plan, payload);
   const collect = h.deps.verdict;
   let result;
   h.deps.verdict = (...args) => (result = collect(...args));
-  const mockedWaiver = h.deps.waiver;
-  h.deps.waiver = waiver;
-  // 已派发和冻结计划里的 decision 字符串都不能代替当前锁上的确认。
-  blocked(e.submit, 'tickets', 'spec', /DD-851 缺免拆票确认依据/);
-  assert.deepEqual(h.calls.sync.filter(([, target]) => target !== 'started'), []);
-  h.deps.waiver = mockedWaiver;
   const submission = e.submit();
   assert.equal(submission.stage, 'awaiting_merge');
   assert.equal(submission.delivery.key.head, head);
   assert.equal(submission.delivery.key.planDigest, result.planDigest);
-  assert.equal(submission.delivery.key.specLock, 'v3 sha256:' + sha(fs.readFileSync(path.join(cache, 'plan-v3.json'))) + ' spec-sha256:' + sha(spec));
+  assert.equal(submission.delivery.key.specLock, lock);
+  assert.deepEqual(chains.map(chain => [chain.version, chain.mode, chain.waves]), [
+    [4, 'waived', [[issue]]], [4, 'waived', [[issue]]],
+  ]);
+  assert.equal(result.verdict, 'pass');
+  assert.deepEqual(result.gaps, []);
+  assert.deepEqual(result.scenarios.map(s => s.id).sort(), payload.input.scenarios.map(s => s.id).sort());
   assert.equal(result.scenarios.length, 11);
   assert.ok(result.scenarios.every(s => s.observation.source === 'executed' && s.observation.exit === 0));
-  assert.deepEqual(h.calls.sync.filter(([, target]) => target !== 'started'), [[issue, 'review']]);
+  assert.deepEqual(h.writes(), [[issue, 'review']]);
+  t.diagnostic(JSON.stringify({ head, lock, waves: chains[1].waves, verdict: result.verdict,
+    planDigest: result.planDigest, scenarios: result.scenarios.map(s => s.id), stage: submission.stage }));
 });
 
 test('Escalation Policy 强制 --kind 分类；spec_signoff 要求预览地址与代决摘要，且阻断未放行的 dispatch', () => {

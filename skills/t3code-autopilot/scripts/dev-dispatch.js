@@ -2,7 +2,8 @@
 
 // L3-L6：拆票后由 MMF 线程登记 to-tickets 的 tracker 票号波次。
 // 原生子票决定范围，账本中该线程登记的可写 Dev 叶子证明派发。
-// poll 只读本地波次。开工、送审和合入确认按原文、当前双锁、原生票顺序取证。
+// poll 只读本地波次。独立 MMF 可申请派发自己的 Spec，阶段关口仍须核对原生父项。
+// 开工、送审和合入确认按原文、当前双锁、原生票顺序取证。
 // 免拆时直接 Spec 独占全部场景与改动项。确认依据与票面分别核验，不从无子票推断豁免。
 // TEST: node --test skills/t3code-autopilot/tests/
 const fs = require('node:fs');
@@ -31,9 +32,7 @@ function parseDispatch(ledger, lane, flags, childIssues) {
   const spec = issueKey(flags.spec);
   const anchor = issueKey(lane.issue);
   const group = ledger.groups[lane.group_key];
-  const startsAtEpic = group.key === extractIssueKey(anchor);
-  const allowed = startsAtEpic ? childIssues(anchor).map(issueKey) : [anchor];
-  if (!allowed.includes(spec)) {
+  if (spec !== anchor && (group.key !== extractIssueKey(anchor) || !childIssues(anchor).map(issueKey).includes(spec))) {
     throw new Error(`Spec ${spec} 不属于 MMF ${lane.id} 的登记坐标 ${anchor}`);
   }
   if (lane.dispatch && lane.dispatch.spec !== spec) throw new Error(`MMF 已绑定 ${lane.dispatch.spec}`);
@@ -81,7 +80,7 @@ function readIssue(issue) {
     if (run.status !== 0) throw new Error(`GraphQL ${issue} ${run.stderr || '读取失败'}`);
     const value = JSON.parse(run.stdout);
     if (value?.identifier !== ref.id) throw new Error(`GraphQL 未读到 ${issue}`);
-    return { ...value, parent: value.parent?.identifier };
+    return { ...value, parent: value.parent === null ? null : value.parent?.identifier };
   }
   if (ref.tracker !== 'github' || !/^[\w-]+\/[\w.-]+$/.test(ref.repo)) throw new Error(`无效票号 ${issue}`);
   const [owner, repo] = ref.repo.split('/');
@@ -92,7 +91,7 @@ function readIssue(issue) {
   const result = JSON.parse(run.stdout);
   const value = result.data?.repository?.issue;
   if (!value || result.errors?.length) throw new Error(`GraphQL 未读到 ${issue}`);
-  return { title: value.title, description: value.body, parent: value.parent?.url,
+  return { title: value.title, description: value.body, parent: value.parent === null ? null : value.parent?.url,
     state: { type: value.state === 'CLOSED' ? 'completed' : 'started', name: value.state } };
 }
 

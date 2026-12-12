@@ -28,6 +28,9 @@ function checkTickets(spec, waves, children) {
 }
 
 function bindDispatch(ledger, lane, flags, childIssues) {
+  if (lane.spec_signoff && lane.spec_signoff.status !== 'approved') {
+    throw new Error(`MMF ${lane.id} 尚未通过人类 spec_signoff 终审放行（当前：${lane.spec_signoff.status}）；先由父总控 escalate --kind spec_signoff 并 resolve 后再执行 ap dispatch`);
+  }
   const spec = issueKey(flags.spec);
   const anchor = issueKey(lane.issue);
   const group = ledger.groups[lane.group_key];

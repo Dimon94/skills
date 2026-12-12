@@ -1,6 +1,6 @@
 ---
 name: t3code-autopilot
-description: 在 T3 Code 里按 Map / Epic / Fix 分组调度。MMF 在 Spec 方案预览与合入对比预览经 smyw 人工确认后落地并收尾，全体 MMF 落地后直接收口 Epic。
+description: 在 T3 Code 里按 Map / Epic / Fix 分组调度。遵循 principle-never-block-on-the-human 与 Escalation Policy：Type 2 可逆决策由总控自解并多轮对齐 MMF Spec，仅 Type 1 不可逆决策、Spec 终审放行与合入对比经 smyw 人工确认后落地收尾，全体 MMF 落地后直接收口 Epic。
 disable-model-invocation: true
 ---
 
@@ -90,10 +90,14 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
 
 ### 3. 分诊
 
-- **自动推进**：沿依赖顺序自动推进规划、拆票、实施与收尾。Spec 方案预览按 [to-spec](../to-spec/SKILL.md) 经 `smyw` 打开；MMF 交回 `blocked-human` 与已探活审阅地址时，总控跑 `ap escalate` 交给用户，收到确认后把原文 `t3_thread_send` 给目标线程并 `ap resolve`。其余自动回复前跑 `ap record-reply --id <lane_id> --note "<摘要>"`，退出码 `0` 再发 `t3_thread_send`（待回答提问用 `t3_pending_request`）；退出码 `2` 时上报卡点。
+全链路分诊遵循 [principle-never-block-on-the-human](../principle-never-block-on-the-human/SKILL.md) 与 **Escalation Policy**，按 **Type 1 / Type 2 Decisions** 划定授权边界：
+
+- **Type 2（可逆）自动推进**：MMF 规划 Spec 期间的设计取舍、测试 Seam 选择、常规重试与调度异常，默认由总控对照 Epic 意图直接裁决并推进，禁止 `ap escalate` 阻塞人类。普通异常/运维自动回复跑 `ap record-reply --id <lane_id> [--decision "<代决记录>"] --note "<摘要>"`（默认 `ops` 模式，3 轮熔断），退出码 `0` 再发 `t3_thread_send`（待回答提问用 `t3_pending_request`）；退出码 `2` 时以 `circuit_breaker` 上报。
+- **Spec 多轮对齐（Evaluator-Optimizer Loop）**：MMF 在 `planning_mode: auto` 下遇到可逆分歧或完成 Spec 草稿时，以 `NEXT: coordinator-review` 交回 Epic 总控。总控对照 Epic 的目标、范围、Interface 与 `Blocked by` 评估，跑 `ap record-reply --id <lane_id> --mode spec-align --progress <版本或缺口签名> [--decision "<Type 2 代决记录>"] --note "<修订摘要>"` 后发回修订指令。Spec 对齐硬上限 **6 轮**，连续 **2 轮**无实质进展提前触发 `circuit_breaker`（退出码 `2`）升级人类；代决记录只增不覆写。
+- **Spec 终审放行（`spec_signoff`）**：总控确认 MMF Spec 已对齐 Epic 后，通知 MMF 按 [to-spec](../to-spec/SKILL.md) 经 `smyw` 打开 Spec 预览并回报已探活地址；总控跑 `ap escalate --id <lane_id> --kind spec_signoff --preview <smyw URL> [--decisions "<摘要>" | --no-proxy-decisions] --reason "<一句话>"` 挂起等待用户最终授权进入开发（已记账的 `--decision` 自动带入）。收到确认后把原文 `t3_thread_send` 给 MMF 并跑 `ap resolve --id <lane_id>`；CLI 拦截未通过 `spec_signoff` + `resolve` 的 MMF 执行 `ap dispatch`。
 - **阶段边界**：阶段切换只能在同拓扑内进行；Spec 获人工确认并进入实施后，由原 MMF 会话按登记的波次派出叶子。
-- **PR/MR 待合入**：建 PR/MR 后，由总控登记 `ap set-stage --id <lane_id> --stage awaiting_merge`。该命令先核对当前原生票和各票已收口的 Dev lane，再同步 In Review。接续旧账本中待合入的 MMF 时，合入前重跑此命令。缺派或读取失败时停在此步。按 `autopilot-full.md` 核对独立审查、最新目标分支、当前 head 的验证和平台必过门禁，再按[预览门](../git-rebase-main/references/closeout.md#预览门)生成 `compare/plan.json` 并经 `smyw` 打开对比页，通过 `ap escalate` 把对比地址交给用户；用户确认后由 MMF owner 合入并读回落地结果。独立 Fix 的 `awaiting_merge` 同样等用户确认。
-- **人工节点**：MMF 交付的常规确认点只有两处——Spec 方案预览确认与 PR/MR 合入对比预览确认（均复用同一个 `smyw` 审阅壳），不另设第二层 Epic 人工 Review。Map 决策票与异常（缺权限或密钥、超出已批范围、强推共享分支、删除数据、发布、熔断、同类失败连续两次无根因）走 `ap escalate --id <lane_id> --reason "<一句话>"`。收到用户批复后把原文 `t3_thread_send` 给目标线程，再 `ap resolve --id <lane_id>`。
+- **PR/MR 待合入（`merge_signoff`）**：建 PR/MR 后，由总控登记 `ap set-stage --id <lane_id> --stage awaiting_merge`。该命令先核对当前原生票和各票已收口的 Dev lane，再同步 In Review。接续旧账本中待合入的 MMF 时，合入前重跑此命令。缺派或读取失败时停在此步。按 `autopilot-full.md` 核对独立审查、最新目标分支、当前 head 的验证和平台必过门禁，再按[预览门](../git-rebase-main/references/closeout.md#预览门)生成 `compare/plan.json` 并经 `smyw` 打开对比页，通过 `ap escalate --id <lane_id> --kind merge_signoff --preview <smyw URL> --reason "<一句话>"` 把对比地址交给用户；用户确认后由 MMF owner 合入并读回落地结果。独立 Fix 的 `awaiting_merge` 同样等用户确认。
+- **强制升级类别（Type 1 与终审）**：`ap escalate` 必须显式传 `--kind <irreversible|scope_drift|spec_signoff|merge_signoff|circuit_breaker>`，CLI 拒绝无类别或 Type 2 升级。MMF 交付的常规人工门禁只有 `spec_signoff` 与 `merge_signoff` 两处（均复用 `smyw` 审阅壳），不另设第二层 Epic 人工 Review；其余仅在 Type 1 不可逆操作（删数据、强推共享分支、外部发布、缺权限或密钥）、`scope_drift`（超出已批 Epic 边界/需改 Epic 意图）、Map 决策票或 `circuit_breaker` 时升级。收到用户批复后把原文 `t3_thread_send` 给目标线程，再 `ap resolve --id <lane_id>`。
 
 ### 4. MMF / 非搜索顶层会话收口与归档
 
@@ -114,7 +118,7 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
 
 只报本轮 `poll` 的变化项，线程引用一律用原样 `link`：
 - 本轮推进或归档的 lane（`lane_id`、`issue`、动作）。
-- `escalated`：每条写「卡点 + 推荐项 + 理由」。
+- `escalated`：每条写「`kind` + 卡点 + 推荐项 + 理由」；`spec_signoff` 必附已探活 `smyw` 预览地址与 Coordinator 代决摘要（供人类事后纠偏）。
 - `awaiting_merge`：PR/MR 坐标、验收状态与 `smyw` 对比页确认进度。
 
 ## 交接

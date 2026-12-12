@@ -32,6 +32,16 @@ const MAX_GROUP_COLS = 24;
 const MAX_TITLE_COLS = 28;
 const DEFAULT_STALL_MINUTES = 20;
 const MAX_REPLIES = 3;
+const MAX_SPEC_ALIGN_REPLIES = 6;
+const MAX_SPEC_ALIGN_STALLS = 2;
+const ESCALATION_KINDS = new Set([
+  'irreversible',
+  'scope_drift',
+  'spec_signoff',
+  'merge_signoff',
+  'circuit_breaker',
+]);
+const PREVIEW_URL_RE = /^https?:\/\/\S+$/;
 const BUSY = new Set(['preparing', 'queued', 'starting', 'running']);
 const TERMINAL_STAGES = new Set(['awaiting_merge', 'done']);
 const GROUP_PREFIX = { map: 'Map', epic: 'Epic', fix: 'Fix' };
@@ -169,7 +179,7 @@ function topCallbackPrompt(owner, stage) {
   const base = `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）：Spec 方案预览须经 smyw 打开并等用户人工确认（未确认时附已探活地址交回 blocked-human）；PR/MR 就绪时按 closeout.md#预览门 生成 compare/plan.json 并经 smyw 打开对比页，回报总控登记 awaiting_merge 等用户确认差异后再合入与收尾。`;
+    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）：Spec 规划期的 Type 2 可逆决策与 Epic 对齐问题以 NEXT: coordinator-review 交回父总控多轮裁决，不直接阻塞人类；总控确认对齐 Epic 后再经 smyw 打开 Spec 预览并交回 spec_signoff 等用户人工确认放行开发；PR/MR 就绪时按 closeout.md#预览门 生成 compare/plan.json 并经 smyw 打开对比页，回报总控登记 awaiting_merge 等用户确认差异后再合入与收尾。`;
   }
   return base + routing;
 }
@@ -281,6 +291,12 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
     status: 'active',
     consecutive_replies: 0,
     max_consecutive_replies: MAX_REPLIES,
+    spec_align: isMmf({ tag })
+      ? { replies: 0, max_replies: MAX_SPEC_ALIGN_REPLIES, stall_count: 0, max_stalls: MAX_SPEC_ALIGN_STALLS, last_progress: null }
+      : null,
+    spec_signoff: isMmf({ tag }) ? { status: 'required', preview: null, decisions: [] } : null,
+    proxy_decisions: [],
+    escalated_kind: null,
     escalated_reason: null,
     seen: null,
     created_at: now,
@@ -303,9 +319,138 @@ function setLaneStage(ledger, id, stage) {
   if (lane.stage !== next) lane.seen = null;
   lane.stage = next;
   lane.consecutive_replies = 0;
+  lane.escalated_kind = null;
   lane.escalated_reason = null;
   lane.status = next === 'done' ? 'done' : next === 'awaiting_merge' ? 'awaiting_merge' : 'active';
   lane.updated_at = new Date().toISOString();
+  return lane;
+}
+
+function appendProxyDecision(lane, { mode, round, decision, note, now }) {
+  const text = String(decision || '').trim();
+  if (!text) return;
+  lane.proxy_decisions = Array.isArray(lane.proxy_decisions) ? lane.proxy_decisions : [];
+  lane.proxy_decisions.push({ round, mode, decision: text, note: note || null, at: now });
+}
+
+function recordLaneReply(ledger, id, flags = {}) {
+  const lane = herdrLedger.requireLane(ledger, id);
+  const mode = String(flags.mode || 'ops').trim();
+  if (mode !== 'ops' && mode !== 'spec-align') {
+    throw new Error(`无效 --mode "${mode}"；允许值：<ops|spec-align>`);
+  }
+  const now = new Date().toISOString();
+  const note = flags.note ? String(flags.note).trim() : null;
+  if (mode === 'ops') {
+    const out = herdrLedger.recordReply(ledger, id, note);
+    if (out.allowed) appendProxyDecision(lane, { mode, round: out.consecutive_replies, decision: flags.decision, note, now });
+    if (!out.allowed && out.reason === 'circuit_breaker') lane.escalated_kind = 'circuit_breaker';
+    return out;
+  }
+  if (lane.status === 'escalated') {
+    return { allowed: false, reason: 'already_escalated', lane_id: id, escalated_kind: lane.escalated_kind || null, escalated_reason: lane.escalated_reason };
+  }
+  const align = lane.spec_align || {
+    replies: 0,
+    max_replies: MAX_SPEC_ALIGN_REPLIES,
+    stall_count: 0,
+    max_stalls: MAX_SPEC_ALIGN_STALLS,
+    last_progress: null,
+  };
+  lane.spec_align = align;
+  const nextReplies = align.replies + 1;
+  const progress = flags.progress !== undefined && flags.progress !== true ? String(flags.progress).trim() : null;
+  const stalled = flags.stalled === true || (progress !== null && align.last_progress !== null && progress === align.last_progress);
+  const nextStalls = stalled ? align.stall_count + 1 : 0;
+  if (nextStalls >= align.max_stalls) {
+    lane.status = 'escalated';
+    lane.escalated_kind = 'circuit_breaker';
+    lane.escalated_reason = `spec_align_stalled: ${nextStalls} consecutive rounds without progress`;
+    lane.updated_at = now;
+    return {
+      allowed: false,
+      reason: 'circuit_breaker',
+      lane_id: id,
+      mode,
+      spec_align_replies: align.replies,
+      stall_count: nextStalls,
+      escalated_kind: lane.escalated_kind,
+      escalated_reason: lane.escalated_reason,
+    };
+  }
+  if (nextReplies > align.max_replies) {
+    lane.status = 'escalated';
+    lane.escalated_kind = 'circuit_breaker';
+    lane.escalated_reason = `spec_align_limit: exceeded ${align.max_replies} spec alignment rounds`;
+    lane.updated_at = now;
+    return {
+      allowed: false,
+      reason: 'circuit_breaker',
+      lane_id: id,
+      mode,
+      spec_align_replies: align.replies,
+      max_spec_align_replies: align.max_replies,
+      escalated_kind: lane.escalated_kind,
+      escalated_reason: lane.escalated_reason,
+    };
+  }
+  align.replies = nextReplies;
+  align.stall_count = nextStalls;
+  if (progress !== null) align.last_progress = progress;
+  lane.last_reply_note = note;
+  appendProxyDecision(lane, { mode, round: nextReplies, decision: flags.decision, note, now });
+  lane.updated_at = now;
+  return {
+    allowed: true,
+    lane_id: id,
+    mode,
+    spec_align_replies: align.replies,
+    remaining: align.max_replies - align.replies,
+    stall_count: align.stall_count,
+    proxy_decisions_count: (lane.proxy_decisions || []).length,
+  };
+}
+
+function escalateLanePolicy(ledger, id, flags = {}) {
+  const lane = herdrLedger.requireLane(ledger, id);
+  const kind = String(flags.kind || '').trim();
+  if (!ESCALATION_KINDS.has(kind)) {
+    throw new Error(`escalate 需要合法 --kind <${[...ESCALATION_KINDS].join('|')}>；Type 2 可逆决策由 Coordinator 直接裁决，禁止升级人类`);
+  }
+  const reason = String(flags.reason || '').trim();
+  if (!reason) throw new Error('escalate 需要 --reason "<一句话>"');
+  const preview = flags.preview && flags.preview !== true ? String(flags.preview).trim() : null;
+  if (preview && !PREVIEW_URL_RE.test(preview)) {
+    throw new Error(`--preview 需要有效的 http(s) URL，收到 "${preview}"`);
+  }
+  const now = new Date().toISOString();
+  if (kind === 'spec_signoff') {
+    if (!preview) throw new Error('spec_signoff 升级必须提供已探活的 --preview <smyw URL>');
+    const recorded = Array.isArray(lane.proxy_decisions) ? lane.proxy_decisions.map((d) => d.decision) : [];
+    const inline = flags.decisions && flags.decisions !== true ? String(flags.decisions).trim() : '';
+    const decisions = inline ? [...recorded, inline] : recorded;
+    const noProxy = flags['no-proxy-decisions'] === true;
+    if (!decisions.length && !noProxy) {
+      throw new Error('spec_signoff 升级必须附 Coordinator 代决摘要（经 record-reply --decision 记账或传 --decisions "<摘要>"；零代决传 --no-proxy-decisions）');
+    }
+    lane.spec_signoff = { status: 'pending', preview, decisions, requested_at: now };
+  }
+  lane.status = 'escalated';
+  lane.escalated_kind = kind;
+  lane.escalated_reason = reason;
+  lane.updated_at = now;
+  return lane;
+}
+
+function resolveLanePolicy(ledger, id) {
+  const lane = herdrLedger.requireLane(ledger, id);
+  const previousKind = lane.escalated_kind || null;
+  herdrLedger.resolveLane(ledger, id);
+  if (previousKind === 'spec_signoff' && lane.spec_signoff) {
+    lane.spec_signoff = { ...lane.spec_signoff, status: 'approved', approved_at: lane.updated_at };
+  }
+  if (lane.spec_align) lane.spec_align.stall_count = 0;
+  lane.escalated_kind = null;
   return lane;
 }
 
@@ -340,7 +485,15 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
     if (lane.status === 'done') continue;
     if (lane.owner_thread !== owner) { out.other_threads += 1; continue; }
     if (lane.status === 'awaiting_merge') out.awaiting_merge.push(brief(lane));
-    if (lane.status === 'escalated') { out.escalated.push({ ...brief(lane), reason: lane.escalated_reason }); continue; }
+    if (lane.status === 'escalated') {
+      out.escalated.push({
+        ...brief(lane),
+        kind: lane.escalated_kind || null,
+        reason: lane.escalated_reason,
+        ...(lane.escalated_kind === 'spec_signoff' && lane.spec_signoff ? { preview: lane.spec_signoff.preview, decisions: lane.spec_signoff.decisions } : {}),
+      });
+      continue;
+    }
     if (!isWatched(lane)) continue;
     const snap = snapshots[lane.thread_id];
     const missing = lane.dispatch ? dispatch.progress(ledger, lane).missing : [];
@@ -373,6 +526,6 @@ function activeOwned(ledger, owner) {
 }
 
 module.exports = {
-  STAGE_SPEC, DEFAULT_STALL_MINUTES,
-  isMmf, groupId, planLane, registerLane, setLaneStage, adoptLaneWithGroup, classify, pollLanes, activeOwned,
+  STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_SPEC_ALIGN_REPLIES, MAX_SPEC_ALIGN_STALLS, ESCALATION_KINDS,
+  isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup, classify, pollLanes, activeOwned,
 };

@@ -24,12 +24,13 @@ function previewSession(t, cwd = repo) {
   const cache = join(home, 'cache');
   const env = { ...testEnv, HOME: home, XDG_CACHE_HOME: cache, SMYW_DIR: smywDir };
   const directory = join(cache, 'dverity', 'spec-preview', ...ref);
-  const invoke = (args, overrides) => spawnSync(process.execPath, args, {
-    cwd, env: { ...env, ...overrides }, encoding: 'utf8', timeout: 15_000,
+  const invoke = (args, overrides, input) => spawnSync(process.execPath, args, {
+    cwd, env: { ...env, ...overrides }, input, encoding: 'utf8', timeout: 15_000,
   });
   const run = (command, overrides, ...args) => invoke([cli, command, ...ref, ...args], overrides);
   const archive = files => invoke([closeout, ...ref, JSON.stringify(files)]);
-  return { env, home, directory, run, archive };
+  const changes = (input, ...args) => invoke([cli, 'changes', ...ref, ...args], {}, input);
+  return { env, home, directory, run, archive, changes };
 }
 
 function stdoutOf(result) {
@@ -235,20 +236,21 @@ test('S5 已确认预览变更后旧锁失效', (t) => {
   const [, sha256, specSha256] = /sha256:([a-f0-9]{64}) spec-sha256:([a-f0-9]{64})/.exec(lock);
   const frozen = join(directory, 'plan-v2.json');
   const frozenBytes = readFileSync(frozen);
-  assert.deepEqual(JSON.parse(stdoutOf(run('changes', {}, '2', sha256, specSha256))), [
+  const published = specFixture + lock;
+  assert.deepEqual(JSON.parse(stdoutOf(session.changes(published, '2', sha256, specSha256))), [
     { id: 'task-note', kind: 'page', change: 'added' },
     { id: 'submit-note', kind: 'step', change: 'added' },
     { id: 'persist-note', kind: 'backend', change: 'added' },
   ]);
   const wrongSha = (sha256[0] === '0' ? '1' : '0') + sha256.slice(1);
-  rejectsWith(run('changes', {}, '2', wrongSha, specSha256), 'PreviewLockMismatch');
+  rejectsWith(session.changes(published, '2', wrongSha, specSha256), 'PreviewLockMismatch');
   const wrongSpecSha = (specSha256[0] === '0' ? '1' : '0') + specSha256.slice(1);
-  rejectsWith(run('changes', {}, '2', sha256, wrongSpecSha), 'PreviewLockMismatch');
+  rejectsWith(session.changes(published, '2', sha256, wrongSpecSha), 'PreviewLockMismatch');
 
   const v3 = { ...JSON.parse(frozenBytes), version: 3 };
   writeFileSync(join(directory, 'plan.json'), JSON.stringify(v3, null, 2) + '\n');
   assert.deepEqual(readFileSync(frozen), frozenBytes);
-  rejectsWith(run('changes', {}, '2', sha256, specSha256), 'PreviewLockMismatch');
+  rejectsWith(session.changes(published, '2', sha256, specSha256), 'PreviewLockMismatch');
   const check = checkPreviewTickets(session, join(directory, 'plan.json'), lock, ['extra-note']);
   const errors = ticketErrors(check, 1);
   assert.equal(errors.length, 1, errors.join('\n'));

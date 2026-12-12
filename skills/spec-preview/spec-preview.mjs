@@ -14,11 +14,12 @@
 //   PARAM: feedback、as-built 为文件路径；verdicts、items 为 JSON 数组。
 //   PARAM: restore 的 files 为两份已下载附件的路径数组。
 //   PARAM: SMYW_DIR 指向 smyw Skill 目录，缺省 ~/.agents/skills/smyw。
-//   PARAM: Preview: v<N> sha256:<hex> 为 Spec 锁定行；票头 Preview: 列改动项 id。
+//   PARAM: changes 还需 spec-sha256 与标准输入中的已发布 Markdown 原文，锁行须匹配 confirm 输出。
 //   PARAM: Issue 规模标签为 scope:bug、scope:small、scope:mmf。
 // L6
 //   CHAIN: 校验位置参数 → 调用唯一命令单元 → 编码返回值或报告错误。
 // ==========================================================================
+import { readFileSync } from 'node:fs';
 import { init } from './commands/init.mjs';
 import { runInitDesign } from './commands/init-design.mjs';
 import { runRefreshDesign } from './commands/refresh-design.mjs';
@@ -46,7 +47,7 @@ const signatures = {
   build:            { run: build,            args: ['ref'],                              format: String },
   confirm:          { run: confirm,          args: ['ref', 'feedback'],                  format: formatLock },
   corpus:           { run: corpus,           args: ['ref'],                              format: JSON.stringify },
-  changes:          { run: changes,          args: ['ref', 'dual-lock'],                 format: JSON.stringify },
+  changes:          { run: changes,          args: ['ref', 'dual-lock', 'body'],         format: JSON.stringify },
   compare:       { run: compare,       args: ['ref', 'lock', 'as-built', 'verdicts'], format: String },
   delta:         { run: delta,         args: ['ref', 'items'],                     format: String },
   rekey:         { run: rekey,         args: ['ref', 'ref'] },
@@ -73,6 +74,14 @@ function readDualLock(rawVersion, sha256, specSha256) {
   return { ...base, specSha256 };
 }
 
+function readPublishedBody() {
+  const text = process.stdin.isTTY ? '' : readFileSync(0, 'utf8');
+  if (!text.trim()) {
+    throw new PreviewError('BLOCKED', 'changes 缺少已发布正文。请从标准输入传入 Linear GraphQL 的 description 原文。');
+  }
+  return text;
+}
+
 function readArray(value, name) {
   let parsed;
   try {
@@ -90,6 +99,7 @@ const parameters = {
   'optional-app-dir': { words: ['[app-dir]'], optional: true, read: (appDir = '') => String(appDir) },
   lock: { words: ['version', 'sha256'], read: readLock },
   'dual-lock': { words: ['version', 'sha256', 'spec-sha256'], read: readDualLock },
+  body: { words: [], read: readPublishedBody },
   feedback: { words: ['feedback'], read: String },
   'as-built': { words: ['as-built'], read: String },
   verdicts: { words: ['verdicts-json'], read: value => readArray(value, 'verdicts') },

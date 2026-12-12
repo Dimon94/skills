@@ -630,8 +630,10 @@ function decide(lane, target, facts) {
     if (!previous?.approval || lane.stage !== 'merge_confirmed') {
       add('merge-confirmed', '缺合入确认', 'human', `ap set-stage --id ${lane.id} --stage merge_confirmed`);
     }
-    const close = `ap set-stage --id ${lane.id} --stage done`;
-    if (previous?.key?.head && lane.tree && !facts.landedIn()) {
+    const flags = facts.keepFlags.map(key => `--${key}`).join(' ');
+    const options = flags ? ` ${flags} --reason ${shellArg(facts.keepReason, 'KEEP_REASON')}` : '';
+    const close = `ap set-stage --id ${lane.id} --stage done${options}`;
+    if (previous?.key?.head && lane.tree && !facts.landedIn(previous.key.head)) {
       add('landed', `${lane.tree.target} 尚未包含送审提交 ${previous.key.head}`, 'mmf', close);
     }
     if (facts.closeError) add('landed', facts.closeError, 'mmf', close);

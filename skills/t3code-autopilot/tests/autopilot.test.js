@@ -91,7 +91,7 @@ function harness(threads = {}, owner = EPIC_OWNER) {
       scenarios: ids.map(id => ({ id })), checks: ['Standards', 'Spec'].map(name => ({ name, status: 'pass', source: 'receipt' })) }),
     mapFrontier: () => ({ frontier: [] }),
     resolveRole: (key) => key.split('.').reduce((object, part) => object?.[part], ROLES),
-    ownedTree: (repo, worktree, base) => ({ repo, path: worktree, ref: 'refs/heads/t3/x', target: `refs/heads/${base}` }),
+    ownedTree: (repo, worktree, base) => ({ repo, path: worktree, ref: 'refs/heads/feat/delivery', target: `refs/heads/${base}` }),
     retireTree: (tree) => { calls.retire.push(tree.path); },
     ensureSentinel: (opts) => { sentinelAlive = true; calls.sentinelEnsure.push(opts); return { label: `com.dverity.t3code-autopilot.t3code.${opts.threadId}`, log: '/tmp/s.log', already_running: false, pid: 42 }; },
     sentinelRegistered: () => sentinelAlive,
@@ -911,6 +911,7 @@ test('S8 MMF 关闭保留项分别控制 issue 与树，delivery 读回理由且
     e.submit(); e.approve(); e.confirm();
     const keep = { issue: flags.includes('--keep-issue-open') ? reason : null, tree: flags.includes('--keep-tree') ? reason : null };
     blocked(() => h.stage('done', ...flags), 'landed', 'mmf', /reason/);
+    blocked(() => h.stage('done', flags[0], 'false', '--reason', reason), 'landed', 'mmf', /不接受值/);
     const done = h.stage('done', ...flags, '--reason', reason).output;
     assert.equal(done.stage, 'done');
     assert.ok(done.delivery.closedAt);
@@ -935,7 +936,7 @@ test('S8 done 一次列出缺合入确认与缺落地证据', () => {
   assert.deepEqual(h.calls.retire, []);
 });
 
-test('S9 工作树提交变化时先阻止关闭，修复后原确认可重放', t => {
+test('S9 工作树提交或分支归属变化时拒绝写 done，恢复后可重放', t => {
   const { h, submit, approve, confirm, close, git, repo, head } = stopTurn(t);
   submit(); approve(); confirm();
   git('branch', 'main', head);
@@ -949,6 +950,11 @@ test('S9 工作树提交变化时先阻止关闭，修复后原确认可重放',
   assert.deepEqual(h.writes(), [['DD-850', 'review']]);
   assert.deepEqual(h.calls.retire, []);
   git('reset', '--hard', head);
+  git('branch', '-m', 'feat/renamed');
+  blocked(close, 'landed', 'mmf', /工作树或分支归属已变化/);
+  assert.equal(readText(h.ledger), before);
+  assert.deepEqual(h.writes(), [['DD-850', 'review']]);
+  git('branch', '-m', 'feat/delivery');
   assert.equal(close().stage, 'done');
   assert.deepEqual(h.writes(), [['DD-850', 'review'], ['DD-850', 'done']]);
 });

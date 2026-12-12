@@ -256,18 +256,26 @@ function collectCloseFacts(lane, flags, deps, facts) {
   if (delivery?.closedAt) return facts;
   const head = delivery?.key?.head;
   const contained = head && lane.tree && deps.landed(lane.tree, head);
-  facts.landedIn = () => contained === true;
+  facts.landedIn = value => value === head && contained === true;
   const pending = delivery?.pending?.target === 'done' ? delivery.pending : null;
+  facts.keepFlags = ['keep-tree', 'keep-issue-open'].filter(key => Object.hasOwn(flags, key));
+  facts.keepReason = typeof flags.reason === 'string' ? flags.reason.trim() : '';
   try {
+    const invalid = facts.keepFlags.find(key => flags[key] !== true);
+    if (invalid) throw new Error(`--${invalid} 不接受值`);
+    if (facts.keepFlags.length && !facts.keepReason) throw new Error('保留选项需要 --reason "<原因>"');
     const requested = { tree: keepReason(flags, 'keep-tree'), issue: keepReason(flags, 'keep-issue-open') };
     const kept = requested.tree || requested.issue ? requested : null;
     if (pending && kept && (kept.tree !== pending.kept?.tree || kept.issue !== pending.kept?.issue)) {
+      facts.keepFlags = [];
       throw new Error('关闭已开始，请用原保留选项或省略保留选项重试');
     }
     facts.kept = pending ? pending.kept : kept;
     if (contained && delivery.approval && lane.stage === 'merge_confirmed' && !facts.kept?.tree &&
-        (!pending || fs.existsSync(lane.tree.path)) && deps.gitHead(lane.tree).head !== head) {
-      throw new Error('任务分支已变化，请恢复送审提交再回收');
+        (!pending || fs.existsSync(lane.tree.path))) {
+      const local = deps.gitHead(lane.tree);
+      if (local.head !== head) throw new Error('任务分支已变化，请恢复送审提交再回收');
+      if (`refs/heads/${local.branch}` !== lane.tree.ref) throw new Error('任务工作树或分支归属已变化');
     }
   } catch (error) {
     facts.closeError = error.message;

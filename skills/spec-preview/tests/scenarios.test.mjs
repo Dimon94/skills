@@ -185,15 +185,16 @@ test('S3 拒绝未处理的必须改与未绑定当前版本的确认', (t) => {
   }
 });
 
-function checkPreviewTickets({ home, env }, source, lock, claims) {
+function checkPreviewTickets({ home, env }, source, lock, claims, confirmed = specFixture) {
   const specPath = join(home, 'spec.md');
+  const confirmedPath = join(home, 'confirmed.md');
   const ticketsPath = join(home, 'tickets.md');
-  const transitions = claims.map((_, index) => `T${index + 1}`);
-  writeFileSync(specPath, `## Business Flow\n${transitions.join('\n')}\n## Dependencies\n- ${lock}\n`);
+  writeFileSync(confirmedPath, confirmed);
+  writeFileSync(specPath, `${confirmed}- ${lock}\n`);
   writeFileSync(ticketsPath, claims.map((claim, index) =>
-    `## DD-${index + 1}: 草稿\n- Owns: ${transitions[index]}\n- Blocked by: None\n- Preview: ${claim}\n`).join('\n'));
+    `## DD-${index + 1}: 草稿\n- Owns: T${index + 1}\n- Blocked by: None\n- Preview: ${claim}\n`).join('\n'));
   const checker = join(repo, 'skills/to-tickets/scripts/check-tickets.js');
-  return spawnSync(process.execPath, [checker, '--preview', source, specPath, ticketsPath], {
+  return spawnSync(process.execPath, [checker, '--preview', source, '--confirmed', confirmedPath, specPath, ticketsPath], {
     cwd: repo, env, encoding: 'utf8', timeout: 15_000,
   });
 }
@@ -209,8 +210,13 @@ test('S4 拆票拒绝漏认领、重复认领与未知改动项', (t) => {
   const session = previewSession(t);
   const source = join(session.home, 'plan-v1.json');
   writeFileSync(source, fixture);
-  const lock = `Preview: v1 sha256:${createHash('sha256').update(fixture).digest('hex')}`;
-  const check = claims => checkPreviewTickets(session, source, lock, claims);
+  const sha256 = createHash('sha256').update(fixture).digest('hex');
+  const check = claims => {
+    const transitions = claims.map((_, index) => `T${index + 1}`);
+    const confirmed = `## Business Flow\n${transitions.join('\n')}\n## Dependencies\n`;
+    const specSha256 = createHash('sha256').update(confirmed).digest('hex');
+    return checkPreviewTickets(session, source, `Preview: v1 sha256:${sha256} spec-sha256:${specSha256}`, claims, confirmed);
+  };
   assert.deepEqual(ticketErrors(check(['task-note', 'submit-note', 'persist-note']), 0), []);
 
   const cases = [

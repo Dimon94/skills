@@ -4,12 +4,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
-  META_CHANGE, activeNodes, assessGraph, assessFreeze, createEmptyGraph, draftProject,
-  formatBasis, loadGraph, lockedNodes, recordChange, saveGraph
+  META_CHANGE, activeNodes, assessGraph, assessFreeze, assertDistinctPremises, createEmptyGraph, draftProject,
+  formatBasis, loadGraph, lockedNodes, matchesFrozenAssessment, nextEvidenceId, recordChange, saveGraph
 } from './lib.mjs';
-import { encodeJson, withProjectLock, writeJsonAtomic } from './project-files.mjs';
+import { encodeJson, frozenEpoch, withProjectLock, writeJsonAtomic } from './project-files.mjs';
 import { exportMarkdown } from './export-md.mjs';
 
 export const CONFIG_FILE = join(homedir(), '.config', 'toc-causal', 'config.json');
@@ -136,8 +136,8 @@ export function kbInit({ project: input, title, goal, fromGraph }) {
     graph = createEmptyGraph({ id: project, title, goal });
   }
 
-  mkdirSync(join(pDir, 'epochs'), { recursive: true });
   saveGraph(dPath, graph);
+  mkdirSync(join(pDir, 'epochs'), { recursive: true });
   const index = {
     project,
     title: graph.title,
@@ -296,7 +296,7 @@ export function listVerifications({ project, epochId }) {
   return consistentRead(projectDir(project), state => readHistory(state, findEpoch(state.index, epochId)).history);
 }
 
-function deriveDraft(frozenGraph, draft, record, verification) {
+function deriveDraft(frozenGraph, draft, record, verification, { replayLegacy = false } = {}) {
   const { id: targetId } = record;
   const { outcome, verifiedAt: now } = verification;
   const nextDraft = structuredClone(frozenGraph);
@@ -316,7 +316,7 @@ function deriveDraft(frozenGraph, draft, record, verification) {
         n.archived = true;
         n.evidence = n.evidence || [];
         n.evidence.push({
-          id: `ev-verify-${targetId}`,
+          id: replayLegacy ? `ev-verify-${targetId}` : nextEvidenceId(nextDraft, `ev-verify-${targetId}`),
           source: `${targetId} 验真(resolved)`,
           summary: verification.evidence,
           author: 'agent'
@@ -371,7 +371,7 @@ function readFrozenGraph(pDir, record) {
   if (!Array.isArray(graph?.nodes) || !Array.isArray(graph.edges) || graph.version !== record.graphVersion) throw invalid();
   const { constraints, injections } = lockedNodes(graph);
   if (!constraints.length || !injections.length || !isDeepStrictEqual(constraints, record.constraints) ||
-      !isDeepStrictEqual(injections, record.injections)) throw invalid();
+      !isDeepStrictEqual(injections, record.injections) || !matchesFrozenAssessment(graph, record)) throw invalid();
   return graph;
 }
 
@@ -379,7 +379,7 @@ function readFrozenGraph(pDir, record) {
 function legacyFingerprint(frozen, draft, record, verification) {
   const at = draft.history[frozen.history.length]?.at;
   if (!validTime(at)) throw draftConflict(record.project);
-  const original = deriveDraft(frozen, frozen, record, verification);
+  const original = deriveDraft(frozen, frozen, record, verification, { replayLegacy: true });
   original.history.at(-1).at = at;
   if (verification.outcome === 'resolved' && !isDeepStrictEqual(original.edges, draft.edges)) {
     const archived = new Set(record.constraints.map(n => n.id));
@@ -446,11 +446,12 @@ function appendVerification(state, meta, observation, replace) {
   const { pDir, index } = state;
   const epoch = readHistory(state, meta);
   const { paths, record, history, raw } = epoch;
+  const frozen = readFrozenGraph(pDir, record);
   const key = observationKey(observation);
   const prior = history.find(v => observationKey(v) === key);
   if (prior) return prior;
 
-  const frozen = readFrozenGraph(pDir, record);
+  assertDistinctPremises(frozen);
   const draftText = optional(paths.draft);
   const draft = parse(draftText, paths.draft);
   checkDraft(index, draft, frozen, epoch);
@@ -491,10 +492,12 @@ export function kbVerify({ project, epochId, outcome, evidence, note = '' }) {
     if (existsSync(pending)) {
       const { plan, hash } = parse(read(pending), pending) ?? {};
       if (!plan || hash !== sha256(JSON.stringify(plan)) || plan.epochId !== targetId ||
-          !sameProject(plan.next?.index?.project, pDir) || plan.next.index.currentEpoch !== targetId) {
+          !sameProject(plan.next?.index?.project, pDir) || plan.next.index.currentEpoch !== targetId ||
+          plan.next.record?.id !== targetId) {
         throw new Error(`项目 ${project} 提交凭据冲突，请核对 ${pending}。`);
       }
       if (observationKey(plan.next.receipt) !== observationKey(observation)) throw pendingError(project);
+      assertDistinctPremises(readFrozenGraph(pDir, plan.next.record));
       publish(pDir, plan, replace, true);
       verification = plan.next.receipt;
       index = plan.next.index;
@@ -526,6 +529,16 @@ export function readProjectEpochs(graphPath, epochId) {
 
 export function loadEpochSnapshot(pDir, epochId) {
   return consistentRead(pDir, ({ index }) => snapshot(pDir, index, epochId));
+}
+
+// 直接打开冻结图与从草稿切换到历史共用同一份判断，包括未记录的旧纪元。
+export function readGraphView(path) {
+  const abs = resolve(path);
+  const epoch = frozenEpoch(abs);
+  if (!epoch || basename(epoch.file) !== 'graph.json') return loadGraph(abs);
+  const view = loadEpochSnapshot(epoch.pDir, epoch.epochId);
+  if (!view) throw new Error(`未登记的纪元 ${epoch.epochId}，请核对 ${epoch.pDir} 的项目索引。`);
+  return { abs, dir: dirname(abs), ...view };
 }
 
 export function formatKbStatus(project) {

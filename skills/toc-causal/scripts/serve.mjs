@@ -20,7 +20,8 @@ import {
 } from './lib.mjs';
 import { buildMermaid, exportMarkdown } from './export-md.mjs';
 import { computeSugiyamaLayout } from './layout.mjs';
-import { readProjectEpochs } from './kb.mjs';
+import { readGraphView, readProjectEpochs } from './kb.mjs';
+import { assertWritableOutput } from './project-files.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const APP_HTML = join(__dirname, '..', 'assets', 'app.html');
@@ -56,7 +57,7 @@ function readCanvasGraph(absGraph, epochs) {
   if (epoch && !project?.view) {
     return { status: 404, error: `找不到历史纪元 ${epoch}，请检查项目的冻结记录。` };
   }
-  const { graph, record = null } = project ? project.view : loadGraph(absGraph);
+  const { graph, record = null } = project ? project.view : readGraphView(absGraph);
   return { graph, record, project };
 }
 
@@ -293,13 +294,14 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true, s
           const view = readCanvasGraph(absGraph, epochs);
           if (view.error) return sendJson(res, view.status, { error: view.error });
           const { graph, record } = view;
-          const errs = validateGraph(graph);
+          const errs = record ? [] : validateGraph(graph);
           if (errs.length) {
             sendJson(res, 400, { error: 'Validation failed', details: errs });
             return;
           }
           const md = exportMarkdown(graph);
           const outPath = join(graphDir, record ? `${graph.id}.${record.id}.md` : `${graph.id}.md`);
+          assertWritableOutput(outPath);
           writeFileSync(outPath, md, 'utf8');
           sendJson(res, 200, { ok: true, path: outPath, markdown: md });
         } catch (err) {

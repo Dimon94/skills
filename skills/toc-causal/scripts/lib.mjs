@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { withProjectLock, writeJsonAtomic } from './project-files.mjs';
+import { assertWritableOutput, withProjectLock, writeJsonAtomic } from './project-files.mjs';
 
 const loadedDrafts = new WeakMap();
 export const META_CHANGE = '原地更新图谱标题/目标';
@@ -97,6 +97,8 @@ export function recordChange(graph, summary, at = new Date().toISOString()) {
 // IN: 知识库编辑沿用 loadGraph 返回的对象。FAIL: 拒绝覆盖读入后已变更的工作稿。
 export function saveGraph(filePath, graph, changeSummary, { resetLayout = false } = {}) {
   const abs = resolve(filePath);
+  assertWritableOutput(abs);
+  assertDistinctPremises(graph);
   const dir = draftProject(abs);
   const target = dir ? join(dir, 'draft', 'graph.json') : abs;
   const loaded = loadedDrafts.get(graph);
@@ -183,7 +185,15 @@ function detectQuotientCycle(nodes, edges, groups) {
   return detectCycleFromAdj(qIds, adj);
 }
 
-function validateEdges(edges, nodeMap) {
+const repeatedPremise = edge => Array.isArray(edge.from) && new Set(edge.from).size !== edge.from.length;
+const repetition = edge => `连线 ${edge.id} 的前提重复`;
+
+export function assertDistinctPremises(graph) {
+  const edge = graph.edges.find(repeatedPremise);
+  if (edge) throw new Error(`${repetition(edge)}，请在草稿副本中核对不同的前提后重试。`);
+}
+
+function validateEdges(edges, nodeMap, { allowRepeated = false } = {}) {
   const errors = [];
   const edgeIds = new Set();
   const connected = new Set();
@@ -200,7 +210,7 @@ function validateEdges(edges, nodeMap) {
     if (!Array.isArray(e.from) || e.from.length === 0) {
       errors.push(`连线 ${e.id} 缺少 from 节点数组。`);
     } else {
-      if (new Set(e.from).size !== e.from.length) errors.push(`连线 ${e.id} 的前提重复，请保留不同的节点。`);
+      if (!allowRepeated && repeatedPremise(e)) errors.push(`${repetition(e)}，请保留不同的节点。`);
       if (e.gate === 'and' && e.from.length < 2) {
         errors.push(`连线 ${e.id} 为 AND 门，但 from 仅有 ${e.from.length} 个原因（至少需要 2 个）。`);
       }
@@ -225,7 +235,7 @@ function validateEdges(edges, nodeMap) {
 
 /**
  * @typedef {{id: string, from: string[], to: string, gate: 'and'|'single', note?: string}} Edge
- * @typedef {{edge: Edge, state: 'joint'|'single'} |
+ * @typedef {{edge: Edge, state: 'joint'|'single'|'unavailable'} |
  *   {edge: Edge, state: 'review', inactive: Array<{id: string, reason: 'refuted'|'archived'}>}} Relation
  */
 
@@ -238,11 +248,18 @@ function validateEdges(edges, nodeMap) {
  */
 export function analyzeRelations(graph) {
   const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
-  const { errors } = validateEdges(graph.edges, nodes);
+  const { errors } = validateEdges(graph.edges, nodes, { allowRepeated: true });
   if (errors.length) throw new Error(errors.join('\n'));
+  return classifyRelations(graph.edges, nodes);
+}
 
+function classifyRelations(edges, nodes) {
   const relations = new Map();
-  for (const edge of graph.edges) {
+  for (const edge of edges) {
+    if (repeatedPremise(edge)) {
+      relations.set(edge.id, { edge, state: 'unavailable' });
+      continue;
+    }
     if (inactiveReason(nodes.get(edge.to))) continue;
     const inactive = [];
     for (const id of edge.from) {
@@ -270,6 +287,7 @@ export function formatRelation(graph, edge, relations) {
   const sources = edge.from.join(' 且 ');
   const original = `原条件 ${sources}，目标 ${edge.to}`;
   if (!relation) return `仅保留历史。${original}`;
+  if (relation.state === 'unavailable') return `${repetition(edge)}，不能用于推导。${original}`;
   const assumptions = graph.nodes.filter((n) => n.status === 'assumption' && !n.archived && edge.from.includes(n.id));
   const pending = assumptions.length ? `（${assumptions.map((n) => n.id).join('、')} 待验证假设）` : '';
   if (relation.state === 'review') {
@@ -279,7 +297,19 @@ export function formatRelation(graph, edge, relations) {
 }
 
 export function validateGraph(graph, { allowIsolated = false } = {}) {
+  return inspectGraph(graph, { allowIsolated }).errors;
+}
+
+// 画布重启时仍要能检查未接完的草稿，并从旧项目切换到只读历史。
+export function canvasErrors(graph) {
+  const { nodes, errors } = inspectGraph(graph, { allowRepeated: true });
+  return nodes ? [] : errors;
+}
+
+// 接线未完仍可读原边。只有整图合法时才能沿路径判断痛点和定稿。
+function inspectGraph(graph, { allowIsolated = false, allowRepeated = false } = {}) {
   const errors = [];
+  const incomplete = [];
   if (!graph.title || !String(graph.title).trim()) errors.push('图谱缺少 title。');
   if (!graph.goal || !String(graph.goal).trim()) errors.push('图谱缺少 goal。');
 
@@ -309,7 +339,7 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
   }
 
   const active = activeNodes(graph);
-  const { errors: edgeErrors, connected } = validateEdges(graph.edges, nodeMap);
+  const { errors: edgeErrors, connected } = validateEdges(graph.edges, nodeMap, { allowRepeated });
   errors.push(...edgeErrors);
 
   const cycle = !edgeErrors.length && detectCycle(graph.nodes, graph.edges);
@@ -320,7 +350,7 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
   if (!edgeErrors.length && !allowIsolated && active.length > 1) {
     const isolated = active.filter((n) => !connected.has(n.id)).map((n) => n.id);
     if (isolated.length > 0) {
-      errors.push(`存在孤立活跃节点：${isolated.join(', ')}；请用 edge add 接入因果链或归档。`);
+      incomplete.push(`存在孤立活跃节点：${isolated.join(', ')}；请用 edge add 接入因果链或归档。`);
     }
     const activeIds = new Set(active.map((n) => n.id));
     const undirected = new Map([...activeIds].map((id) => [id, new Set()]));
@@ -359,7 +389,7 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
         const compHasCore = comp.some((id) => nodeMap.get(id)?.kind === 'core_problem');
         const compHasFrt = comp.some((id) => frtKinds.has(nodeMap.get(id)?.kind));
         if (hasCore && compHasFrt && !compHasCore) {
-          errors.push(
+          incomplete.push(
             `破局/结果分支 [${comp.join(', ')}] 与核心卡点互不连通，形成孤岛子图；请用 edge add 补齐因果桥接边（如 core_problem -> injection）将全图串通。`
           );
         }
@@ -441,7 +471,7 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
     }
   }
 
-  return errors;
+  return { errors: [...errors, ...incomplete], nodes: errors.length ? null : nodeMap };
 }
 
 export function lockedNodes(graph) {
@@ -469,6 +499,26 @@ function claim(edge, nodes) {
     from: [...edge.from].sort().map(proposition), to: proposition(edge.to) };
 }
 
+// 编号跨节点引用，归档后也不能复用。旧资料的重号保留在原节点，不能按编号猜来源。
+function evidenceIndex(graph) {
+  const index = new Map();
+  for (const node of graph.nodes) {
+    if (!Array.isArray(node.evidence)) continue;
+    for (const ev of node.evidence) {
+      if (clean(ev?.id)) index.set(ev.id, index.has(ev.id) ? null : ev);
+    }
+  }
+  return index;
+}
+
+export function nextEvidenceId(graph, prefix, sequence = 0) {
+  const index = evidenceIndex(graph);
+  if (!sequence && !index.has(prefix)) return prefix;
+  let n = sequence || 1;
+  while (index.has(`${prefix}-${n}`)) n++;
+  return `${prefix}-${n}`;
+}
+
 /** 只在目标节点追加证据。未指明关系的材料不承担因果支持。 */
 export function addEvidence(graph, nodeId, { source, summary, author = 'agent', supportsEdge }) {
   const nodes = new Map(graph.nodes.map(n => [n.id, n]));
@@ -476,7 +526,8 @@ export function addEvidence(graph, nodeId, { source, summary, author = 'agent', 
   if (!node) throw new Error(`找不到节点 ${nodeId}，请核对目标节点编号。`);
   if (!clean(source) || !clean(summary)) throw new Error(`节点 ${nodeId} 需要非空的 --source 来源和 --summary 事实摘要。`);
   const evidence = node.evidence ?? [];
-  const item = { id: `ev-${nodeId}-${evidence.length + 1}`, source: clean(source), summary: clean(summary), author };
+  const id = nextEvidenceId(graph, `ev-${nodeId}`, evidence.length + 1);
+  const item = { id, source: clean(source), summary: clean(summary), author };
   if (supportsEdge !== undefined) {
     const edge = graph.edges.find(e => e.id === clean(supportsEdge));
     if (!edge || edge.to !== nodeId) throw new Error(`请把 --supports-edge ${supportsEdge} 改为指向 ${nodeId} 的现有连线编号。`);
@@ -502,11 +553,10 @@ export function describeEvidence(graph, ev) {
 
 // 原图已通过环路和引用校验。每个节点只保留一条最强解释，旁支只须核实事实，
 // 核心路径上的中间推导必须连同上游缺口一起传递。暂停的边不进入候选路径。
-function explainPains(graph, relations) {
-  const nodes = new Map(graph.nodes.map(n => [n.id, n]));
+function explainPains(graph, nodes, relations) {
   const incoming = new Map();
   for (const { edge, state } of relations.values()) {
-    if (state === 'review') continue;
+    if (state !== 'single' && state !== 'joint') continue;
     if (!incoming.has(edge.to)) incoming.set(edge.to, []);
     incoming.get(edge.to).push(edge);
   }
@@ -573,13 +623,46 @@ function coverage(pains, coreCount) {
     ratio: pains.length ? coveredUdes / pains.length : null };
 }
 
+// 首版判断的路径、引用和暂停条件。后续改判须另分版本，历史核对不能跟随新规则。
+function evidencePathsV1(graph) {
+  const { errors, nodes } = inspectGraph(graph);
+  const relations = nodes ? classifyRelations(graph.edges, nodes) : new Map();
+  const review = nodes ? [...relations.values()].filter(r => r.state === 'review') : null;
+  const paths = errors.length ? [] : explainPains(graph, nodes, relations);
+  const index = evidenceIndex(graph);
+  const ambiguous = unique(paths.flatMap(p => p.evidenceIds)).filter(id => !index.get(id));
+  if (ambiguous.length) errors.push(`证据编号 ${ambiguous.join('、')} 重复，请核对原始材料，在草稿中区分编号后重试。`);
+  return { errors, relations, review, pains: errors.length ? [] : paths };
+}
+
+// 只核对已保存的结构化事实。旧纪元无判断时仅核对原图，不生成分类或解释。
+export function matchesFrozenAssessment(graph, record) {
+  if (!Object.hasOwn(record, 'assessment')) return !inspectGraph(graph, { allowRepeated: true }).errors.length;
+  const a = record.assessment;
+  const texts = values => Array.isArray(values) && values.every(value => clean(value));
+  if (!a || !Array.isArray(a.pains) || !a.pains.length || !texts(a.gaps) || !texts(a.warnings) ||
+      !isDeepStrictEqual(a.errors, []) || !isDeepStrictEqual(a.blockers, []) ||
+      typeof a.coverageGap !== 'string' || Boolean(a.coverageGap) !== Boolean(clean(record.forceReason))) return false;
+
+  const { errors, review, pains: paths } = evidencePathsV1(graph);
+  if (errors.length || a.pains.length !== paths.length ||
+      !isDeepStrictEqual(a.review, review) || a.warnings.length !== review.length) return false;
+  for (const [i, path] of paths.entries()) {
+    const pain = a.pains[i];
+    if (pain?.id !== path.id || pain.label !== path.label || pain.kind !== path.kind ||
+        !texts(pain.reasons) || !pain.reasons.length || !isDeepStrictEqual(pain.evidenceIds, path.evidenceIds)) return false;
+  }
+  const counts = coverage(a.pains, record.constraints.length);
+  return isDeepStrictEqual(record.udeCoverage, counts) && Boolean(a.coverageGap) === (counts.ratio < 0.7);
+}
+
 export function computeUdeCoverage(graph) {
   return assessGraph(graph).udeCoverage;
 }
 
 /** 从原图读取全部痛点。格式错误时不产生覆盖数字，读图阶段不判断方案和验收标准。 */
 export function assessGraph(graph) {
-  const errors = validateGraph(graph);
+  const { errors, relations, review, pains } = evidencePathsV1(graph);
   const { constraints, injections } = lockedNodes(graph);
   const blockers = [];
   const gaps = [];
@@ -588,9 +671,6 @@ export function assessGraph(graph) {
   if (!injections.length) blockers.push('请补充一个活跃的破局动作（injection）。');
   const missing = injections.filter(n => !clean(n.subordinate)).map(n => n.id);
   if (missing.length) gaps.push(`${missing.join('、')} 停做或降速安排未记录，请补充要暂停或放慢的工作。`);
-  const relations = errors.length ? new Map() : analyzeRelations(graph);
-  const review = [...relations.values()].filter(r => r.state === 'review');
-  const pains = errors.length ? [] : explainPains(graph, relations);
   const udeCoverage = errors.length ? null : coverage(pains, constraints.length);
   let coverageGap = '';
   if (udeCoverage?.totalUdes === 0) {
@@ -600,7 +680,7 @@ export function assessGraph(graph) {
     const { coveredUdes, totalUdes, ratio } = udeCoverage;
     coverageGap = `核心卡点仅覆盖 ${coveredUdes}/${totalUdes}（${percent(ratio)}%），低于 70%。请继续查找共同原因，若确属独立问题，请说明理由。`;
   }
-  const warnings = review.map(r =>
+  const warnings = (review ?? []).map(r =>
     `连线 ${r.edge.id} 待复核。${reviewReasons(r, graph)}，暂停这条对 ${r.edge.to} 的解释。请核对原前提或另找原因。`);
   return { relations, errors, udeCoverage, pains, review, constraints, injections, gaps, blockers, coverageGap, warnings };
 }
@@ -693,6 +773,7 @@ export function projectCollapsedGraph(graph, relations = analyzeRelations(graph)
   const edges = [];
   const review = [];
   for (const relation of relations.values()) {
+    if (relation.state === 'unavailable') continue;
     if (relation.state === 'review') {
       review.push(relation);
       continue;
@@ -710,13 +791,16 @@ const classification = { supported: '有证据支持', pending: '待核', unexpl
 
 /** 只格式化已作出的判断。旧纪元没有判断时不得按新规则补算。 */
 export function formatBasis(graph, assessment, { freeze, compact = false, warningPrefix = '' } = {}) {
-  if (!assessment) return { summary: '当时的痛点判断 Unknown', lines: ['此纪元未记录痛点分类和依据。'], attention: true };
+  if (!assessment) {
+    const unavailable = graph.edges.filter(repeatedPremise).map(e => `${repetition(e)}，不能用于推导。`);
+    return { summary: '当时的痛点判断 Unknown', lines: ['此纪元未记录痛点分类和依据。', ...unavailable], attention: true };
+  }
   const { constraints, injections, pains, udeCoverage: cov, blockers, gaps, coverageGap, warnings } = assessment;
   const counts = Object.entries(classification).map(([kind, label]) =>
     `${label} ${pains.filter(p => p.kind === kind).length}`).join('　');
   const summary = !cov ? '图谱有误，结构覆盖无法计算' : !cov.totalUdes ? '没有记录痛点，结构覆盖无法计算'
     : `结构覆盖 ${cov.coveredUdes}/${cov.totalUdes}　${counts}`;
-  const evidence = new Map(activeNodes(graph).flatMap(n => Array.isArray(n.evidence) ? n.evidence.map(e => [e.id, e]) : []));
+  const evidence = evidenceIndex(graph);
   const lines = [];
   const problems = freeze ? freeze.reasons || [] : [...blockers, coverageGap].filter(Boolean);
   if (problems.length) lines.push((coverageGap ? warningPrefix : '') + '暂不能定稿。' + problems.join(' '));
@@ -736,9 +820,10 @@ export function formatBasis(graph, assessment, { freeze, compact = false, warnin
   lines.push(`核心卡点：${core.join('、') || '未记录'}。破局动作：${actions.join('、') || '未记录'}。`, ...gaps);
   const ids = unique(pains.flatMap(p => p.evidenceIds));
   const sources = [];
-  for (const id of ids.length ? ids : evidence.keys()) {
+  const materials = ids.length ? ids : unique(activeNodes(graph).flatMap(n => Array.isArray(n.evidence) ? n.evidence.map(e => e?.id) : []));
+  for (const id of materials) {
     const ev = evidence.get(id);
-    const source = `[${id}] ${ev?.source || '来源未记录'}`;
+    const source = `[${id}] ${ev === null ? '编号重复，来源不明' : ev?.source || '来源未记录'}`;
     if (!compact && ids.length && ev?.supportsEdge) lines.push(`${source} · ${ev.summary}`);
     else sources.push(source);
   }
@@ -748,19 +833,20 @@ export function formatBasis(graph, assessment, { freeze, compact = false, warnin
   return { summary, lines, attention: Boolean(problems.length || gaps.length || warnings.length || pains.some(p => p.kind !== 'supported')) };
 }
 
-export function formatStatusSummary(graph) {
+export function formatStatusSummary(graph, record) {
   const active = activeNodes(graph);
   const openAssumptions = active.filter(n => n.status === 'assumption');
   const openInbox = (graph.annotations || []).filter(a => a.status === 'open');
   const openQuestions = (graph.questions || []).filter(q => q.status === 'open');
   const answeredQuestions = (graph.questions || []).filter(q => q.status === 'answered');
   const groups = graph.groups || [];
-  const assessment = assessGraph(graph);
-  const { summary, lines } = formatBasis(graph, assessment, { compact: true });
+  const assessment = record ? record.assessment : assessGraph(graph);
+  const { summary, lines } = formatBasis(graph, assessment, { compact: true, freeze: record });
+  const status = record ? `${record.id} 只读` : assessment.errors.length ? 'FAIL，运行 check 查看' : 'PASS';
   return [
-    `[${graph.id}] ${graph.title} (v${graph.version}) | 校验状态：${assessment.errors.length ? 'FAIL，运行 check 查看' : 'PASS'}`,
+    `[${graph.id}] ${graph.title} (v${graph.version}) | 校验状态：${status}`,
     `目标：${graph.goal}`,
-    `节点：活跃 ${active.length} | 已推翻/归档 ${graph.nodes.length - active.length} | 连线 ${graph.edges.length} | 待复核 ${assessment.review.length} | 逻辑块 ${groups.length}(收起 ${groups.filter(g => g.collapsed).length}) | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
+    `节点：活跃 ${active.length} | 已推翻/归档 ${graph.nodes.length - active.length} | 连线 ${graph.edges.length} | 待复核 ${assessment?.review?.length ?? 'Unknown'} | 逻辑块 ${groups.length}(收起 ${groups.filter(g => g.collapsed).length}) | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
     summary,
     ...lines,
     `待证假设(${openAssumptions.length})：${openAssumptions.map(n => n.id).join(', ') || '无'}`,

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,11 +58,14 @@ async function project(t, graph) {
     srv.server.close();
     rmSync(home, { recursive: true, force: true });
   });
-  async function state(query = '') {
-    const r = await fetch(srv.url + '/api/state' + query, { headers: { 'X-TOC-Token': srv.token } });
-    assert.equal(r.status, 200);
+  async function request(path, body, status = 200) {
+    const r = await fetch(srv.url + path, {
+      headers: { 'X-TOC-Token': srv.token }, method: body ? 'POST' : 'GET', body: JSON.stringify(body)
+    });
+    assert.equal(r.status, status);
     return r.json();
   }
+  const state = (query = '') => request('/api/state' + query);
   const freeze = ['kb', 'freeze', 'order', '--no-snapshot'];
   const bind = id => ok('evidence', 'add', draft, 'u', '--source', proof.source, '--summary', proof.summary, '--supports-edge', id);
   async function compare(allow, ...patterns) {
@@ -73,7 +76,8 @@ async function project(t, graph) {
     if (allow) assert.deepEqual(loadEpochSnapshot(dir, (await state()).currentEpoch).record.assessment, view.assessment);
     return view;
   }
-  return { ok, reject, draft, record, snapshot, state, freeze, bind, compare };
+  const frozen = join(dir, 'epochs', 'epoch-001', 'graph.json');
+  return { ok, reject, draft, record, snapshot, state, freeze, bind, compare, seed, frozen, request };
 }
 
 test('S1/S3 原样 v19 不定稿，同源转述不替代原话或因果证据', async t => {
@@ -158,6 +162,7 @@ test('S5 理由不能代替必填项或修复坏引用，只缺停做可存，�
     assert.doesNotMatch(text, /\d+%/);
   }
   assert.equal((await state()).udeCoverage, null);
+  assert.match(ok('status', draft), /待复核 Unknown/);
   writeFileSync(draft, JSON.stringify(original));
   ok('node', 'edit', draft, 'i', '--subordinate', '');
   const ask = ['question', 'add', draft, '--id'];
@@ -231,4 +236,168 @@ test('S7 补录标题及两次验真不改定稿依据，旧纪元不回填', as
   assert.equal(old.assessment, null);
   assert.equal(snapshot().assessment, null);
   assert.deepEqual(read(record), legacy);
+});
+
+test('F1 两代冻结原件和别名拒绝写入，草稿和独立图仍可补证', async t => {
+  const { ok, reject, draft, frozen, freeze, seed, state } = await project(t, order());
+  ok(...freeze, ...options);
+  ok(...freeze, ...options);
+  const current = frozen.replace('epoch-001', 'epoch-002');
+  symlinkSync(frozen, seed + '.link');
+  symlinkSync(join(current, '..'), seed + '.dir');
+  const bind = file => ['evidence', 'add', file, 'u', '--source', proof.source, '--summary', proof.summary, '--supports-edge', 'joint'];
+  for (const file of [frozen, current, seed + '.link', join(seed + '.dir', 'graph.json')]) {
+    assert.match(reject(...bind(file)), /只读.*草稿/);
+  }
+  linkSync(frozen, seed + '.hard');
+  reject('meta', 'set', seed + '.hard', '--title', '改名');
+  reject('export', draft, '--out', seed + '.link');
+  for (const file of [draft, seed]) {
+    ok(...bind(file));
+    assert.equal(read(file).nodes[2].evidence.at(-1).supportsEdge.id, 'joint');
+  }
+  for (const epoch of ['epoch-001', 'epoch-002']) {
+    assert.equal((await state('?epoch=' + epoch)).assessment.pains[0].kind, 'pending');
+  }
+});
+
+test('F2/B 全图避让旧编号，检查、定稿和历史均指向入仓对照', async t => {
+  const graph = order();
+  graph.nodes[3].evidence = [{ id: 'ev-u-2', source: '排班表', summary: '可以提前审核' }];
+  const { ok, draft, freeze, state } = await project(t, graph);
+  ok('evidence', 'add', draft, 'u', '--source', '入仓对照', '--summary', proof.summary, '--supports-edge', 'joint');
+  const history = [ok('inspect', draft, 'joint'), ok('check', draft), ok('status', draft), ok(...freeze, ...options)];
+  const { assessment, basis, graph: saved } = await state('?epoch=epoch-001');
+  const id = saved.nodes[2].evidence.at(-1).id;
+  assert.notEqual(id, 'ev-u-2');
+  assert.deepEqual(saved.nodes[3].evidence, graph.nodes[3].evidence);
+  assert.deepEqual(assessment.pains[0].evidenceIds, ['ev-c', 'ev-p', id]);
+  for (const text of [...history, basis.lines.join(' ')]) {
+    assert.ok(text.includes('[' + id + '] 入仓对照'), text);
+    assert.doesNotMatch(text, /排班表/);
+  }
+});
+
+test('F2 已有歧义引用不能取最后一份材料或写成基线', async t => {
+  const graph = order();
+  graph.nodes[3].evidence = [{ id: 'ev-c', source: '无关排班', summary: '另一批' }];
+  const { ok, draft, freeze, reject } = await project(t, graph);
+  for (const text of [ok('status', draft), reject(...freeze, ...options)]) {
+    assert.match(text, /ev-c.*重复|重复.*ev-c/);
+    assert.doesNotMatch(text, /\[ev-c\] 无关排班/);
+  }
+  assert.match(ok('inspect', draft, 'c'), /发货记录/);
+});
+
+test('F2 验真为不同卡点补证也须避让全图旧号', async t => {
+  const graph = order();
+  graph.nodes[1].kind = 'core_problem';
+  graph.nodes[3].evidence[0].id = 'ev-verify-epoch-001';
+  const { ok, draft, freeze } = await project(t, graph);
+  ok(...freeze, ...options);
+  ok('kb', 'verify', 'order', '--outcome', 'resolved', '--evidence', '订单准时');
+  const ids = read(draft).nodes.flatMap(n => n.evidence.map(e => e.id));
+  assert.equal(new Set(ids).size, 6);
+});
+
+test('F3 历史只核对当时的证据链、分类和计数，坏引用阻止回看和验真', async t => {
+  const { ok, reject, bind, freeze, record, frozen, snapshot, request } = await project(t, order());
+  bind('joint');
+  ok(...freeze, ...options);
+  const history = read(record);
+  const graph = read(frozen);
+  history.assessment.pains[0].reasons = ['原有对照记录'];
+  writeFileSync(record, JSON.stringify(history));
+  assert.deepEqual(snapshot().assessment.pains[0].reasons, ['原有对照记录']);
+  for (const corrupt of [
+    r => { r.assessment = null; },
+    (r, p) => { p.id = 'i'; },
+    (r, p) => { r.assessment.pains.push(p); },
+    (r, p) => { p.kind = 'other'; },
+    (r, p) => { p.kind = 'pending'; },
+    r => { r.udeCoverage.coveredUdes = 0; },
+    r => { r.udeCoverage.ratio = 0; },
+    (r, p) => { p.evidenceIds = ['gone']; },
+    (r, p) => { p.evidenceIds = ['ev-c', 'ev-p', 'ev-i']; },
+    (r, p) => { p.evidenceIds.shift(); },
+    (r, p, g) => { g.nodes[3].evidence[0].id = p.evidenceIds.at(-1); },
+    (r, p, g) => { g.nodes[2].evidence.at(-1).supportsEdge.from.pop(); },
+    (r, p, g) => { g.nodes[2].evidence.at(-1).source = ' '; }
+  ]) {
+    const r = structuredClone(history), g = structuredClone(graph);
+    corrupt(r, r.assessment.pains[0], g);
+    writeFileSync(record, JSON.stringify(r));
+    writeFileSync(frozen, JSON.stringify(g));
+    assert.throws(snapshot, /冲突|损坏/, String(corrupt));
+    await request('/api/state?epoch=epoch-001', undefined, 500);
+    assert.match(reject('kb', 'verify', 'order', '--outcome', 'unresolved', '--evidence', '仍晚发'), /冲突|损坏/);
+  }
+});
+
+test('F4/C 旧纪元保留重复前提原文，画布和导出都不画这条边，新写拒绝', async t => {
+  const { ok, reject, draft, freeze, state, frozen, record, request, seed } = await project(t, order());
+  reject('edge', 'add', draft, '--id', 'dup', '--from', 'c,c', '--to', 'u');
+  ok(...freeze, ...options);
+  const graph = read(frozen);
+  graph.edges.push(edge('dup', 'u', 'c', 'c'));
+  const old = read(record);
+  delete old.assessment;
+  writeFileSync(record, JSON.stringify(old));
+  writeFileSync(frozen, JSON.stringify(graph));
+  const view = await state('?epoch=epoch-001');
+  assert.equal(view.readonly, true);
+  assert.deepEqual(view.graph, graph);
+  assert.match(view.basis.summary, /Unknown/);
+  assert.match(ok('status', frozen), /Unknown/);
+  assert.match(ok('check', frozen), /Unknown/);
+  assert.match(view.basis.lines.join(' '), /dup.*重复/);
+  assert.deepEqual(view.projected.edges.map(e => e.id), ['joint', 'action']);
+  const report = await request('/api/export', { epoch: 'epoch-001' });
+  ok('export', frozen, '--out', seed + '.md');
+  assert.equal(report.markdown, readFileSync(seed + '.md', 'utf8'));
+  assert.match(report.markdown, /dup.*重复/);
+  for (const text of [view.mermaid, report.markdown]) {
+    assert.match(text, /and_joint --> u/);
+    assert.doesNotMatch(text, /and_dup|c --> u/);
+  }
+  assert.match(reject('kb', 'init', 'copy', '--from', frozen), /重复/);
+  assert.equal(readFileSync(frozen, 'utf8'), JSON.stringify(graph));
+  assert.equal(readFileSync(record, 'utf8'), JSON.stringify(old));
+  graph.edges.at(-1).from = ['c', 'gone'];
+  writeFileSync(frozen, JSON.stringify(graph));
+  assert.match(reject('check', frozen), /冲突|损坏/);
+});
+
+for (const resolved of [false, true]) test('F5/A 孤立节点不清空关系或放行定稿 ' + (resolved ? '解除后' : '补图中'), async t => {
+  const { ok, reject, draft, state, freeze } = await project(t, order());
+  if (resolved) {
+    ok(...freeze, ...options);
+    ok('kb', 'verify', 'order', '--outcome', 'resolved', '--evidence', '订单准时');
+  } else {
+    ok('node', 'add', draft, '--id', 'x', '--kind', 'ude', '--label', '退货');
+  }
+  const view = await state();
+  assert.equal(view.udeCoverage, null);
+  for (const text of [ok('status', draft), reject('check', draft), reject(...freeze, ...options, '--force-reason', '独立')]) {
+    assert.match(text, /孤立/);
+    assert.doesNotMatch(text, /\d+%|结构覆盖 \d+\//);
+  }
+  if (resolved) {
+    assert.match(ok('inspect', draft, 'joint'), /待复核.*c 已归档/);
+    assert.match(ok('status', draft), /待复核 1[\s\S]*joint.*c 已归档/);
+    assert.deepEqual(view.projected.review, [{ edge: order().edges[0], state: 'review', inactive: [{ id: 'c', reason: 'archived' }] }]);
+    assert.doesNotMatch(view.mermaid, /and_joint|p --> u/);
+    ok('serve', draft, '--daemon');
+    try {
+      const { url, token } = read(join(draft, '..', '.toc-live.json'));
+      const res = await fetch(url + '/api/state', { headers: { 'X-TOC-Token': token } });
+      assert.equal(res.status, 200);
+      assert.deepEqual((await res.json()).projected.review, view.projected.review);
+    } finally {
+      ok('stop', draft);
+    }
+  } else {
+    assert.deepEqual(view.projected.edges.map(e => e.id), ['joint', 'action']);
+    assert.match(view.mermaid, /and_joint --> u/);
+  }
 });

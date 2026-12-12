@@ -30,6 +30,7 @@ import {
   validateGraph
 } from './lib.mjs';
 import { exportMarkdown } from './export-md.mjs';
+import { assertWritableOutput } from './project-files.mjs';
 import { startDaemon, stopDaemon } from './daemon.mjs';
 import {
   CONFIG_FILE,
@@ -40,6 +41,7 @@ import {
   kbVerify,
   listVerifications,
   loadProjectIndex,
+  readGraphView,
   requireKbRoot,
   resolveKbRoot,
   setKbRoot
@@ -105,6 +107,7 @@ function printHelp() {
   node cli.mjs inspect <file> <nodeId|edgeId>
   node cli.mjs check <file>
   node cli.mjs export <file> [--out <mdFile>]
+    冻结图只读。补证请用 kb draft-path 找到草稿，导出历史请用 --out 指定纪元目录外的文件。
 
   node cli.mjs node add <file> --id <id> --kind <${NODE_KINDS.join('|')}> --label <白话标题> [--status <${NODE_STATUSES.join('|')}>] [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>] [--detail <说明>] [--source <来源> --evidence <摘要>]
   node cli.mjs node edit <file> <id> [--label <白话标题>] [--detail <说明>] [--kind <${NODE_KINDS.join('|')}>] [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>]
@@ -242,15 +245,15 @@ async function main() {
   if (cmd === 'status') {
     const { pos } = parseFlags(argv.slice(1));
     if (!pos[0]) fail('缺少图谱文件路径：<file>');
-    const { graph } = loadGraph(pos[0]);
-    console.log(formatStatusSummary(graph));
+    const { graph, record } = readGraphView(pos[0]);
+    console.log(formatStatusSummary(graph, record));
     return;
   }
 
   if (cmd === 'inspect') {
     const { pos } = parseFlags(argv.slice(1));
     if (!pos[0] || !pos[1]) fail('用法：inspect <file> <nodeId|edgeId>');
-    const { graph } = loadGraph(pos[0]);
+    const { graph } = readGraphView(pos[0]);
     const targetId = pos[1];
     const relations = analyzeRelations(graph);
     const describe = (edge) => `${edge.id}（${formatRelation(graph, edge, relations)}）`;
@@ -298,7 +301,12 @@ async function main() {
   if (cmd === 'check') {
     const { pos } = parseFlags(argv.slice(1));
     if (!pos[0]) fail('缺少图谱文件路径：<file>');
-    const { graph } = loadGraph(pos[0]);
+    const { graph, record } = readGraphView(pos[0]);
+    if (record) {
+      const basis = formatBasis(graph, record.assessment, { freeze: record });
+      console.log([`${record.id} 只读`, basis.summary, ...basis.lines].join('\n'));
+      return;
+    }
     const assessment = assessGraph(graph);
     const { errors, udeCoverage: cov } = assessment;
     const { summary, lines } = formatBasis(graph, assessment, { warningPrefix: 'WARN: ' });
@@ -312,13 +320,14 @@ async function main() {
   if (cmd === 'export') {
     const { pos, flags } = parseFlags(argv.slice(1));
     if (!pos[0]) fail('缺少图谱文件路径：<file>');
-    const { abs, dir, graph } = loadGraph(pos[0]);
-    const errs = validateGraph(graph);
+    const { abs, dir, graph, record } = readGraphView(pos[0]);
+    const errs = record ? [] : validateGraph(graph);
     if (errs.length) {
       fail(`导出前校验未通过，请先修复：\n${errs.map((e) => '  - ' + e).join('\n')}`);
     }
     const md = exportMarkdown(graph);
     const outPath = flags.out && flags.out !== true ? resolve(String(flags.out)) : join(dir, `${graph.id}.md`);
+    assertWritableOutput(outPath);
     mkdirSync(dirname(outPath), { recursive: true });
     writeFileSync(outPath, md, 'utf8');
     console.log(`OK export ${outPath} (from ${abs} v${graph.version})`);
@@ -693,6 +702,7 @@ async function main() {
     const outPath = flags.out && flags.out !== true
       ? resolve(String(flags.out))
       : join(dir, `${graph.id}-v${graph.version}.png`);
+    assertWritableOutput(outPath);
     mkdirSync(dirname(outPath), { recursive: true });
     const { startServer } = await import('./serve.mjs');
     const srv = await startServer({ graphPath: abs, port: 0, writeLiveFile: false });

@@ -20,7 +20,7 @@ disable-model-invocation: true
    - 运行 `cli.mjs kb status <project>`；项目不存在则 `cli.mjs kb init <project> --title <标题> --goal <终局目标>`。用 `cli.mjs kb draft-path <project>` 拿到活跃草稿 `<file>`；已有草稿先跑 `cli.mjs status <file>` 与 `cli.mjs inbox <file>`。
    - 若用户是方案执行完回来复查效果，先运行 `cli.mjs kb verify <project> --outcome <resolved|unresolved> --evidence <真实结果>`。
 2. **先铺全貌草图 + 挂出画布追问，让瓶颈自然现形**（详见 [references/toc-rules.md](references/toc-rules.md)）：
-   - 先自查已有项目上下文，用 `node add` / `edge add` 搭出当前已知的端到端痛点（`ude`）与因果草图；**信息不足时不硬编根因**，而是把本轮最关键的 1–3 个 Frontier 问题（每题给 2–4 个业务白话选项 + `--recommend` 推荐项 + `--anchors` 关联节点）通过 `cli.mjs question add` 挂到画布上。
+   - 先自查已有项目上下文，用 `node add` / `edge add` 搭出当前已知的端到端痛点（`ude`）与因果草图；**信息不足时不硬编根因**，而是把本轮最关键的 1–3 个 Frontier 问题（每题给 2–4 个业务白话选项 + `--recommend` 推荐项 + `--anchors` 关联节点）通过 `cli.mjs question add` 挂到画布上。联合关系前提失效影响行动时，按 [references/toc-rules.md](references/toc-rules.md) §2.1–2.4 先查证与合问，仅在确有行动取舍时挂入原追问卡片。
    - 随多轮问答逐步收敛出核心冲突云（`cloud set` + `cloud add-assumption`）、唯一核心卡点（标注 `--constraint-type policy|physical`）与破局动作（`injection`，写明 `--subordinate` 停做/降速清单）及潜在风险（`nbr`）。
    - 仅附带真实来源的节点标 `--status verified`；被证伪路径标 `--status refuted` 折叠留痕；无争议子链用 `group add ... --collapsed` 收起。
    - 草稿期运行 `cli.mjs check <file>`（退出码 0 即可出图；若提示 `udeCoverage < 70%`，继续用追问卡片向下深挖共同根因）。
@@ -29,7 +29,10 @@ disable-model-invocation: true
      1. `cli.mjs serve <file> --daemon --open`（自动打开网页，默认居中适应；有未答追问时顶栏亮起「顾问追问」按钮，用户点选后可一键复制回答发回）；
      2. `cli.mjs snapshot <file>`（生成零交叉高清 PNG），用 Markdown `![因果图](<绝对路径>)` 发到会话。
 4. **消费回答与批注并热更新迭代**：
-   - 收到反馈后运行 `cli.mjs inbox <file>`（统一读取画布追问回答与多选批注），逐条更新图谱并 `cli.mjs ack <file> <id>`；重跑 `serve --daemon --open` 与 `snapshot` 发新版本截图。
+   - 收到反馈后运行 `cli.mjs inbox <file>`（统一读取未读批注与画布追问回答）：
+     - **未读批注与常规追问**：逐条更新图谱并执行 `cli.mjs ack <file> <annId|qId>`；
+     - **联合前提失效后的行动取舍题**：按 [references/toc-rules.md](references/toc-rules.md) §2.3 核对最新有效回答（含改选、补充或自填），查证并向用户反馈结果、数据缺口或下一步后再执行 `cli.mjs ack <file> <qId>`（过时题先解释变化再关闭）。
+   - 更新后重跑 `serve --daemon --open` 与 `snapshot` 发新版本截图。
 5. **锁定约束、冻结现状基线（Reality Epoch）并收尾**：
    - 用户确认核心约束（`udeCoverage >= 70%`，例外需 `--force-reason`）、破局方案（含停做清单）与验收标准后，运行 `cli.mjs kb freeze <project> --solution <方案> --criteria <验收标准>`，再运行 `cli.mjs stop <file>` 关闭服务。
 6. **定稿复盘与 Skill 自进化闭环**：

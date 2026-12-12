@@ -5096,11 +5096,15 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       const st = flow.states.find((x) => x.id === pick.key);
       const outcome = flow.outcomes.find((o) => o.state === pick.key);
       title = `${st.label}　${st.id}`;
-      body.push(row(`原文 · 第 ${st.line} 行`, h('code', null, st.id), { 'data-pick': 'raw' }));
+      body.push(
+        row('状态 ID', h('code', null, st.id), { 'data-pick': 'id' }),
+        row(`原文 · 第 ${st.line} 行`, h('code', null, st.raw), { 'data-pick': 'raw' })
+      );
       if (outcome) body.push(row(`退出码 · ${outcome.rule}`, `退出 ${outcome.exitCode}：${outcome.raw}`));
     } else {
       title = pick.kind === 'flow' ? '整张业务流程图' : pick.kind === 'entry' ? '入口' : '结束';
       body.push(row('原文行', `第 ${pick.line} 行`, { 'data-pick': 'raw' }));
+      if (pick.kind === 'flow' && flow.status === 'raw-only') body.push(row('本节原文', h('code', null, flow.source), { 'data-pick': 'source' }));
     }
     return h('div', { class: 'p-sec', 'data-spec-pick': pick.kind },
       h('div', { class: 'p-sec-h' }, h('span', null, '选中目标')),
@@ -5113,7 +5117,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     const flow = SPEC.businessFlow;
     if (!flow) return null;
     return renderVerticalFlow(flow, {
-      source: SPEC.businessFlowMermaid || '',
+      source: flow.status === 'raw-only' ? flow.source : SPEC.businessFlowMermaid || '',
       selected: state.specPick,
       onSelect: (picked) => { state.specPick = picked; renderRightPanel(); },
       onReject: (picked) => showToast(`已拒绝选择：${picked.key} 与第 ${picked.line} 行原文对不上`),
@@ -5179,7 +5183,15 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
           h('div', { class: 'spec-rule-txt' }, renderInlineCode(m ? m[2] : rule))
         ));
       }
-      inner.appendChild(flowCard);
+      inner.insertBefore(flowCard, hero.nextSibling);
+    }
+
+    for (const [title, text] of [['Problem Statement', SPEC.problem], ['Solution', SPEC.solution]]) {
+      if (!text) continue;
+      inner.appendChild(h('section', { class: 'card' },
+        h('div', { class: 'card-h' }, h('span', { class: 't' }, title)),
+        h('div', { class: 'spec-prose' }, renderInlineCode(text))
+      ));
     }
 
     const scCard = h('section', { class: 'card', 'data-spec-card': 'scenarios' },
@@ -5219,14 +5231,6 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         ));
       }
       inner.appendChild(depCard);
-    }
-
-    for (const [title, text] of [['Problem Statement', SPEC.problem], ['Solution', SPEC.solution]]) {
-      if (!text) continue;
-      inner.appendChild(h('section', { class: 'card' },
-        h('div', { class: 'card-h' }, h('span', { class: 't' }, title)),
-        h('div', { class: 'spec-prose' }, renderInlineCode(text))
-      ));
     }
 
     inner.appendChild(source);

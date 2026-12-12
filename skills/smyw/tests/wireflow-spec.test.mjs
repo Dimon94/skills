@@ -261,11 +261,11 @@ test('DD-855 S1 M5 v2 五个状态与八条转移逐行保真', (t) => {
   assert.equal(flow.status, 'projected');
   assert.deepEqual(flow.issues, []);
   assert.deepEqual(flow.states, [
-    { id: 'planned', label: '清单已冻结', line: 19 },
-    { id: 'running', label: '运行中', line: 20 },
-    { id: 'passed', label: '本批通过', line: 21 },
-    { id: 'failed', label: '本批失败', line: 22 },
-    { id: 'invalid', label: '本批无效', line: 23 },
+    { id: 'planned', label: '清单已冻结', line: 19, raw: 'state "清单已冻结" as planned' },
+    { id: 'running', label: '运行中', line: 20, raw: 'state "运行中" as running' },
+    { id: 'passed', label: '本批通过', line: 21, raw: 'state "本批通过" as passed' },
+    { id: 'failed', label: '本批失败', line: 22, raw: 'state "本批失败" as failed' },
+    { id: 'invalid', label: '本批无效', line: 23, raw: 'state "本批无效" as invalid' },
   ]);
   assert.deepEqual(flow.transitions, m5Rows);
   assert.deepEqual(transitions, m5Rows.map((row) => row.label));
@@ -310,10 +310,10 @@ test('DD-855 S7 重号和缺号按行定位，列出不可达状态', (t) => {
 });
 
 test('DD-855 S8 无状态图或全坏时只读原文，正常原稿不受影响', (t) => {
-  const empty = { status: 'raw-only', states: [], transitions: [], outcomes: [], issues: [] };
-  assert.deepEqual(project(t, '## Business Flow\n只有说明').businessFlow, empty);
+  const empty = (source) => ({ status: 'raw-only', states: [], transitions: [], outcomes: [], issues: [], sectionLine: 1, source });
+  assert.deepEqual(project(t, '## Business Flow\n只有说明').businessFlow, empty('只有说明'));
   const other = project(t, '## Business Flow\n```mermaid\nflowchart TB\na --> b: 说明\n```');
-  assert.deepEqual(other.businessFlow, empty);
+  assert.deepEqual(other.businessFlow, empty('```mermaid\nflowchart TB\na --> b: 说明\n```'));
   assert.deepEqual(other.transitions, ['说明']);
   const broken = project(t, m5.replaceAll('-->', '->')).businessFlow;
   assert.equal(broken.status, 'raw-only');
@@ -378,4 +378,17 @@ test('DD-855 S12 plan 仅改展示文字，孤儿编号告警', (t) => {
   assert.deepEqual(flow.transitions[4], { ...original, display: { ...specDisplay.T5, source: 'plan' } });
   assert.deepEqual(flow.issues.map((issue) => issue.kind), ['display-orphan']);
   assert.match(flow.issues[0].raw, /T99/);
+});
+
+test('DD-853 退出码只绑紧邻分句里的状态，否定句不绑定', (t) => {
+  const raw = '只有「本批通过」让入口以 0 退出；「本批失败」以 1 退出，「本批无效」以 2 退出。';
+  const outcomes = (text) => project(t, m5.replace(raw, text)).businessFlow.outcomes.map(({ state, exitCode }) => [state, exitCode]);
+  assert.deepEqual(outcomes('与「本批通过」不同，本批失败以 1 退出。'), [['failed', 1]]);
+  assert.deepEqual(outcomes('只有本批通过让入口以 0 退出'), [['passed', 0]]);
+  assert.deepEqual(outcomes('「本批通过」禁止以 1 退出。'), []);
+});
+
+test('DD-853 旧 rules 保留含 U+2028 的规则原文', (t) => {
+  const { rules } = project(t, '## Business Flow\n- R1：通过后 必须签字\n');
+  assert.deepEqual(rules, ['R1：通过后 必须签字']);
 });

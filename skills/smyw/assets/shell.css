@@ -889,12 +889,15 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
   margin: 0; padding: 12px 16px; background: #FAFAFA; border-bottom: 1px solid var(--border-subtle);
   font: 400 11.5px/1.6 var(--mono); color: var(--text-2); white-space: pre-wrap; overflow-x: auto;
 }
-.vflow { padding: 28px 16px 16px; background: #FAFAFA; border-bottom: 1px solid var(--border-subtle); }
+.vflow { --track: #A4ABB5; padding: 28px 16px 16px; background: #FAFAFA; border-bottom: 1px solid var(--border-subtle); }
 @media (max-width: 1440px) { .vflow { padding-top: 15px; } }
 .vf-head { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
 .vf-count { font: 500 11px/16px var(--font); color: var(--text-2); }
 .vflow button, .vf-head button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
-.vflow button[aria-pressed="true"], .vf-head button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vflow button[aria-pressed="true"], .vf-head button[aria-pressed="true"] { position: relative; z-index: 1; outline: 1.5px solid #0D8DEE; outline-offset: 0; }
+.vflow .vf-t[aria-pressed="true"] { background: #E7F4FF; color: #015DA7; }
+.vflow .vf-t[aria-pressed="true"] .vf-cond { color: #015DA7; }
+.vflow button:focus-visible, .vf-head button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .vf-head .vf-whole { font: 500 11px/16px var(--font); color: var(--accent); padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
 .vf-alert { margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgba(242, 72, 34, .35); border-radius: 8px; background: var(--del-bg); font: 400 12px/18px var(--font); color: var(--text); }
 .vf-alert strong { display: block; color: #C23111; margin-bottom: 4px; }
@@ -904,12 +907,12 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
 .vf-line { color: #C23111; margin-right: 6px; }
 .vf-source { margin: 8px 0 0; padding: 8px 10px; background: var(--panel); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
 .vf-fig { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
-.vf-node { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.vflow .vf-entry { display: inline-flex; align-items: center; gap: 8px; padding: 8px 20px; border-radius: 999px; background: #1E1E1E; color: #FFF; font: 600 13px/18px var(--font); }
+.vf-node { display: flex; flex-direction: column; align-items: center; gap: 6px; align-self: stretch; }
+.vflow .vf-entry { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 120px; padding: 8px 20px; border-radius: 999px; background: #27354A; color: #FFF; font: 600 13px/18px var(--font); }
 .vflow .vf-entry::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #FFF; }
 .vflow .vf-state, .vflow .vf-end {
   display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px;
-  min-width: 140px; max-width: 100%; padding: 9px 16px; border: 1px solid var(--border); border-radius: 6px;
+  min-width: min(140px, 100%); box-sizing: border-box; max-width: 100%; padding: 9px 16px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--panel); color: var(--text); font: 600 13px/18px var(--font); text-align: center;
 }
 .vflow .vf-state.hub { background: #EAF3FF; border-color: #9CC7F5; color: #0B6BCB; }
@@ -928,24 +931,26 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
   --vf-col: calc((var(--vf-span) * 100% - (var(--n) - 1) * var(--vf-gap)) / var(--n));
 }
 .vf-bar.n2, .vf-fork.n2, .vf-join.n2 { --vf-span: .84; --vf-gap: 16px; }
-.vf-span, .vf-tick, .vf-j-up, .vf-j-across {
+.vf-span, .vf-tick, .vf-j-turn {
   --vf-x: calc((1 - var(--vf-span)) * 50% + var(--vf-col) / 2 + var(--i, 0) * (var(--vf-col) + var(--vf-gap)));
 }
-.vf-bar { position: relative; height: 12px; }
-.vf-bar::before { content: ''; position: absolute; left: calc(50% - .5px); top: 0; height: 6px; border-left: 1px solid #BDBDBD; }
+.vf-bar { position: relative; height: 12px; align-self: stretch; }
+.vf-bar::before { content: ''; position: absolute; left: calc(50% - .5px); top: 0; height: 6px; border-left: 1px solid var(--track); }
 .vf-bar:not(.split)::before { height: 12px; }
-.vf-span { position: absolute; top: 6px; left: calc(var(--vf-x) - .5px); right: calc(var(--vf-x) - .5px); border-top: 1px solid #BDBDBD; }
-.vf-tick { position: absolute; top: 6px; bottom: 0; left: calc(var(--vf-x) - .5px); border-left: 1px solid #BDBDBD; }
+/* 横梁两端带 5px 上圆角并自带两侧竖边，首末刻度从圆角下方接起，转角像素连续。 */
+.vf-span { position: absolute; top: 6px; bottom: 0; left: calc(var(--vf-x) - .5px); right: calc(var(--vf-x) - .5px); border: 1px solid var(--track); border-bottom: 0; border-radius: 5px 5px 0 0; }
+.vf-tick { position: absolute; top: 6px; bottom: 0; left: calc(var(--vf-x) - .5px); border-left: 1px solid var(--track); }
+.vf-bar.split .vf-tick:nth-child(2), .vf-bar.split .vf-tick:last-child { top: 11px; }
 .vf-bar:not(.split) .vf-tick { display: none; }
 .vf-fork { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); column-gap: var(--vf-gap); margin: 0 auto; width: calc(var(--vf-span) * 100%); }
 .vf-labels, .vf-dest, .vf-cont { display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .vf-labels { grid-row: 1; gap: 2px; }
 .vf-dest { grid-row: 2; }
 .vf-cont { grid-row: 3; }
-.vf-labels::after, .vf-stub, .vf-arrow { content: ''; display: block; border-left: 1px solid #BDBDBD; }
+.vf-labels::after, .vf-stub, .vf-arrow { content: ''; display: block; border-left: 1px solid var(--track); }
 .vf-labels::after { flex: 1; min-height: 2px; }
 .vf-arrow { height: 8px; position: relative; margin-bottom: 4px; }
-.vf-arrow::after { content: ''; position: absolute; left: -4px; bottom: -4px; border: 3.5px solid transparent; border-top: 4px solid #9E9E9E; }
+.vf-arrow::after { content: ''; position: absolute; left: -4px; bottom: -4px; border: 3.5px solid transparent; border-top: 4px solid var(--track); }
 .vf-stub { flex: 1; min-height: 4px; }
 .vf-dest .vf-stub { min-height: 4px; }
 .vflow .vf-t { display: flex; align-items: flex-start; gap: 8px; max-width: 100%; padding: 2px 4px; border-radius: 4px; font: 400 12px/17px var(--font); color: var(--text); }
@@ -957,11 +962,14 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
 .vf-cond { font-size: 11px; line-height: 16px; color: var(--text-2); }
 .vf-back { font-size: 11px; line-height: 16px; color: #C23111; }
 .vf-loops { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.vf-join { position: relative; height: 16px; }
-.vf-j-up { position: absolute; top: 0; height: 6px; left: calc(var(--vf-x) - .5px); border-left: 1px solid #BDBDBD; }
-.vf-j-across { position: absolute; top: 6px; left: calc(min(var(--vf-x), 50%) - .5px); right: calc(100% - max(var(--vf-x), 50%) - .5px); border-top: 1px solid #BDBDBD; }
-.vf-j-in { position: absolute; left: calc(50% - .5px); top: 6px; bottom: 4px; border-left: 1px solid #BDBDBD; }
-.vf-j-in::after { content: ''; position: absolute; left: -4px; bottom: -4px; border: 3.5px solid transparent; border-top: 4px solid #9E9E9E; }
+.vf-join { position: relative; height: 16px; align-self: stretch; }
+/* 汇合转角：列线竖下，6px 圆角拐向中线；左列画左下角，右列画右下角，正中列只有竖线。 */
+.vf-j-turn { position: absolute; top: 0; height: 7px; box-sizing: border-box; border-bottom: 1px solid var(--track); }
+.vf-j-turn.l { left: calc(var(--vf-x) - .5px); right: calc(50% - .5px); border-left: 1px solid var(--track); border-bottom-left-radius: 6px; }
+.vf-j-turn.r { left: calc(50% - .5px); right: calc(100% - var(--vf-x) - .5px); border-right: 1px solid var(--track); border-bottom-right-radius: 6px; }
+.vf-j-turn.c { left: calc(50% - .5px); width: 0; border-bottom: 0; border-left: 1px solid var(--track); }
+.vf-j-in { position: absolute; left: calc(50% - .5px); top: 6px; bottom: 4px; border-left: 1px solid var(--track); }
+.vf-j-in::after { content: ''; position: absolute; left: -4px; bottom: -4px; border: 3.5px solid transparent; border-top: 4px solid var(--track); }
 .vf-join + .vf-node { margin-top: 4px; }
 .vf-unreach { margin-top: 18px; padding-top: 12px; border-top: 1px dashed var(--border); }
 .vf-sub { font: 600 11px/16px var(--font); color: var(--text-2); margin-bottom: 8px; }

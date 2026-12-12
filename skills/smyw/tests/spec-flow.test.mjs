@@ -233,3 +233,32 @@ function shapeOf(view) {
   const hubs = view.cls('vf-join').length;
   return forks.filter((n) => n > 1).join('>hub>') + (hubs === 1 ? '' : `#${hubs}`);
 }
+
+test('DD-853 只有自环的终态就地画出自环，不漏转移', (t) => {
+  const { businessFlow } = project(t, withFlow('  [*] --> a: T1 开始\n  a --> a: T2 等待 [未就绪]'));
+  const { view, keys } = draw(businessFlow);
+  assert.deepEqual(keys('transition').sort(), ['T1', 'T2']);
+  assert.equal(view.cls('vf-loops').length, 1);
+  assert.equal(view.getAttribute('data-flow-status'), 'complete');
+});
+
+test('DD-853 不可达链只从根展开一次，转移不重复', (t) => {
+  const { businessFlow } = project(t, withFlow('  [*] --> x: T1 入口\n  a --> b: T2 开始\n  b --> c: T3 结束'));
+  assert.deepEqual(draw(businessFlow).keys('transition'), ['T1', 'T2', 'T3']);
+  const ring = project(t, withFlow('  [*] --> x: T1 入口\n  a --> b: T2 去\n  b --> a: T3 回')).businessFlow;
+  assert.deepEqual(draw(ring).keys('transition').sort(), ['T1', 'T2', 'T3']);
+});
+
+test('DD-853 入口与整图目标只认真实行号', (t) => {
+  const { businessFlow } = project(t, m5);
+  assert.equal(resolveTarget(businessFlow, { kind: 'entry', key: '[*]', line: 19 }), false);
+  assert.equal(resolveTarget(businessFlow, { kind: 'entry', key: '[*]', line: 24 }), true);
+  const text = project(t, m5.replace(/## Business Flow[\s\S]*?(?=\n- R1)/, '## Business Flow\n仅人工复核，不自动放行。\n')).businessFlow;
+  assert.ok(text.sectionLine > 0);
+  assert.match(text.source, /仅人工复核，不自动放行。/);
+  assert.equal(resolveTarget(text, { kind: 'flow', key: 'flow', line: 0 }), false);
+  assert.equal(resolveTarget(text, { kind: 'flow', key: 'flow', line: text.sectionLine }), true);
+  const { picks, targets } = draw(text, { source: text.source });
+  targets('flow')[0].click();
+  assert.equal(picks[0].line, text.sectionLine);
+});

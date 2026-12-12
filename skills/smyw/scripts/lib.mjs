@@ -472,7 +472,7 @@ function readStateDiagram(body, firstLine) {
     if (!raw || raw.startsWith('%%') || stateHeader.test(raw) || /^direction\s+(TB|BT|LR|RL|TD)\s*$/.test(raw)) continue;
     const state = /^state\s+"([^"]+)"\s+as\s+([^\s{]+)\s*$/.exec(raw);
     if (state) {
-      states.set(state[2], { id: state[2], label: state[1], line });
+      states.set(state[2], { id: state[2], label: state[1], line, raw });
       continue;
     }
     const match = arrow.exec(raw.trimEnd());
@@ -483,7 +483,7 @@ function readStateDiagram(body, firstLine) {
     const from = match[1] === '[*]' ? null : match[1];
     const to = match[2] === '[*]' ? null : match[2];
     for (const id of [from, to]) {
-      if (id && !states.has(id)) states.set(id, { id, label: id, line });
+      if (id && !states.has(id)) states.set(id, { id, label: id, line, raw });
     }
     const label = match[3]?.trim() ?? '';
     const [, id = null, event, condition = null] = /^(?:(T\d+)\b\s*)?(.*?)(?:\s*\[(.*)\])?$/.exec(label);
@@ -539,19 +539,33 @@ function indexTransitions({ transitions, issues }, specDisplay) {
   }
 }
 
-function ruleOutcomes(rule, text, labels) {
+const NEGATION = /禁止|不得|不能|不可|不应|不会|不准|不要|不以|无法|并非|勿/;
+
+// 退出码从「以 N 退出」向前逐个分句找第一个点名状态的分句：唯一已声明状态才绑定；
+// 途经否定、点到未声明名字或多个状态时不绑定。
+function ruleOutcomes(rule, text, names) {
   const outcomes = [];
   for (const [raw] of text.matchAll(/[^。！？.!?]+[。！？.!?]?/g)) {
     let start = 0;
     for (const exit of raw.matchAll(/以\s*(\d+)\s*退出/g)) {
-      const phrase = raw.slice(start, exit.index).split(/[；;]/).at(-1);
+      const clauses = raw.slice(start, exit.index).split(/[；;，,]/).reverse();
       start = exit.index + exit[0].length;
-      const quoted = /[「『“"]([^」』”"]+)[」』”"][^「『“"]*$/.exec(phrase);
-      const state = labels.get(quoted?.[1] ?? phrase.split(/[，,]/).at(-1).trim());
-      if (state) outcomes.push({ state, exitCode: Number(exit[1]), rule, raw });
+      for (const clause of clauses) {
+        if (NEGATION.test(clause)) break;
+        const hits = new Set(names.filter(([label]) => clause.includes(label)).map(([, id]) => id));
+        if (hits.size === 1) outcomes.push({ state: [...hits][0], exitCode: Number(exit[1]), rule, raw });
+        if (hits.size || /[「“"]/.test(clause)) break;
+      }
     }
   }
   return outcomes;
+}
+
+// 同一状态被规则给出不同退出码时视为冲突，一律不上色。
+function agreedOutcomes(outcomes) {
+  const codes = new Map();
+  for (const { state, exitCode } of outcomes) codes.set(state, (codes.get(state) || new Set()).add(exitCode));
+  return outcomes.filter(({ state }) => codes.get(state).size === 1);
 }
 
 function projectBusinessFlow(section, specDisplay) {
@@ -568,32 +582,33 @@ function projectBusinessFlow(section, specDisplay) {
   const firstLine = block ? section.firstLine + text.slice(0, block.index).split('\n').length : 0;
   const flow = readStateDiagram(block?.[1] ?? '', firstLine);
   flow.status = flow.transitions.length ? 'projected' : 'raw-only';
+  flow.sectionLine = section ? section.firstLine - 1 : 0;
+  flow.source = text.trim();
   indexTransitions(flow, specDisplay);
   const reached = classifyTransitions(flow.transitions);
-  for (const { id, line } of flow.states) {
-    if (!reached.has(id)) {
-      const raw = section.lines[line - section.firstLine].trimStart();
-      flow.issues.push({ kind: 'unreachable', line, raw });
-    }
+  for (const { id, line, raw } of flow.states) {
+    if (!reached.has(id)) flow.issues.push({ kind: 'unreachable', line, raw });
   }
-  const labels = new Map(flow.states.map(({ id, label }) => [label, id]));
+  const names = flow.states.filter(({ id, label }) => label !== id).map(({ id, label }) => [label, id]);
   const rules = [];
-  flow.outcomes = [];
+  const outcomes = [];
   let inCode = false;
   for (const source of section?.lines ?? []) {
     const line = source.trim();
     if (line.startsWith('```')) inCode = !inCode;
-    const match = /^[-*]\s*((R\d+)\b\s*[:：]?\s*(.*))$/.exec(line);
-    if (!match) continue;
-    const [, raw, id, body] = match;
+    if (!/^[-*]\s*R\d+\b/.test(line)) continue;
+    const raw = line.replace(/^[-*]\s*/, '');
     rules.push(raw);
-    if (!inCode) flow.outcomes.push(...ruleOutcomes(id, body, labels));
+    const [, id, body] = /^(R\d+)\b\s*[:：]?\s*([\s\S]*)$/.exec(raw);
+    if (!inCode) outcomes.push(...ruleOutcomes(id, body, names));
   }
+  flow.outcomes = agreedOutcomes(outcomes);
   return { businessFlowMermaid, transitions, businessFlow: flow, rules };
 }
 
 // IN: 服务传当前已加载的 plan，独立调用读取同目录 plan.json。specDisplay 只覆盖展示文字。
-// OUT: transitions 保留首个 Mermaid 块的标签。businessFlow 的行号从草稿第 1 行算，孤立的 plan 编号用 0。
+// OUT: transitions 保留首个 Mermaid 块的标签。businessFlow 的行号从草稿第 1 行算，孤立的 plan 编号用 0；
+// sectionLine 是 Business Flow 标题行，source 是本节原文，states[].raw 是状态首次出现的原文行。
 // TEST: repo://skills/smyw/tests/wireflow-spec.test.mjs
 export function projectSpecDraft(planDir, specFileOrPlan = 'spec-draft.md', plan = null) {
   const specFile = typeof specFileOrPlan === 'string' ? specFileOrPlan : 'spec-draft.md';
@@ -613,7 +628,7 @@ function projectMarkdown(rawMarkdown, specDisplay) {
     solution: '',
     businessFlowMermaid: null,
     transitions: [],
-    businessFlow: { status: 'raw-only', states: [], transitions: [], outcomes: [], issues: [] },
+    businessFlow: { status: 'raw-only', states: [], transitions: [], outcomes: [], issues: [], sectionLine: 0, source: '' },
     rules: [],
     scenarios: [],
     dependencies: [],

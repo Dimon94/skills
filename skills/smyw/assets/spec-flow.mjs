@@ -16,7 +16,6 @@ export function layoutVerticalFlow(flow) {
     if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
     outgoing.get(edge.from).push(edge);
   }
-  const leavesSelf = (id) => (outgoing.get(id) || []).some((edge) => edge.to !== id);
   const sections = [];
   const visited = new Set();
   const path = [];
@@ -25,7 +24,7 @@ export function layoutVerticalFlow(flow) {
     if (to === null) return 'end';
     if (to === from) return 'self';
     if (path.includes(to)) return 'back';
-    if (!leavesSelf(to)) return 'terminal';
+    if (!outgoing.has(to)) return 'terminal';
     return visited.has(to) ? 'ref' : 'expand';
   }
 
@@ -50,8 +49,15 @@ export function layoutVerticalFlow(flow) {
 
   visit(null);
   const unreachable = flow.states.map(({ id }) => id).filter((id) => !visited.has(id));
-  for (const id of unreachable) if (!visited.has(id)) visit(id);
-  return { sections, unreachable };
+  // 不可达分量只从根展开：先取分量内无入边的状态，剩下的纯环按原文顺序取首个状态。
+  const entered = new Set(flow.transitions.filter((e) => e.from !== e.to && unreachable.includes(e.from)).map((e) => e.to));
+  const roots = [];
+  for (const id of [...unreachable.filter((id) => !entered.has(id)), ...unreachable]) {
+    if (visited.has(id)) continue;
+    roots.push(id);
+    visit(id);
+  }
+  return { sections, unreachable, roots };
 }
 
 export function coverageOf(flow, drawnKeys) {
@@ -59,18 +65,21 @@ export function coverageOf(flow, drawnKeys) {
   return { missing: flow.transitions.filter(({ key }) => !drawn.has(key)), issues: [...flow.issues] };
 }
 
+// 整图锚在状态图首行；没有可读行时退回 Business Flow 标题行；都没有就是 0，不可选。
 function flowLine(flow) {
   const lines = [...flow.states, ...flow.transitions, ...flow.issues].map(({ line }) => line).filter((line) => line > 0);
-  return lines.length ? Math.min(...lines) : 0;
+  return lines.length ? Math.min(...lines) : flow.sectionLine > 0 ? flow.sectionLine : 0;
 }
 
-// 目标的 key 与 line 必须指向同一行原文；对不上就拒绝，不猜。
+// 目标的 key 与 line 必须指向同一行原文；对不上就拒绝，不猜。有起始转移时入口只认这些行。
 export function resolveTarget(flow, { kind, key, line }) {
+  if (!(line > 0)) return false;
   const at = (edges) => edges.some((edge) => edge.line === line);
+  const starts = flow.transitions.filter((edge) => edge.from === null);
   if (kind === 'flow') return key === 'flow' && line === flowLine(flow);
   if (kind === 'transition') return flow.transitions.some((edge) => edge.key === key && edge.line === line);
   if (kind === 'state') return flow.states.some((state) => state.id === key && state.line === line);
-  if (kind === 'entry') return key === '[*]' && (at(flow.transitions.filter((edge) => edge.from === null)) || line === flowLine(flow));
+  if (kind === 'entry') return key === '[*]' && (starts.length ? at(starts) : line === flowLine(flow));
   if (kind === 'end') return key === '[*]' && at(flow.transitions.filter((edge) => edge.to === null));
   return false;
 }
@@ -119,7 +128,7 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
   const root = h('div', { class: 'vflow' },
     h('div', { class: 'vf-head' },
       count,
-      target('flow', 'flow', flowLine(flow), { class: 'vf-whole' }, '选中整图')
+      flowLine(flow) > 0 ? target('flow', 'flow', flowLine(flow), { class: 'vf-whole' }, '选中整图') : null
     )
   );
   const unparsed = flow.issues.filter(({ kind }) => kind === 'unparsed');
@@ -185,28 +194,36 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
     return stateBox(branch.to, branch.mode);
   }
 
-  // 多列分叉里遇到的多去向状态提到分叉下方整宽展开，由转弯或汇合连线接入。
+  // 沿单列链找会被提到分叉下方的多去向状态；「见上」的引用只在分叉本层直接出现时算。
+  function hubOf(branch, top) {
+    if (branch.to === null) return null;
+    if ((branch.mode === 'expand' || (top && branch.mode === 'ref')) && isHub(branch.to)) return branch.to;
+    if (branch.mode !== 'expand') return null;
+    const next = columnsOf(branch.to);
+    return next.length === 1 ? hubOf(next[0], false) : null;
+  }
+
+  // 多列分叉只在各列展开链汇向同一个多去向状态时，把它提到分叉下方整宽展开并画汇合线；
+  // 同层有两个以上不同的多去向状态时各自留在本列展开，避免串在别的分支后面。
   function fork(state, hoist) {
     const columns = columnsOf(state);
     if (!columns.length) return [];
     const n = columns.length;
     // 列宽、间距和列心只在 shell.css 的 --vf-* 里算一次，刻度、横梁和汇合线按列号 --i 取同一列心。
     const shape = { class: `n${Math.min(n, 4)}`, style: `--n:${n}` };
-    const joins = new Map();
-    const stubs = [];
+    const hubs = columns.map((branch) => hubOf(branch, true));
+    const expanded = new Set(hubs.filter((hub, i) => hub && columns[i].mode === 'expand'));
+    const joinTo = n > 1 && expanded.size === 1 ? [...expanded][0] : null;
+    const sources = [];
     const grid = h('div', { class: `vf-fork ${shape.class}`, style: shape.style });
     columns.forEach((branch, i) => {
-      const own = n > 1 ? (to) => { if (!joins.has(to)) joins.set(to, []); joins.get(to).push(i); } : hoist;
+      const own = n === 1 ? hoist : hubs[i] && hubs[i] === joinTo ? () => sources.push(i) : null;
       const cell = (role, ...kids) => h('div', { class: 'vf-' + role, style: `grid-column:${i + 1}` }, ...kids);
       const labels = cell('labels', branch.transitions.map((edge) => transitionRow(edge)));
-      if (branch.mode === 'expand' && own && isHub(branch.to)) {
+      const joins = own && isHub(branch.to) && (branch.mode === 'expand' || (n > 1 && branch.mode === 'ref'));
+      if (joins) {
         own(branch.to);
         grid.append(labels, cell('dest', h('span', { class: 'vf-stub' })), cell('cont', h('span', { class: 'vf-stub' })));
-      } else if (branch.mode === 'ref' && own && isHub(branch.to)) {
-        const dest = cell('dest');
-        const cont = cell('cont');
-        stubs.push({ branch, own, dest, cont });
-        grid.append(labels, dest, cont);
       } else if (branch.mode === 'expand') {
         const [node, ...rest] = block(branch.to, own);
         grid.append(labels, cell('dest', h('span', { class: 'vf-arrow' }), node), cell('cont', rest));
@@ -217,23 +234,11 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
     const ticks = columns.map((_, i) => h('span', { class: 'vf-tick', style: `--i:${i}` }));
     const bar = h('div', { class: `vf-bar ${shape.class}` + (n > 1 ? ' split' : ''), style: shape.style },
       n > 1 ? h('span', { class: 'vf-span' }) : null, ticks);
-    const hoisted = new Set(n > 1 ? joins.keys() : []);
-    for (const { branch, own, dest, cont } of stubs) {
-      if (hoisted.has(branch.to)) {
-        own(branch.to);
-        dest.appendChild(h('span', { class: 'vf-stub' }));
-        cont.appendChild(h('span', { class: 'vf-stub' }));
-      } else {
-        dest.append(h('span', { class: 'vf-arrow' }), destination(branch));
-      }
-    }
     const out = [bar, grid];
-    for (const [to, sources] of n > 1 ? joins : []) {
-      const lines = sources.flatMap((i) => [
-        h('span', { class: 'vf-j-up', style: `--i:${i}` }),
-        h('span', { class: 'vf-j-across', style: `--i:${i}` }),
-      ]);
-      out.push(h('div', { class: `vf-join ${shape.class}`, style: shape.style, 'data-sources': sources.length }, lines, h('span', { class: 'vf-j-in' })), ...block(to, hoist));
+    if (joinTo && sources.length) {
+      const side = (i) => (i * 2 < n - 1 ? 'l' : i * 2 > n - 1 ? 'r' : 'c');
+      const turns = sources.map((i) => h('span', { class: `vf-j-turn ${side(i)}`, style: `--i:${i}` }));
+      out.push(h('div', { class: `vf-join ${shape.class}`, style: shape.style, 'data-sources': sources.length }, turns, h('span', { class: 'vf-j-in' })), ...block(joinTo, hoist));
     }
     return out;
   }
@@ -246,7 +251,7 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
   const unreachable = plan.unreachable.length
     ? h('div', { class: 'vf-unreach' },
       h('div', { class: 'vf-sub' }, '入口不可达的状态'),
-      plan.unreachable.map((id) => h('div', { class: 'vf-fig' }, block(id, null))))
+      (plan.roots || plan.unreachable).map((id) => h('div', { class: 'vf-fig' }, block(id, null))))
     : null;
 
   const coverage = coverageOf(flow, drawn);

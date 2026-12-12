@@ -14,9 +14,11 @@ import {
   NODE_KINDS,
   NODE_STATUSES,
   STATUS_LABEL_ZH,
+  analyzeRelations,
   computeUdeCoverage,
   computeWarnings,
   createEmptyGraph,
+  formatRelation,
   formatStatusSummary,
   loadGraph,
   saveGraph,
@@ -183,10 +185,12 @@ async function main() {
     if (!pos[0] || !pos[1]) fail('用法：inspect <file> <nodeId|edgeId>');
     const { graph } = loadGraph(pos[0]);
     const targetId = pos[1];
+    const relations = analyzeRelations(graph);
+    const describe = (edge) => `${edge.id}（${formatRelation(graph, edge, relations)}）`;
     const node = graph.nodes.find((n) => n.id === targetId);
     if (node) {
-      const inc = graph.edges.filter((e) => e.to === targetId).map((e) => `${e.id}(${e.from.join('+')} -> ${e.to})`);
-      const out = graph.edges.filter((e) => e.from.includes(targetId)).map((e) => `${e.id}(${e.from.join('+')} -> ${e.to})`);
+      const inc = graph.edges.filter((e) => e.to === targetId).map(describe);
+      const out = graph.edges.filter((e) => e.from.includes(targetId)).map(describe);
       const anns = graph.annotations.filter((a) => a.targetId === targetId && a.status === 'open');
       console.log(`[node:${node.id}] ${KIND_LABEL_ZH[node.kind]} | ${STATUS_LABEL_ZH[node.status]}${node.archived ? ' | 已归档' : ''}`);
       console.log(`标题：${node.label}`);
@@ -204,7 +208,7 @@ async function main() {
     const edge = graph.edges.find((e) => e.id === targetId);
     if (edge) {
       const anns = graph.annotations.filter((a) => a.targetId === targetId && a.status === 'open');
-      console.log(`[edge:${edge.id}] ${edge.from.join(' + ')} --(${edge.gate})--> ${edge.to}`);
+      console.log(`[edge:${edge.id}] ${formatRelation(graph, edge, relations)}（${edge.gate}）`);
       if (edge.note) console.log(`说明：${edge.note}`);
       if (anns.length) {
         console.log(`未读批注(${anns.length})：`);
@@ -230,8 +234,9 @@ async function main() {
       for (const e of errs) console.error(`  - ${e}`);
       process.exit(1);
     }
-    const cov = computeUdeCoverage(graph);
-    const warnings = computeWarnings(graph);
+    const relations = analyzeRelations(graph);
+    const cov = computeUdeCoverage(graph, relations);
+    const warnings = computeWarnings(graph, relations, cov);
     const covStr = cov.totalUdes > 0 ? `, udeCoverage ${cov.coveredUdes}/${cov.totalUdes} (${Math.round(cov.ratio * 100)}%)` : '';
     console.log(`PASS [${graph.id}] v${graph.version} (${graph.nodes.length} nodes, ${graph.edges.length} edges${covStr})`);
     for (const w of warnings) console.log(`WARN: ${w}`);

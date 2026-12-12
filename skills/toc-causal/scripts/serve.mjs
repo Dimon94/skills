@@ -10,6 +10,7 @@ import {
   CONSTRAINT_TYPE_LABEL_ZH,
   KIND_LABEL_ZH,
   STATUS_LABEL_ZH,
+  analyzeRelations,
   computeUdeCoverage,
   computeWarnings,
   loadGraph,
@@ -84,20 +85,22 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
           } else {
             graph = loadGraph(absGraph).graph;
           }
-          const projected = projectCollapsedGraph(graph);
+          const relations = analyzeRelations(graph);
+          const projected = projectCollapsedGraph(graph, relations);
+          const udeCoverage = computeUdeCoverage(graph, relations);
           const autoLayout = computeSugiyamaLayout(projected);
           sendJson(res, 200, {
             graph,
             projected,
             autoLayout,
             errors: validateGraph(graph),
-            warnings: computeWarnings(graph),
-            udeCoverage: computeUdeCoverage(graph),
+            warnings: computeWarnings(graph, relations, udeCoverage),
+            udeCoverage,
             constraintTypeLabels: CONSTRAINT_TYPE_LABEL_ZH,
             clrPrompts: CLR_PROMPTS,
             kindLabels: KIND_LABEL_ZH,
             statusLabels: STATUS_LABEL_ZH,
-            mermaid: buildMermaid(graph),
+            mermaid: buildMermaid(graph, relations),
             epochs: epInfo ? epInfo.index.epochs : [],
             currentEpoch: epInfo ? epInfo.index.currentEpoch : null,
             readonly,

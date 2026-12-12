@@ -89,8 +89,13 @@ export function saveGraph(filePath, graph, changeSummary, { resetLayout = false 
   return graph;
 }
 
+function inactiveReason(node) {
+  if (node.status === 'refuted') return 'refuted';
+  if (node.archived) return 'archived';
+}
+
 export function activeNodes(graph) {
-  return graph.nodes.filter((n) => !n.archived && n.status !== 'refuted');
+  return graph.nodes.filter((n) => !inactiveReason(n));
 }
 
 function detectCycleFromAdj(ids, adj) {
@@ -154,6 +159,97 @@ function detectQuotientCycle(nodes, edges, groups) {
   return detectCycleFromAdj(qIds, adj);
 }
 
+function validateEdges(edges, nodeMap) {
+  const errors = [];
+  const edgeIds = new Set();
+  const connected = new Set();
+  for (const e of edges) {
+    if (!e.id || typeof e.id !== 'string') {
+      errors.push('存在缺少有效 id 的连线。');
+      continue;
+    }
+    if (edgeIds.has(e.id)) errors.push(`连线 ID 重复：${e.id}`);
+    edgeIds.add(e.id);
+    if (!EDGE_GATES.includes(e.gate)) {
+      errors.push(`连线 ${e.id} 的 gate="${e.gate}" 非法，允许值：${EDGE_GATES.join(', ')}`);
+    }
+    if (!Array.isArray(e.from) || e.from.length === 0) {
+      errors.push(`连线 ${e.id} 缺少 from 节点数组。`);
+    } else {
+      if (e.gate === 'and' && e.from.length < 2) {
+        errors.push(`连线 ${e.id} 为 AND 门，但 from 仅有 ${e.from.length} 个原因（至少需要 2 个）。`);
+      }
+      if (e.gate === 'single' && e.from.length !== 1) {
+        errors.push(`连线 ${e.id} 为 single 门，但 from 有 ${e.from.length} 个原因（必须为 1 个，多因请改用 --gate and）。`);
+      }
+      for (const fid of e.from) {
+        if (!nodeMap.has(fid)) errors.push(`连线 ${e.id} 引用了不存在的源节点：${fid}`);
+        if (fid === e.to) errors.push(`连线 ${e.id} 存在自环：${fid} -> ${e.to}`);
+        connected.add(fid);
+      }
+    }
+    if (!nodeMap.has(e.to)) {
+      errors.push(`连线 ${e.id} 引用了不存在的目标节点：${e.to}`);
+    } else {
+      connected.add(e.to);
+    }
+  }
+
+  return { errors, connected };
+}
+
+/**
+ * @typedef {{id: string, from: string[], to: string, gate: 'and'|'single', note?: string}} Edge
+ * @typedef {{edge: Edge, state: 'joint'|'single'} |
+ *   {edge: Edge, state: 'review', inactive: Array<{id: string, reason: 'refuted'|'archived'}>}} Relation
+ */
+
+/**
+ * 每次读图先检查原始连线，再按边号解释当前关系。历史边只留在原图。
+ * 同次读取的投影、导出和路径计算共用此结果，不写回图谱。
+ * @returns {ReadonlyMap<string, Relation>}
+ * @throws {Error} 连线结构或引用无效，须先修复原图。
+ * @see repo://skills/toc-causal/tests/relations.test.mjs
+ */
+export function analyzeRelations(graph) {
+  const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
+  const { errors } = validateEdges(graph.edges, nodes);
+  if (errors.length) throw new Error(errors.join('\n'));
+
+  const relations = new Map();
+  for (const edge of graph.edges) {
+    if (inactiveReason(nodes.get(edge.to))) continue;
+    const inactive = [];
+    for (const id of edge.from) {
+      const reason = inactiveReason(nodes.get(id));
+      if (reason) inactive.push({ id, reason });
+    }
+    if (!inactive.length) {
+      relations.set(edge.id, { edge, state: edge.gate === 'and' ? 'joint' : 'single' });
+    } else if (edge.gate === 'and') {
+      relations.set(edge.id, { edge, state: 'review', inactive });
+    }
+  }
+  return relations;
+}
+
+function reviewReasons(relation) {
+  return relation.inactive.map(({ id, reason }) => `${id} ${reason === 'refuted' ? '已推翻' : '已归档'}`).join('、');
+}
+
+export function formatRelation(graph, edge, relations) {
+  const relation = relations.get(edge.id);
+  const sources = edge.from.join(' 且 ');
+  const original = `原条件 ${sources}，目标 ${edge.to}`;
+  if (!relation) return `仅保留历史。${original}`;
+  const assumptions = graph.nodes.filter((n) => n.status === 'assumption' && !n.archived && edge.from.includes(n.id));
+  const pending = assumptions.length ? `（${assumptions.map((n) => n.id).join('、')} 待验证假设）` : '';
+  if (relation.state === 'review') {
+    return `待复核，暂停采用。${original}${pending}。${reviewReasons(relation)}`;
+  }
+  return `${sources}${pending} → ${edge.to}`;
+}
+
 export function validateGraph(graph, { allowIsolated = false } = {}) {
   const errors = [];
   if (!graph.title || !String(graph.title).trim()) errors.push('图谱缺少 title。');
@@ -185,39 +281,8 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
   }
 
   const active = activeNodes(graph);
-  const edgeIds = new Set();
-  const connected = new Set();
-  for (const e of graph.edges) {
-    if (!e.id || typeof e.id !== 'string') {
-      errors.push('存在缺少有效 id 的连线。');
-      continue;
-    }
-    if (edgeIds.has(e.id)) errors.push(`连线 ID 重复：${e.id}`);
-    edgeIds.add(e.id);
-    if (!EDGE_GATES.includes(e.gate)) {
-      errors.push(`连线 ${e.id} 的 gate="${e.gate}" 非法，允许值：${EDGE_GATES.join(', ')}`);
-    }
-    if (!Array.isArray(e.from) || e.from.length === 0) {
-      errors.push(`连线 ${e.id} 缺少 from 节点数组。`);
-    } else {
-      if (e.gate === 'and' && e.from.length < 2) {
-        errors.push(`连线 ${e.id} 为 AND 门，但 from 仅有 ${e.from.length} 个原因（至少需要 2 个）。`);
-      }
-      if (e.gate === 'single' && e.from.length !== 1) {
-        errors.push(`连线 ${e.id} 为 single 门，但 from 有 ${e.from.length} 个原因（必须为 1 个，多因请改用 --gate and）。`);
-      }
-      for (const fid of e.from) {
-        if (!nodeMap.has(fid)) errors.push(`连线 ${e.id} 引用了不存在的源节点：${fid}`);
-        if (fid === e.to) errors.push(`连线 ${e.id} 存在自环：${fid} -> ${e.to}`);
-        connected.add(fid);
-      }
-    }
-    if (!nodeMap.has(e.to)) {
-      errors.push(`连线 ${e.id} 引用了不存在的目标节点：${e.to}`);
-    } else {
-      connected.add(e.to);
-    }
-  }
+  const { errors: edgeErrors, connected } = validateEdges(graph.edges, nodeMap);
+  errors.push(...edgeErrors);
 
   const cycle = detectCycle(graph.nodes, graph.edges);
   if (cycle) {
@@ -351,17 +416,15 @@ export function validateGraph(graph, { allowIsolated = false } = {}) {
   return errors;
 }
 
-export function computeUdeCoverage(graph) {
+export function computeUdeCoverage(graph, relations = analyzeRelations(graph)) {
   const active = activeNodes(graph);
   const activeIds = new Set(active.map((n) => n.id));
   const udes = active.filter((n) => n.kind === 'ude');
   const cores = active.filter((n) => n.kind === 'core_problem');
   const adj = new Map([...activeIds].map((id) => [id, []]));
-  for (const e of graph.edges || []) {
-    if (!activeIds.has(e.to)) continue;
-    for (const f of e.from || []) {
-      if (activeIds.has(f)) adj.get(f).push(e.to);
-    }
+  for (const { edge, state } of relations.values()) {
+    if (state === 'review') continue;
+    for (const id of edge.from) adj.get(id).push(edge.to);
   }
   const visited = new Set(cores.map((n) => n.id));
   const queue = [...visited];
@@ -385,9 +448,13 @@ export function computeUdeCoverage(graph) {
   };
 }
 
-export function computeWarnings(graph) {
+export function computeWarnings(graph, relations = analyzeRelations(graph), cov = computeUdeCoverage(graph, relations)) {
   const warnings = [];
-  const cov = computeUdeCoverage(graph);
+  for (const relation of relations.values()) {
+    if (relation.state === 'review') {
+      warnings.push(`连线 ${relation.edge.id} 待复核，暂停采用。${reviewReasons(relation)}。`);
+    }
+  }
   if (cov.totalUdes > 0 && cov.coreCount > 0 && cov.ratio < 0.7) {
     const pct = Math.round(cov.ratio * 100);
     warnings.push(
@@ -407,7 +474,7 @@ export function rollupGroupState(members) {
   };
 }
 
-export function projectCollapsedGraph(graph) {
+export function projectCollapsedGraph(graph, relations = analyzeRelations(graph)) {
   const active = activeNodes(graph);
   const activeMap = new Map(active.map((n) => [n.id, n]));
   const groups = Array.isArray(graph.groups) ? graph.groups : [];
@@ -467,39 +534,21 @@ export function projectCollapsedGraph(graph) {
     }
   }
 
-  const visibleIds = new Set(visibleNodes.map((n) => n.id));
-  const mapEndpoint = (nid) => collapsedNodeToGroup.get(nid) || nid;
-  const routedEdges = [];
-  const seenEdgeKey = new Set();
-
-  for (const e of graph.edges) {
-    if (!activeMap.has(e.to)) continue;
-    const to = mapEndpoint(e.to);
-    if (!visibleIds.has(to)) continue;
-    const mappedSources = [];
-    for (const f of e.from) {
-      if (!activeMap.has(f)) continue;
-      const mf = mapEndpoint(f);
-      if (mf !== to && visibleIds.has(mf) && !mappedSources.includes(mf)) {
-        mappedSources.push(mf);
-      }
+  const mapEndpoint = (id) => collapsedNodeToGroup.get(id) || id;
+  const edges = [];
+  const review = [];
+  for (const relation of relations.values()) {
+    if (relation.state === 'review') {
+      review.push(relation);
+      continue;
     }
-    if (mappedSources.length === 0) continue;
-    const gate = mappedSources.length >= 2 ? 'and' : 'single';
-    const key = `${[...mappedSources].sort().join(',')}|${to}|${gate}`;
-    if (seenEdgeKey.has(key)) continue;
-    seenEdgeKey.add(key);
-    routedEdges.push({
-      id: e.id,
-      from: mappedSources,
-      to,
-      gate,
-      note: e.note || '',
-      originalEdgeId: e.id
-    });
+    const { edge } = relation;
+    const to = mapEndpoint(edge.to);
+    // 分组只能合并画线端点，不能合并关系或改变原门。详情按原边号回查。
+    const from = [...new Set(edge.from.map(mapEndpoint))].filter((id) => id !== to);
+    if (from.length) edges.push({ ...edge, from, to, originalEdgeId: edge.id });
   }
-
-  return { nodes: visibleNodes, edges: routedEdges, expandedGroups };
+  return { nodes: visibleNodes, edges, expandedGroups, review };
 }
 
 export function formatStatusSummary(graph) {
@@ -513,8 +562,10 @@ export function formatStatusSummary(graph) {
   const answeredQuestions = (graph.questions || []).filter((q) => q.status === 'answered');
   const groups = graph.groups || [];
   const collapsedCount = groups.filter((g) => g.collapsed).length;
-  const cov = computeUdeCoverage(graph);
-  const warnings = computeWarnings(graph);
+  const relations = analyzeRelations(graph);
+  const reviewCount = [...relations.values()].filter((r) => r.state === 'review').length;
+  const cov = computeUdeCoverage(graph, relations);
+  const warnings = computeWarnings(graph, relations, cov);
   const errors = validateGraph(graph);
   const fmtCore = (n) => `${n.id}(${n.label}${n.constraintType ? ` · ${CONSTRAINT_TYPE_LABEL_ZH[n.constraintType]}` : ''})`;
   const fmtInj = (n) => `${n.id}(${n.label}${n.subordinate ? ` | 停做：${n.subordinate}` : ''})`;
@@ -524,7 +575,7 @@ export function formatStatusSummary(graph) {
   const lines = [
     `[${graph.id}] ${graph.title} (v${graph.version})`,
     `目标：${graph.goal}`,
-    `节点：活跃 ${active.length} | 已推翻/归档 ${refuted.length} | 连线 ${graph.edges.length} | 逻辑块 ${groups.length}(收起 ${collapsedCount}) | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
+    `节点：活跃 ${active.length} | 已推翻/归档 ${refuted.length} | 连线 ${graph.edges.length} | 待复核 ${reviewCount} | 逻辑块 ${groups.length}(收起 ${collapsedCount}) | 冲突云 ${graph.cloud ? '已建' : '未建'}`,
     `核心卡点：${core.length ? core.map(fmtCore).join('；') : '未标定'}`,
     `痛点覆盖率：${covLine}`,
     `破局动作：${injections.length ? injections.map(fmtInj).join('；') : '未标定'}`,

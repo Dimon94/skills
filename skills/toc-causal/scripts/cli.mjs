@@ -119,7 +119,9 @@ function printHelp() {
   node cli.mjs cloud set <file> --goal <A> --need-b <B> --need-c <C> --action-d <D> --action-d-prime <D'>
   node cli.mjs cloud add-assumption <file> --id <id> --edge <${CLOUD_EDGES.join('|')}> --text <假设> [--status <${NODE_STATUSES.join('|')}>] [--injection <破局动作>]
 
-  node cli.mjs question add <file> --id <id> --prompt <白话追问> --options <项1|项2|项3> [--title <短标题>] [--recommend <索引>] [--anchors <id1,id2>] [--intent <意图>] [--no-custom]
+  node cli.mjs question add <file> --id <id> --prompt <白话追问> --options "项1|项2" [--title <短标题>] [--recommend <从零起的索引>] [--anchors <id1,id2>] [--intent <意图>] [--no-custom]
+    用 | 分隔 2–4 个互斥的非空选项。--anchors 只填图中已有的节点或边 ID。
+    核实事实时省略 --recommend（存为 null）。经营取舍时填本题的选项编号，在 --prompt 写清建议和理由。
   node cli.mjs question list <file>
   node cli.mjs question close <file> <qId>
 
@@ -142,6 +144,47 @@ function printHelp() {
 function assertWriteValid(graph) {
   const errs = validateGraph(graph, { allowIsolated: true });
   if (errs.length) fail(`写操作被校验拒绝：\n${errs.map((e) => '  - ' + e).join('\n')}`);
+}
+
+// IN: 顾问在 prompt 解释取舍，推荐只对应本题整理后的选项。
+// FAIL: 仅在出题时核对选项、推荐和原图锚点，拒绝后可用原题号重试。
+// TEST: repo://skills/toc-causal/tests/toc-causal.test.mjs 的 question add 和 visual advisor。
+function addQuestion(graph, flags) {
+  const id = requireFlag(flags, 'id', '追问唯一 ID');
+  const prompt = requireFlag(flags, 'prompt', '面向业务方的白话追问');
+  const options = typeof flags.options === 'string'
+    ? flags.options.split('|').map((s) => s.trim()).filter(Boolean)
+    : [];
+  if (options.length < 2 || options.length > 4 || new Set(options).size !== options.length) {
+    fail(`追问 ${id} 的 --options 需要 2–4 个不同的非空选项，用 | 分隔。`);
+  }
+  const indices = options.map((_, i) => String(i));
+  const recommendedIndex = flags.recommend === undefined ? null : indices.indexOf(flags.recommend);
+  if (recommendedIndex === -1) {
+    fail(`追问 ${id} 的 --recommend 只能填 ${indices.join(' 或 ')}，无建议时省略该参数。`);
+  }
+  const anchorIds = typeof flags.anchors === 'string'
+    ? flags.anchors.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  const targets = new Set([...graph.nodes, ...graph.edges].map((item) => item.id));
+  const missing = anchorIds.filter((anchor) => !targets.has(anchor));
+  if (missing.length) {
+    fail(`追问 ${id} 的 --anchors 找不到 ${missing.join('、')}，请改用图中已有的节点或边 ID。`);
+  }
+  graph.questions.push({
+    id,
+    title: flags.title && flags.title !== true ? flags.title : prompt.slice(0, 18),
+    prompt,
+    options,
+    recommendedIndex,
+    anchorIds,
+    intent: flags.intent && flags.intent !== true ? flags.intent : '',
+    allowCustom: !flags['no-custom'],
+    status: 'open',
+    answer: null,
+    createdAt: new Date().toISOString()
+  });
+  return id;
 }
 
 async function main() {
@@ -530,29 +573,7 @@ async function main() {
     if (sub === 'add') {
       if (!pos[0]) fail('用法：question add <file> --id <id> --prompt <问题> --options <项1|项2>');
       const { graph } = loadGraph(pos[0]);
-      const id = requireFlag(flags, 'id', '追问唯一 ID');
-      const prompt = requireFlag(flags, 'prompt', '面向业务方的白话追问');
-      const options = requireFlag(flags, 'options', '用 | 分隔的选项').split('|').map((s) => s.trim()).filter(Boolean);
-      const title = flags.title && flags.title !== true ? String(flags.title) : prompt.slice(0, 18);
-      const recommendedIndex = flags.recommend !== undefined && flags.recommend !== true ? Number(flags.recommend) : 0;
-      const anchorIds = flags.anchors && flags.anchors !== true
-        ? String(flags.anchors).split(',').map((s) => s.trim()).filter(Boolean)
-        : [];
-      const intent = flags.intent && flags.intent !== true ? String(flags.intent) : '';
-      graph.questions = graph.questions || [];
-      graph.questions.push({
-        id,
-        title,
-        prompt,
-        options,
-        recommendedIndex: Number.isFinite(recommendedIndex) ? recommendedIndex : 0,
-        anchorIds,
-        intent,
-        allowCustom: !flags['no-custom'],
-        status: 'open',
-        answer: null,
-        createdAt: new Date().toISOString()
-      });
+      const id = addQuestion(graph, flags);
       assertWriteValid(graph);
       saveGraph(pos[0], graph, `新增顾问追问 ${id}`);
       console.log(`OK question add ${id} (v${graph.version})`);

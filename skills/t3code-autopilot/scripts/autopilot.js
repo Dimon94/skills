@@ -122,6 +122,23 @@ function startSentinel(ledgerPath, owner, env, deps) {
   return deps.ensureSentinel({ ledgerPath, session: SESSION, threadId: owner, scriptPath: __filename, env, launchctl: deps.launchctl, namespace: NAMESPACE });
 }
 
+function reviewResultFile(ledgerPath, laneId) {
+  return path.resolve(`${ledgerPath}.${laneId}.json`);
+}
+
+function planLane(ledger, flags, env, deps, _checkpoint, ledgerPath) {
+  const plan = lanes.planLane(ledger, key => deps.resolveRole(key, env), flags, herdrLedger.callerThread(flags, env));
+  if (plan.stage !== 'review') return plan;
+  const file = reviewResultFile(ledgerPath, '<lane_id>');
+  const example = { lane: '<lane_id>', axis: flags.axis, head: '<head>', outcome: 'pass', openFindings: 0 };
+  const review_prompt = [
+    `独立核对固定基线到 <head> 的 ${flags.axis} 轴。收尾前把结论写成 JSON 到 result_file ${file}，字段示例：`,
+    JSON.stringify(example),
+    '按实际结论填 pass 或 block 和未处理发现数。仅 Standards 有据免查时可填 skipped，reason 按 delivery-contract.md 的 code-review 免查格式给出独立依据。回报结果路径及 head。',
+  ].join('\n');
+  return { ...plan, review_prompt };
+}
+
 function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
   const ownerSnap = deps.showThread(owner, env, 1);
@@ -131,7 +148,7 @@ function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const readOnly = flags['read-only'] === true;
   const tree = readOnly ? null : deps.ownedTree(flags.repo, snap.worktreePath, flags.base);
   const lane = lanes.registerLane(ledger, { ...flags, tree }, { owner, ownerSnap, childSnap: { ...snap, threadId } });
-  if (lane.tag === 'Review') lane.result_file = path.resolve(ledgerPath + '.' + lane.id + '.json');
+  if (lane.tag === 'Review') lane.result_file = reviewResultFile(ledgerPath, lane.id);
   lane.issue_sync = deps.syncIssue(lane.issue, 'started');
   if (lane.launch === 'top' && (process.platform === 'darwin' || deps.ensureSentinel !== ensureSentinel)) {
     return { ...lane, sentinel: startSentinel(ledgerPath, owner, env, deps) };
@@ -192,7 +209,7 @@ function collectReviews(ledger, lane) {
     const axis = leaf.model_route?.key?.match(/^review\.(?:implementation|whole-change)\.(standards|spec)$/)?.[1];
     if (!axis || record?.lane !== leaf.id || record.axis !== axis || !record.head ||
         threads.has(leaf.thread_id) || record.changes?.length === 0) {
-      invalidReviews.push(leaf.id);
+      invalidReviews.push({ id: leaf.id, axis, file: leaf.result_file });
       continue;
     }
     threads.add(leaf.thread_id);
@@ -497,7 +514,7 @@ function activeMmf(ledger, thread) {
 }
 
 const COMMANDS = {
-  plan: (ledger, flags, env, deps) => lanes.planLane(ledger, (key) => deps.resolveRole(key, env), flags, herdrLedger.callerThread(flags, env)),
+  plan: planLane,
   register,
   dispatch: (ledger, flags, env, deps, checkpoint) => {
     const caller = herdrLedger.callerThread(flags, env);

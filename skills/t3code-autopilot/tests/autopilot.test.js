@@ -45,11 +45,12 @@ function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewT
   const dispatch = tickets[0] === issue ? { mode: 'waived', decision: '确认整票交付' }
     : { mode: 'split', briefs: tickets.map(ticket => ({ ticket })) };
   write(plan, { input: { mmf: issue, dispatch } });
-  const files = {};
+  const files = {}, prompts = {};
   for (const axis of ['standards', 'spec']) {
     const id = 'review-' + axis;
     const args = ['--stage', 'review', '--issue', issue, '--epic', h.deps.parentOf(issue)];
     const p = h.runAs('mmf-2', 'plan', ...args, '--label', '独立审查', '--review-scope', 'whole-change', '--axis', axis).output;
+    prompts[axis] = p.review_prompt;
     const thread = reviewThreads[axis] || id;
     h.threads[thread] = subThread('mmf-2', p.group.id, p.title, p.launch_args.target);
     const lane = h.runAs('mmf-2', 'register', ...args, '--id', id, '--task-id', id, '--child', thread,
@@ -66,7 +67,7 @@ function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewT
   const submit = () => stage('awaiting_merge', '--mmf-plan', plan, '--compare', compare);
   const confirm = () => stage('merge_confirmed');
   const close = () => stage('done');
-  return { submit, confirm, close, approve, files, plan, compare, approval };
+  return { submit, confirm, close, approve, files, prompts, plan, compare, approval };
 }
 
 function harness(threads = {}, owner = EPIC_OWNER) {
@@ -676,6 +677,51 @@ test('S3 缺口、错提交、场景或清单不等、无独立审查及未收�
     assert.equal(h.lane().stage, 'mmf');
     assert.equal(read(e.compare).head, undefined);
   }
+});
+
+test('PROBE-D2 结果文件缺失时按 Review 派发提示补同一 head，送审恢复', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  fs.unlinkSync(e.files.spec);
+  const missing = blocked(e.submit, 'review', 'review', /review-spec/);
+  assert.ok(missing.recover.includes(e.files.spec), missing.recover);
+  assert.deepEqual(h.writes(), []);
+  const prompt = e.prompts.spec.replaceAll('<lane_id>', 'review-spec').replaceAll('<head>', HEAD);
+  assert.ok(prompt.includes(e.files.spec));
+  const record = JSON.parse(prompt.split('\n').find(line => line.startsWith('{')));
+  write(e.files.spec, record);
+  assert.equal(e.submit().stage, 'awaiting_merge');
+  assert.deepEqual(h.writes(), [['DD-850', 'review']]);
+});
+
+test('PROBE-D2 旧 Review 只有外部报告时可登记新的 Review JSON', () => {
+  const h = startMmf();
+  h.leaf('review', 'legacy-spec', 'spec')();
+  const e = evidence(h);
+  const ledger = read(h.ledger);
+  delete ledger.lanes['legacy-spec'].result_file;
+  write(h.ledger, ledger);
+  const record = read(e.files.spec);
+  fs.unlinkSync(e.files.spec);
+  assert.match(blocked(e.submit, 'review', 'review', /legacy-spec/).recover, /登记.*Review lane/);
+  write(e.files.spec, record);
+  assert.equal(e.submit().stage, 'awaiting_merge');
+  assert.deepEqual(h.writes(), [['DD-850', 'review']]);
+});
+
+test('PROBE-D1 先生成对比、带参数送审、人工确认后登记 merge_confirmed 再关闭', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  assert.equal(read(e.compare).head, undefined);
+  assert.equal(e.submit().stage, 'awaiting_merge');
+  assert.equal(read(e.compare).head, HEAD);
+  h.run('escalate', '--id', 'm2', '--kind', 'merge_signoff', '--preview', 'http://127.0.0.1:4321', '--reason', '对比页已探活');
+  blocked(e.confirm, 'merge-confirmed');
+  e.approve();
+  h.run('resolve', '--id', 'm2');
+  assert.equal(e.confirm().stage, 'merge_confirmed');
+  assert.equal(e.close().stage, 'done');
+  assert.deepEqual(h.writes(), [['DD-850', 'review'], ['DD-850', 'done']]);
 });
 
 test('S3 q5 逐类核对当前 head 回执和独立 Review 的免查资格', () => {

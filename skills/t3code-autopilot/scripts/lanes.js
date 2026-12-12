@@ -562,7 +562,7 @@ function dispatchBlocks(facts, add) {
   }
 }
 
-function reviewBlocks(facts, add) {
+function reviewBlocks(facts, add, submit) {
   const { dispatchPending, openLeaves, reviews, verdict, spec, treeHead, standardsReceipt } = facts;
   if (dispatchPending.length) add('dispatch', `开发未收口或缺开发者 ${dispatchPending.join(', ')}`, 'dev');
   for (const id of openLeaves) add('open-leaf', `叶子 ${id} 尚未收尾`, facts.owners?.[id] || 'mmf', `ap set-stage --id ${id} --stage done`);
@@ -587,10 +587,17 @@ function reviewBlocks(facts, add) {
     const match = exempt ? skipped && exemption !== null && exemption === standardsReceipt
       : receipt?.status === 'pass' && record?.outcome === 'pass';
     if (current.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || !match) {
-      add('review', `${axis} 需要唯一的当前提交独立审查、零未处理发现和有效结论`, 'review');
+      add('review', `${axis} 需要唯一的当前提交独立审查、零未处理发现和有效结论`, 'review',
+        `按该轴 Review lane 的 result_file 补齐当前 head 的 JSON 结论，再运行 ${submit}`);
     }
   }
-  for (const id of facts.invalidReviews || []) add('review', `Review ${id} 缺可核实的结果文件`, 'review');
+  for (const { id, axis, file } of facts.invalidReviews) {
+    // 老账本的外部报告没有正式结果路径，有当前轴的正式记录后即可接续。
+    if (!file && (!axis || reviews.some(record => record.axis === axis && record.head === treeHead))) continue;
+    const fix = file ? `由当前 head 的独立审查者补正 result_file ${shellArg(file, 'RESULT_FILE')}`
+      : `为当前 head 登记独立 ${axis} Review lane，填写其 result_file`;
+    add('review', `Review ${id} 缺可核实的结果文件`, 'review', `${fix}，再运行 ${submit}`);
+  }
 }
 
 function shellArg(value, variable) {
@@ -642,7 +649,7 @@ function decide(lane, target, facts) {
   }
   dispatchBlocks(facts, add);
   if (target === 'dispatch') return blocks.length ? blocked() : advance(null);
-  reviewBlocks(facts, add);
+  reviewBlocks(facts, add, submit);
   const key = evidenceKey(facts);
   const reviewed = previous?.reviewedAt && previous.key && previous.compare;
   if (reviewed && !sameKey(previous.key, key)) {

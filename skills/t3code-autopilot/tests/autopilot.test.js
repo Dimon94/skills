@@ -589,3 +589,30 @@ test('旧格式 ledger.json（无 spec_signoff / spec_align 字段）保持向�
   assert.equal(dispatched.exitCode, 0);
   assert.deepEqual(dispatched.output.missing_dev, ['DD-778']);
 });
+
+test('独立 MMF（--epic 与 --issue 相同）在 spec_signoff 放行后可直接 dispatch 自身 Spec 与原生子票', () => {
+  const h = harness();
+  const plan = h.run('plan', '--stage', 'mmf', '--issue', 'DD-862', '--epic', 'DD-862', '--seq', '1', '--label', '唤醒门控', '--group-label', '唤醒门控').output;
+  h.threads['epic-controller'] = { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: null, group: { id: plan.group.id }, title: plan.owner_title };
+  h.threads['mmf-standalone'] = {
+    status: 'running',
+    updatedAt: new Date().toISOString(),
+    parentThreadId: null,
+    worktreePath: '/wt/mmf-862',
+    group: { id: plan.group.id },
+    title: plan.title,
+    firstUserText: plan.callback_prompt,
+    pendingRequestCount: 0,
+    providerInstanceId: plan.launch_args.modelSelection.instanceId,
+    model: plan.launch_args.modelSelection.model,
+  };
+  h.run('register', '--id', 'm862', '--plan-id', plan.plan_id, '--task-id', 'launch-862', '--child', 'mmf-standalone',
+    '--issue', 'DD-862', '--epic', 'DD-862', '--stage', 'mmf', '--seq', '1', '--repo', '/repo', '--base', 'main');
+  approveSpecSignoff(h, 'm862');
+  h.deps.childIssues = (ref) => (ref === 'DD-862' ? ['DD-863', 'DD-864'] : []);
+
+  const dispatched = h.runAs('mmf-standalone', 'dispatch', '--spec', 'DD-862', '--waves', JSON.stringify([['DD-863'], ['DD-864']]));
+  assert.equal(dispatched.exitCode, 0);
+  assert.equal(dispatched.output.spec, 'DD-862');
+  assert.deepEqual(dispatched.output.missing_dev, ['DD-863']);
+});

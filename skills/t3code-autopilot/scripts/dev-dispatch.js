@@ -35,7 +35,7 @@ function bindDispatch(ledger, lane, flags, childIssues) {
   const anchor = issueKey(lane.issue);
   const group = ledger.groups[lane.group_key];
   const startsAtEpic = group.key === extractIssueKey(anchor);
-  const allowed = startsAtEpic ? childIssues(anchor).map(issueKey) : [anchor];
+  const allowed = startsAtEpic ? [anchor, ...childIssues(anchor).map(issueKey)] : [anchor];
   if (!allowed.includes(spec)) {
     throw new Error(`Spec ${spec} 不属于 MMF ${lane.id} 的登记坐标 ${anchor}`);
   }

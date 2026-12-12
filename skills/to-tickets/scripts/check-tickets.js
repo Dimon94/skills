@@ -5,7 +5,7 @@
 //   INPUT: [--require-scenarios] [--preview <锁定版 JSON> --confirmed <确认版原文>] <Spec Markdown> <票草稿 Markdown>
 //   OUTPUT: 诊断行 "<error|warn|info>\t<规则>\t<说明>"；有 error 退出 1，否则退出 0，带锁核对通过时末行输出 ok
 //   POS: to-tickets 发布前的确定性核对；只读，不改文件、不访问 tracker
-//   DEPS: check-spec.js 的 splitSections、ids、readScenarios、readPreviewLock；spec-preview 的 verifyConfirmedBody、changeItems
+//   DEPS: check-spec.js 的 splitSections、ids、readScenarios、readPreviewLock；spec-preview 的 inspectPreviewLock、verifyConfirmedBody、sha256Hex、changeItems
 //   EXPORT: checkTickets(specText, ticketText, requireScenarios?, confirmed?) -> [level, rule, message][]
 //   EXPORT: parseTicket、ticketFindings、readScenarioContract、isUnknownDependency 供派发入口读回同一份票面合同
 //   TEST: node --test skills/to-tickets/tests/check-tickets.test.js
@@ -38,11 +38,10 @@
 // L6
 //   CHAIN: 带锁 Spec 先核验锁定方案、确认版原文与已发布正文，失败只报首错。通过后再检查票面与归属。
 // ==========================================================================
-const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const { splitSections, ids, readScenarios, readPreviewLock } = require("../../to-spec/scripts/check-spec.js");
 const { changeItems } = require("../../spec-preview/lib/change-items.cjs");
-const { verifyConfirmedBody } = require("../../spec-preview/lib/confirmed-body.cjs");
+const { inspectPreviewLock, sha256Hex, verifyConfirmedBody } = require("../../spec-preview/lib/confirmed-body.cjs");
 const { PreviewError } = require("../../spec-preview/lib/preview-error.cjs");
 
 const fieldNames = ['Kind', 'Owns', 'Respects', 'Stories', 'Modules', 'Blocked by'];
@@ -123,11 +122,10 @@ function lockedPreview(specText, { planBytes, confirmedText }) {
     if (!(error instanceof SyntaxError)) throw error;
     throw new PreviewError('BLOCKED', '无法解析 --preview 的 JSON。请传入锁定版方案。');
   }
-  const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
   verifyConfirmedBody(specText, confirmedText, {
     version: plan?.version,
-    sha256: sha256(planBytes),
-    specSha256: sha256(confirmedText),
+    sha256: sha256Hex(planBytes),
+    specSha256: sha256Hex(confirmedText),
   });
   return plan;
 }
@@ -314,9 +312,8 @@ function overlaps(tickets, waves) {
 // ---- 入口 ---------------------------------------------------------------
 function checkTickets(specText, ticketText, requireScenarios = false, confirmed) {
   const sections = splitSections(specText);
-  const lock = readPreviewLock(sections);
   let preview;
-  if (lock || confirmed !== undefined || /^(?:[-*] )?Preview: v/m.test(specText)) {
+  if (confirmed !== undefined || inspectPreviewLock(specText)) {
     if (!Buffer.isBuffer(confirmed?.planBytes) || typeof confirmed?.confirmedText !== 'string') {
       return [['error', 'preview-required', '请同时传入 --preview <锁定版 JSON> 和 --confirmed <确认版原文>。']];
     }
@@ -327,7 +324,7 @@ function checkTickets(specText, ticketText, requireScenarios = false, confirmed)
       const rule = error.code === 'SpecBodyDrift' ? 'spec-drift' : 'preview-lock';
       return [['error', rule, `${error.code}：${error.message}`]];
     }
-    if (!lock) return [['error', 'preview-lock', '请把 confirm 签发的 Preview 锁行放在 Dependencies 章节。']];
+    if (!readPreviewLock(sections)) return [['error', 'preview-lock', '请把 confirm 签发的 Preview 锁行放在 Dependencies 章节。']];
   }
   const spec = specItems(sections, requireScenarios);
   const tickets = parseTickets(ticketText, Boolean(preview));

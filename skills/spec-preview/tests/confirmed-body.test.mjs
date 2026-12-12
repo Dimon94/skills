@@ -107,6 +107,38 @@ test('S9 Linear MCP 渲染出的引用标签拒绝为 WrongChannel', t => {
   rejects(run(body.replace(/\[DD-823\]\([^)]+\)/, samples['DD-839'].rendered)), /^WrongChannel\t/);
 });
 
+for (const [kind, source, changed] of [
+  ['围栏代码', '```\n* x\n```', '```\n- x\n```'],
+  ['缩进代码', '    rm a\\*b', '    rm a*b'],
+  ['缩进代码续行', '    echo x\n    rm a\\*b', '    echo x\n    rm a*b'],
+]) {
+  test(`R2 ${kind}中的排版改写仍是 SpecBodyDrift`, () => {
+    const { verifyConfirmedBody } = require('../lib/confirmed-body.cjs');
+    const confirmed = `text\n\n${source}\n`;
+    const lock = { version: 1, sha256: 'a'.repeat(64), specSha256: sha(confirmed) };
+    const published = confirmed + `Preview: v1 sha256:${lock.sha256} spec-sha256:${lock.specSha256}`;
+    assert.equal(verifyConfirmedBody(published, confirmed, lock), undefined);
+    assert.throws(() => verifyConfirmedBody(published.replace(source, changed), confirmed, lock), { code: 'SpecBodyDrift' });
+  });
+}
+
+test('R2 列表续行仍按正文核对，缩进示例不能充当锁行', () => {
+  const { canonicalSpecBody } = require('../lib/confirmed-body.cjs');
+  const list = '- 条目\n\n    verify-* journey\n';
+  assert.equal(canonicalSpecBody(list.replace('*', '\\*')), list);
+  const code = `text\n\n    Preview: v1 sha256:${'a'.repeat(64)} spec-sha256:${'b'.repeat(64)}\n`;
+  assert.equal(canonicalSpecBody(code), code);
+});
+
+test('R2 插入列表形式的锁行不能把原有缩进代码变成列表续行', () => {
+  const { verifyConfirmedBody } = require('../lib/confirmed-body.cjs');
+  const confirmed = 'text\n\n    rm a*b\n';
+  const lock = { version: 1, sha256: 'a'.repeat(64), specSha256: sha(confirmed) };
+  const body = confirmed.replace('text', `text\n* Preview: v1 sha256:${lock.sha256} spec-sha256:${lock.specSha256}`);
+  assert.equal(verifyConfirmedBody(body, confirmed, lock), undefined);
+  assert.throws(() => verifyConfirmedBody(body.replace('a*b', 'a\\*b'), confirmed, lock), { code: 'SpecBodyDrift' });
+});
+
 test('R2 行内代码里的星号、粗体示例与正文里的其他转义原样保留', () => {
   const { canonicalSpecBody } = require('../lib/confirmed-body.cjs');
   const example = '``' + samples['DD-842'].published[2] + '``';

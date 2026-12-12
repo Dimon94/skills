@@ -6,8 +6,9 @@
 
 使用 [Spec 预览夹具](../../spec-preview/tests/fixtures/plan.json)，在升级到 v2 后通过 `build` 和 `confirm` 取得 v2 锁，将锁写入 Spec 的 Dependencies 节。准备三份票草稿，分别认领 `task-note`、`submit-note` 和 `persist-note`。随后将 `plan.json` 升级到 v3，保留旧锁再尝试拆票。
 
-- v2 的三份草稿各认领一项，`check-tickets --preview` 返回零 `error`。删去一项、让两票认领同一项、填入不存在的 id，分别报告 `preview-uncovered`、`preview-duplicate` 和 `preview-unknown`。
-- v3 生成后，v2 的 `changes` 报 `PreviewLockMismatch` 并停止拆票。把当前 `plan.json` 交给 `check-tickets --preview` 核对 v2 锁，只报告 `preview-lock`。
+- 带锁 Spec 用 `check-tickets --preview <plan-vN.json> --confirmed <spec-draft-vN.md>` 核对，两个文件取自同一确认版。只传 `--preview` 时只报 `preview-required`，不检查票草稿。
+- v2 的三份草稿各认领一项，核对结果为 `ok`。删去一项、让两票认领同一项、填入不存在的 id，分别报告 `preview-uncovered`、`preview-duplicate` 和 `preview-unknown`。
+- v3 生成后，v2 的 `changes` 报 `PreviewLockMismatch` 并停止拆票。用 `check-tickets --preview plan.json --confirmed spec-draft-v2.md` 将当前方案与 v2 锁核对，只报告 `preview-lock`。
 - 可复跑检查为 `node --test --test-name-pattern='^S(4|5) ' skills/spec-preview/tests/scenarios.test.mjs`。
 
 ## 同一票号的两份停止回合票

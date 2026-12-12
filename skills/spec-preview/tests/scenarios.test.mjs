@@ -6,6 +6,8 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { checkSpec } from '../../to-spec/scripts/check-spec.js';
+import { checkTickets } from '../../to-tickets/scripts/check-tickets.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const cli = fileURLToPath(new URL('../spec-preview.mjs', import.meta.url));
@@ -48,10 +50,10 @@ function rejectsWith(result, code) {
 
 const specFixture = Buffer.from('## Business Flow\nT1\n## Dependencies\n- Blocked by: 无\n- Blocks: 无\n');
 
-function buildV1({ directory, run }) {
+function buildV1({ directory, run }, draft = specFixture) {
   assert.equal(stdoutOf(run('init')), directory);
   writeFileSync(join(directory, 'plan.json'), fixture);
-  writeFileSync(join(directory, 'spec-draft.md'), specFixture);
+  writeFileSync(join(directory, 'spec-draft.md'), draft);
   assert.equal(stdoutOf(run('build')), join(directory, 'plan.json'));
 }
 
@@ -205,6 +207,31 @@ function ticketErrors(result, status) {
   assert.equal(result.stderr, '');
   return result.stdout.split('\n').filter(line => line.startsWith('error\t'));
 }
+
+test('R1 发布、changes 和拆票接受相同的加粗、缩进及列表锁行，忽略代码中的示例', t => {
+  const session = previewSession(t);
+  const sample = name => readFileSync(join(repo, 'skills/to-tickets/references/stop-turn', name), 'utf8');
+  const ticket = sample('ticket.md');
+  const claims = ticket.replace('### What to build', '- Preview: task-note submit-note persist-note\n\n### What to build');
+  const example = `Preview: v1 sha256:${'a'.repeat(64)} spec-sha256:${'b'.repeat(64)}`;
+  const confirmedText = sample('spec.md').replace('Repo: stop-turn-example',
+    `Repo: stop-turn-example\n\n~~~\n${example}\n~~~\n\n    ${example}`);
+  buildV1(session, confirmedText);
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  const hashes = [hash(fixture), hash(confirmedText)];
+  const lock = `Preview: v1 sha256:${hashes[0]} spec-sha256:${hashes[1]}`;
+  const confirmed = { planBytes: fixture, confirmedText };
+  const errors = lines => lines.filter(([level]) => level === 'error');
+  assert.deepEqual(checkSpec(confirmedText, true, undefined, true).map(([rule]) => rule), ['preview']);
+  assert.deepEqual(errors(checkTickets(confirmedText, ticket, true)), []);
+  for (const line of [lock.replace('Preview:', '* **Preview:**'), `  ${lock}`, `    ${lock}`, `* ${lock}`, '- `' + lock + '`']) {
+    const body = confirmedText.replace('## Dependencies\n', `## Dependencies\n${line}\n`);
+    assert.deepEqual(checkSpec(body, true, undefined, true), []);
+    assert.equal(JSON.parse(stdoutOf(session.changes(body, '1', ...hashes))).length, 3);
+    assert.deepEqual(errors(checkTickets(body, claims, true, confirmed)), []);
+    assert.deepEqual(checkTickets(body, ticket, true).map(([, rule]) => rule), ['preview-required']);
+  }
+});
 
 test('S4 拆票拒绝漏认领、重复认领与未知改动项', (t) => {
   const session = previewSession(t);

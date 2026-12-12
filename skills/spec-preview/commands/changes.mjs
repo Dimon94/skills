@@ -5,15 +5,12 @@
 // L6: 当前版本与方案摘要 → 正文锁、原文摘要与正文差异 → 当前草稿 → 提取改动项。
 // TEST: skills/spec-preview/tests/{scenarios,unified-review,confirmed-body}.test.mjs
 // ==========================================================================
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { readEvidence, readVersion } from '../feedback.mjs';
 import { changeItems } from '../lib/change-items.cjs';
-import { verifyConfirmedBody } from '../lib/confirmed-body.cjs';
+import { sha256Hex, verifyConfirmedBody } from '../lib/confirmed-body.cjs';
 import { assertPreviewTarget, previewDirectory } from '../preview-dir.mjs';
 import { PreviewError } from '../preview-error.mjs';
-
-const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 export function changes(ref, lock, bodyText) {
   const directory = previewDirectory(ref);

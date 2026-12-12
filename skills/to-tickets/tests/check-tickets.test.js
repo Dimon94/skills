@@ -51,9 +51,18 @@ test("T2 重复认领时指出两张票，漏分时指出已核对的票", () =>
 });
 
 test("S6 R1 的唯一行为归属：只放行 01 或 02 单独认领，其他票可以遵守", () => {
-  const behaviorOwners = [[], ["01"], ["02"], ["01", "02"]];
-  const allocations = behaviorOwners.flatMap(ids => [ids, [...ids, "C"]]);
-  const accepts = (kind, owners) => {
+  const missing = ["owner-missing", /R1.*01.*02/];
+  const allocations = forbidden => [
+    [[], [missing]],
+    [["01"], []],
+    [["02"], []],
+    [["01", "02"], [["owner-duplicate", /R1.*01.*02/]]],
+    [["C"], [missing, forbidden]],
+    [["C", "01"], [["owner-duplicate", /R1.*C.*01/], forbidden]],
+    [["C", "02"], [["owner-duplicate", /R1.*C.*02/], forbidden]],
+    [["C", "01", "02"], [["owner-duplicate", /R1.*C.*01.*02/], forbidden]],
+  ];
+  const check = (kind, owners) => {
     const claim = (id, ...transitions) => owners.includes(id)
       ? { Owns: [...transitions, "R1"].join(", "), Respects: "无" }
       : { Owns: transitions.join(", ") || "无", Respects: "R1" };
@@ -62,18 +71,14 @@ test("S6 R1 的唯一行为归属：只放行 01 或 02 单独认领，其他票
       "01": { ...GOOD["01"], ...claim("01", "T1") },
       "02": { ...GOOD["02"], ...claim("02", "T2") },
     });
-    const errors = checkTickets(SPEC, text).filter(([level]) => level === "error");
-    const detail = rule => errors.find(([, code]) => code === rule)?.[2] ?? "";
-    if (!owners.includes("01") && !owners.includes("02")) assert.match(detail("owner-missing"), /R1.*01.*02/);
-    if (owners.length > 1) {
-      assert.match(detail("owner-duplicate"), /R1/);
-      for (const id of owners) assert.ok(detail("owner-duplicate").includes(id), JSON.stringify(errors));
-    }
-    if (owners.includes("C")) assert.match(detail(kind === "contract" ? "contract" : "owner"), /C.*R1/);
-    return errors.length === 0;
+    return checkTickets(SPEC, text).filter(([level]) => level === "error");
   };
-  for (const kind of ["contract", "structure", "spike"]) {
-    assert.deepEqual(allocations.filter(ids => accepts(kind, ids)), [["01"], ["02"]], kind);
+  for (const [kind, violation] of [["contract", "contract"], ["structure", "owner"], ["spike", "owner"]]) {
+    for (const [owners, expected] of allocations([violation, /C.*R1/])) {
+      const errors = check(kind, owners);
+      assert.deepEqual(errors.map(([, rule]) => rule), expected.map(([rule]) => rule), `${kind} / ${owners}`);
+      expected.forEach(([, pattern], index) => assert.match(errors[index][2], pattern));
+    }
   }
 });
 

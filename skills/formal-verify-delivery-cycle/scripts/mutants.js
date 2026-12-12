@@ -39,7 +39,15 @@ const MUTANTS = Object.freeze([
     from: '  const week = { ...shanghaiWeek(now()), cycleId: null };',
     to: "  return { status: 'unsynchronized', changed: 0, items: [], problems: [] };" },
   { name: 'omit-week-check', expect: 'RD', from: '  await recheckWeek(deps, run);\n',
-    to: '' }
+    to: '' },
+  { name: 'hide-unreadable-target', expect: 'RC', also: /^VIOLATION RC run\d+ P\d+: .*实际 write=缺少结果/m,
+    scenarios: ['carry', 'exclude'], from: 'function recordUnreadable(run, target, cause) {',
+    to: 'function recordUnreadable(run, target, cause) {\n  run.blocked = true; return null;' },
+  { name: 'exclude-failure-as-unchanged', expect: 'RC', also: /^VIOLATION RC run\d+ P1: .*实际 write=unchanged/m,
+    scenarios: ['exclude'],
+    from: "  if (PORT_FAILURE[claim]) return record(run, target, 'failed', { code: claim, message: PORT_FAILURE[claim] });",
+    to: "  if (PORT_FAILURE[claim] && target.action === 'exclude') return record(run, target, 'unchanged');\n"
+      + "  if (PORT_FAILURE[claim]) return record(run, target, 'failed', { code: claim, message: PORT_FAILURE[claim] });" }
 ]);
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -58,11 +66,11 @@ function refuseDirty() {
   if (dirty) throw new Error(`${TARGET} 有未提交改动，拒绝写 scratch 变体`);
 }
 
-function runMutant({ name, expect, also, from, to }) {
+function runMutant({ name, expect, also, scenarios = [], from, to }) {
   const text = original.toString('utf8');
   if (text.split(from).length !== 2) return { name, caught: false, why: '变体锚点不唯一或已不存在：需更新 mutants.js' };
   writeFileSync(TARGET, text.replace(from, to));
-  const out = spawnSync(process.execPath, [VERIFY], { encoding: 'utf8' });
+  const out = spawnSync(process.execPath, [VERIFY, ...scenarios], { encoding: 'utf8' });
   const lines = (out.stdout ?? '').trimEnd().split('\n');
   const primary = lines.find((line) => line.startsWith(`VIOLATION ${expect} `));
   const secondary = also && lines.find((line) => also.test(line));

@@ -2,7 +2,7 @@
 // L3
 //   COORD: skills/formal-verify-delivery-cycle/scripts/world.js
 //   INPUT: repo://skills/delivery-cycle/tests/fake-adapters.js（FakeLinear、FakeEvidence、WEEK、SCOPE、portError）
-//   OUTPUT: Chooser（选择序列回放）、World（在每个 port await 前注入环境事件与故障的 LinearPort）、SCENARIOS
+//   OUTPUT: Chooser（选择序列回放）、World（在每个 port await 前注入环境事件与故障的 LinearPort，提供 truth、hasDrift、restoreConfig）、SCENARIOS
 //   POS: 有界调度探索的环境；不复刻 delivery-cycle 业务规则，只模拟外部系统与时钟
 //   TEST: node skills/formal-verify-delivery-cycle/scripts/verify.js（含 mutants.js 的失败证明）
 // L6
@@ -92,7 +92,7 @@ export function nextPrefix({ taken, widths }) {
   return null;
 }
 
-// 每个 port await 前是一个选择点：环境事件（原生滚动、跨周一）与故障；log 记录可观察事实
+// 每个 port await 前是一个选择点：四类环境事件见 ENV_EVENTS，log 记录可观察事实
 export class World extends FakeLinear {
   constructor(scenario, chooser, bounds) {
     super({ cycles: CYCLES });

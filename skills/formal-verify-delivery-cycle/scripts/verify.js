@@ -4,13 +4,13 @@
 //   COORD: skills/formal-verify-delivery-cycle/scripts/verify.js
 //   INPUT: repo://skills/delivery-cycle/scripts/delivery-cycle.js 的 maintainCurrentWeek（真实产品代码，不复刻）；
 //          ./world.js（环境与故障注入）
-//   OUTPUT: stdout 每场景轨迹数、步数上界与反例；退出码 0 = 全部性质在界内成立，1 = 有反例
+//   OUTPUT: stdout 每场景轨迹数、步数上界与反例；退出码 0 = 全部性质在界内成立，1 = 有反例，2 = 未知场景，不探索
 //   POS: 有界穷举调度探索，不是无界证明；不覆盖真实 Linear 平台行为
 //   TEST: node skills/formal-verify-delivery-cycle/scripts/mutants.js（每条性质都能被真实代码错误变体打破）
 // L6
 //   TRACE: run0、run1 可消耗环境事件与故障预算；run2 恢复单周边界并冻结环境；run3 冻结并检查 R11
 //   PROPERTIES: R8 不写回旧周；R9 先读后写、不盲重放；R9V verified 必有写后回读；
-//               R9S synchronized 不掩盖失败；R11 重跑零写；RP 恢复轮收敛；RD 漂移停写；RC 结果分类
+//               R9S synchronized 不掩盖失败；R11 重跑零写；RP 恢复轮收敛；RD 漂移停写；RC 结果分类；EXEC 维护入口异常退出
 // ==========================================================================
 
 import { maintainCurrentWeek } from '../../delivery-cycle/scripts/delivery-cycle.js';
@@ -44,7 +44,7 @@ async function trace(scenario, prefix) {
     const after = world.truth();
     const ops = world.log.slice(logStart);
     const sends = ops.filter((entry) => entry.op === 'patch');
-    const classification = classifyRun(before, after, sends, scenario, ops);
+    const classification = classifyRun(before, after, scenario, ops);
     world.log.push({
       run, op: 'result', status: result.status, changed: result.changed, writes: sends.length,
       kind: classification.kind, unmet: classification.unmet, problems: result.problems.map((p) => p.code),
@@ -58,36 +58,50 @@ async function trace(scenario, prefix) {
   return { world, chooser };
 }
 
-function unmetIssues({ currentId, issues }, { feasible, excluded }) {
-  const allowed = currentId === 'cycle-0' ? ['cycle-0', 'cycle-1'] : ['cycle-1'];
-  return [
-    ...feasible.filter((id) => !allowed.includes(issues.get(id).cycleId)),
-    ...excluded.filter((id) => {
-      const issue = issues.get(id);
-      return issue.cycleId === currentId || !issue.labels.includes(SCOPE.exclusionLabelId);
-    })
-  ];
+function conforms(id, state, currentId, scenario) {
+  if (!state) return false;
+  if (scenario.excluded.includes(id)) {
+    return state.cycleId !== currentId && state.labels.includes(SCOPE.exclusionLabelId);
+  }
+  return state.cycleId === currentId || (currentId === 'cycle-0' && state.cycleId === 'cycle-1');
 }
 
-function classifyRun(before, after, sends, scenario, ops) {
+function unmetIssues({ currentId, issues }, scenario) {
+  return [...scenario.feasible, ...scenario.excluded].filter((id) => !conforms(id, issues.get(id), currentId, scenario));
+}
+
+function classifyRun(before, after, scenario, ops) {
   const unmet = unmetIssues(after, scenario);
+  const lastReads = new Map();
+  const lastSends = new Map();
+  for (const [index, entry] of ops.entries()) {
+    if (entry.op === 'read') lastReads.set(entry.id, { entry, index });
+    if (entry.op === 'patch') lastSends.set(entry.id, { entry, index });
+  }
+
+  const observedUnmet = new Set();
   const unknown = new Set();
   const rejected = new Set();
-  for (const send of sends) {
-    const readback = ops.find((entry, index) => index > ops.indexOf(send) && entry.id === send.id && entry.op === 'read');
-    if (readback?.state === null) unknown.add(send.id);
-    if (send.outcome === 'rejected' && readback?.state && !satisfied(send.patch, readback.state)) rejected.add(send.id);
+  for (const id of [...scenario.feasible, ...scenario.excluded]) {
+    const read = lastReads.get(id);
+    const send = lastSends.get(id);
+    const readback = send && read?.index > send.index ? read.entry : null;
+    const confirmed = send && satisfied(send.entry.patch, readback?.state);
+    if (read && !conforms(id, read.entry.state, before.currentId, scenario)) observedUnmet.add(id);
+    if (send && !confirmed) observedUnmet.add(id);
+    if (readback?.state === null) unknown.add(id);
+    if (send?.entry.outcome === 'rejected' && readback?.state && !confirmed) rejected.add(id);
   }
+
   const drift = ops.find((entry) => entry.op === 'observe-drift');
-  const readFailed = ops.some((entry) => entry.op === 'read' && !entry.state);
   let kind = 'synchronized';
   if (drift) kind = 'blocked';
   else if (unknown.size) kind = 'unknown';
-  else if (scenario.feasible.some((id) => unmet.includes(id)) || rejected.size || readFailed) kind = 'incomplete';
+  else if (observedUnmet.size || scenario.feasible.some((id) => unmet.includes(id))) kind = 'incomplete';
   // 原生滚动可使当前计划失效，即使滚动后的 Issue 仍在允许的 Cycle 内。
-  else if (!unmet.length && !sends.length && !ops.some((entry) => entry.op === 'env')
+  else if (!unmet.length && !lastSends.size && !ops.some((entry) => entry.op === 'env')
     && !unmetIssues(before, scenario).length) kind = 'idle';
-  return { kind, unmet, unknown, rejected, drift };
+  return { kind, unmet, observedUnmet, unknown, rejected, drift };
 }
 
 const satisfied = (patch, s) => s && ('cycle' in patch ? s.cycleId === patch.cycle : true)
@@ -95,7 +109,7 @@ const satisfied = (patch, s) => s && ('cycle' in patch ? s.cycleId === patch.cyc
   && (patch.removeLabels ?? []).every((l) => !s.labels.includes(l));
 
 // R9V：verified 项在本轮最后一次 patch 之后必须有可读且满足 patch 的回读
-function checkRun(world, run, result, { kind, unmet, unknown, rejected, drift }, mine) {
+function checkRun(world, run, result, { kind, unmet, observedUnmet, unknown, rejected, drift }, mine) {
   for (const item of result.items.filter((i) => i.write === 'verified')) {
     const ops = mine.filter((e) => e.id === item.issueId);
     const p = ops.findLastIndex((e) => e.op === 'patch');
@@ -112,8 +126,12 @@ function checkRun(world, run, result, { kind, unmet, unknown, rejected, drift },
 
   const sync = result.status === 'synchronized';
   if (kind === 'idle' && !sync) fail('RC', `idle 应为 synchronized，status=${result.status}`);
-  if (sync && ['incomplete', 'unknown', 'blocked'].includes(kind)) {
-    fail('RC', `${kind} 不得为 synchronized，未符合=[${unmet}] 回读未知=[${[...unknown]}]`);
+  if (['incomplete', 'unknown', 'blocked'].includes(kind)) {
+    for (const id of observedUnmet) {
+      const actual = result.items.findLast((item) => item.issueId === id)?.write;
+      if (!BAD_WRITES.has(actual)) fail('RC', `未符合的目标 Issue 应报告 failed 或 unknown，实际 write=${actual ?? '缺少结果'}`, id);
+    }
+    if (sync) fail('RC', `${kind} 不得为 synchronized，未符合=[${unmet}] 回读未知=[${[...unknown]}]`);
   }
   for (const [ids, expected] of [[unknown, 'unknown'], [rejected, 'failed']]) {
     for (const id of ids) {

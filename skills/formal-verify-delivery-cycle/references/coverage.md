@@ -16,7 +16,7 @@ Sync commit：`caa6c86d6b35de78f02eaf434c0c14fb7d6ede97`（delivery-cycle 代码
 | R11 | 环境冻结后的第二次重跑（run3）零 `patchIssue`，`changed = 0` | 稳定状态下重复写入或虚报变更 | `checkIdempotent` | DD-540 R11，DD-544 |
 | RP | run2 恢复单周配置并冻结后，可行待办在当周或合法更晚 Cycle，剔除项带标记且不在当周，结果为 `synchronized` | 空实现或停滞仍通过 | `World.restoreConfig`、`World.truth`、`checkProgress` | DD-844 R4 |
 | RD | 写入发送时目标当周 Cycle 边界仍合法，观察到漂移时停止后续发送并报告 `configuration_mismatch` | 按过期边界修改周期或误报同步 | `World.checkSend`、`checkRun` | DD-844 R2 |
-| RC | 稳定的空轮零发送且同步。可行待办未落地、写后回读未知或已观察到配置漂移均不得报同步。回读超时项标为 `unknown` | 无待办和卡住混淆，或未知写入被当作成功 | `classifyRun`、`checkRun` | DD-844 R6 |
+| RC | 稳定的空轮零发送且同步。可行待办未落地、剔除项最后一次读仍不符合或写后回读未确认、写后回读未知、已观察到配置漂移均不得报同步。列出已观察到的未符合项，包括前读失败。回读超时项标为 `unknown` | 无待办和卡住混淆，或未知写入被当作成功 | `classifyRun`、`checkRun` | DD-844 R6 |
 
 ## 覆盖的函数
 
@@ -65,7 +65,7 @@ Sync commit：`caa6c86d6b35de78f02eaf434c0c14fb7d6ede97`（delivery-cycle 代码
 - 每条轨迹在同一模拟 Linear 上连跑 4 次。run0、run1 共享预算：环境事件 ≤ 2（原生滚动、他人把 P1 手动移入 `cycle-1`、跨周一、当周 Cycle 的 `endsAt` 后移七天，各至多一次），故障 ≤ 2（读超时或非 `ok` 写结果）。run2 模拟 owner 恢复初始单周边界并冻结环境与故障，检查可行待办与剔除项的最终世界真值。run3 继续冻结并检查 R11。
 - 规模：`carry` 213580 条轨迹，最多 39 个选择点，14062 条有前读后的未观察覆盖。`exclude` 113113 条轨迹，最多 30 个选择点。`idle` 1 条轨迹。全量约 1 分钟。
 - 环境假设：每次 port 调用抽象为一步，写入对单个 Issue 原子生效，增量语义同 `applyPatch`。原生滚动每周期一次，`readIssue` 返回读取时刻的最新值，时钟单调。配置变化在读 Cycle 时可见。漂移发生在发送后时，该次在途请求超出判定边界。
-- 分类使用运行前后世界真值与本轮发送、回读记录。原生滚动等扰动可让已符合的计划过期。若他人在排除已确认后重新排期，run2 核对并清除当前周残留。
+- 分类使用运行前后世界真值与本轮发送、回读记录。原生滚动等扰动可让已符合的计划过期。若他人在排除已确认后重新排期，逐轮分类保留最后一次可观察状态，run2 核对并清除当前周残留。
 
 ## 不覆盖
 
@@ -80,7 +80,7 @@ Sync commit：`caa6c86d6b35de78f02eaf434c0c14fb7d6ede97`（delivery-cycle 代码
 
 ## 失败证明
 
-`scripts/mutants.js` 逐个写入变体，运行 `verify.js` 并核对违反代码和退出码，最后恢复原字节并比对 SHA-256。
+`scripts/mutants.js` 逐个写入 11 个变体，约耗时 11 分钟。每个变体运行 `verify.js` 并核对违反代码和退出码，最后恢复原字节并比对 SHA-256。
 
 | 变体 | 破坏 | 被捕获的性质 |
 | --- | --- | --- |
@@ -93,5 +93,7 @@ Sync commit：`caa6c86d6b35de78f02eaf434c0c14fb7d6ede97`（delivery-cycle 代码
 | `partial-as-synchronized` | `finish` 把 partial 记为 synchronized | RC、R9S |
 | `noop` | `maintainCurrentWeek` 直接返回 unsynchronized | RP、RC（idle） |
 | `omit-week-check` | `applyTarget` 跳过写前 Cycle 重读 | RD |
+| `hide-unreadable-target` | 前读失败只阻断整轮，省略失败 Issue | RC |
+| `exclude-failure-as-unchanged` | 剔除写入被端口拒绝却记录为 unchanged | RC |
 
 DD-844 S4 在隔离副本中把 `writePatch` 改为捕获超时后直接重发。运行 `verify.js carry` 会报 `VIOLATION R9`，轨迹显示同一 Issue 的两次发送之间没有前读。

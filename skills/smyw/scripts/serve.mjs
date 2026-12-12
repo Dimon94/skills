@@ -573,6 +573,7 @@ export async function startLiveServer(opts = {}) {
       }
       if (p === '/__smyw/shell.css') return serveLocalFile(res, join(assetsDir, 'shell.css'));
       if (p === '/__smyw/shell.js') return serveLocalFile(res, join(assetsDir, 'shell.js'));
+      if (p === '/__smyw/spec-flow.mjs') return serveLocalFile(res, join(assetsDir, 'spec-flow.mjs'));
       if (p === '/__smyw/inject.js') return serveLocalFile(res, join(assetsDir, 'inject.js'));
 
       // Page patch JS / CSS

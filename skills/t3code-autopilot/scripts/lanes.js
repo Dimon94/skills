@@ -630,6 +630,12 @@ function decide(lane, target, facts) {
     add('dispatch', '送审后不能重新派发', 'mmf', submit);
   }
   if (facts.dispatchError) add('dispatch', facts.dispatchError, 'mmf');
+  if (facts.specReadError) {
+    const { gate = 'spec-lock', message } = facts.specReadError;
+    add(gate, `当前证据读取失败：${message}`, 'spec', target === 'merge_confirmed'
+      ? `ap set-stage --id ${lane.id} --stage merge_confirmed` : undefined);
+    return blocked();
+  }
   dispatchBlocks(facts, add);
   if (target === 'dispatch') return blocks.length ? blocked() : advance(null);
   reviewBlocks(facts, add);
@@ -638,7 +644,7 @@ function decide(lane, target, facts) {
   if (reviewed && !sameKey(previous.key, key)) {
     for (const [name, gate, owner] of [['head', 'verdict', 'implement'], ['planDigest', 'verdict', 'implement'],
       ['specLock', 'spec-lock', 'spec'], ['reviews', 'review', 'review']]) {
-      if (previous.key[name] !== key[name]) add(gate, `送审 ${name} 已变化，需重新送审`, owner, submit);
+      if (nonempty(key[name]) && previous.key[name] !== key[name]) add(gate, `送审 ${name} 已变化，需重新送审`, owner, submit);
     }
   }
   const { compare, approval } = facts;

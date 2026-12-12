@@ -715,6 +715,47 @@ test('S6 送审后和确认后变更 head、planDigest 或 specLock 均回开发
   }
 });
 
+test('S6 瞬时读取失败保留送审与确认，同键重放只写一次 review', () => {
+  for (const confirmed of [false, true]) {
+    const h = startMmf();
+    const e = evidence(h);
+    e.submit();
+    if (confirmed) { e.approve(); e.confirm(); }
+    const old = readText(h.ledger);
+    for (const source of ['gitHead', 'parentOf', 'specChain']) {
+      const good = h.deps[source];
+      h.deps[source] = () => { throw new Error('GraphQL ETIMEDOUT'); };
+      const result = blocked(confirmed ? e.confirm : e.submit, 'spec-lock', 'spec', /ETIMEDOUT/);
+      assert.doesNotMatch(result.missing, /已变化/);
+      assert.equal(readText(h.ledger), old);
+      h.deps[source] = good;
+      assert.equal(e.submit().noop, true);
+    }
+    if (!confirmed) { e.approve(); e.confirm(); }
+    assert.equal(e.close().stage, 'done');
+    assert.deepEqual(h.writes(), [['DD-850', 'review'], ['DD-850', 'done']]);
+  }
+});
+
+test('S9 review 已写且 pending 未清时，真实 Spec 链读取子票失败保留 checkpoint', t => {
+  const { h, submit } = stopTurn(t);
+  const sync = h.deps.syncIssue;
+  h.deps.syncIssue = (issue, target) => {
+    sync(issue, target);
+    throw new Error('写 review 后中断');
+  };
+  assert.throws(submit, /中断/);
+  h.deps.syncIssue = sync;
+  const old = readText(h.ledger);
+  const childIssues = h.deps.childIssues;
+  h.deps.childIssues = () => { throw new Error('GraphQL 子票 ECONNRESET'); };
+  blocked(submit, 'tickets', 'spec', /ECONNRESET/);
+  assert.equal(readText(h.ledger), old);
+  h.deps.childIssues = childIssues;
+  assert.equal(submit().stage, 'awaiting_merge');
+  assert.deepEqual(h.writes(), [['DD-850', 'review']]);
+});
+
 test('S7 确认须晚于送审且对比页原字节与页内三项均绑定', () => {
   const h = startMmf();
   const e = evidence(h);

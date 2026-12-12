@@ -282,10 +282,11 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
       if (facts.epicKey !== ledger.groups[lane.group_key]?.key) facts.dispatchError = '原生父 Epic 与登记分组不符';
       facts.spec = deps.specChain(spec, lane.tree, env, deps);
     } catch (error) {
-      facts.specError = error;
+      if (error.evidenceRejected) facts.specError = error;
+      else facts.specReadError = error;
     }
   }
-  if (target === 'dispatch') return facts;
+  if (target === 'dispatch' || facts.specReadError) return facts;
   facts.dispatchPending = binding ? dispatch.progress(ledger, lane).pending : [];
   Object.assign(facts, collectReviews(ledger, lane));
   const file = target === 'merge_confirmed' ? binding?.planFile : flags['mmf-plan'] || binding?.planFile;
@@ -332,6 +333,7 @@ function syncIssueGuard(issue, target, ledger) {
 function applyStage(ledger, lane, target, decision, deps, checkpoint) {
   const { facts } = decision;
   if (decision.kind === 'blocked') {
+    if (facts.specReadError) reject(decision.blocks);
     // T7/T10 是撤销过期证据。单纯缺确认（T9）或未落地（T12）保留原阶段。
     const recheck = target === 'awaiting_merge' || target === 'merge_confirmed';
     const pending = lane.delivery?.pending;

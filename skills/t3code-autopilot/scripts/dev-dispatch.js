@@ -132,6 +132,10 @@ function ticketBody(issue, value) {
   return `## ${extractIssueKey(issue)}: ${value.title}\n${body}`;
 }
 
+function rejectedEvidence(message, gate = 'spec-lock') {
+  return Object.assign(new Error(message), { gate, evidenceRejected: true });
+}
+
 function checkedWaves(directory, version, description, tickets) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-tickets-'));
   try {
@@ -144,8 +148,10 @@ function checkedWaves(directory, version, description, tickets) {
       '--confirmed', path.join(directory, `spec-draft-v${version}.md`), body, draft], { encoding: 'utf8' });
     const lines = check.stdout?.trimEnd().split('\n') || [];
     const waves = lines.find(line => line.startsWith('info\twaves\t'))?.split('\t')[2];
+    const diagnostic = lines.find(line => line.startsWith('error\t'));
+    if (diagnostic) throw rejectedEvidence(diagnostic, 'tickets');
     if (check.status !== 0 || lines.at(-1) !== 'ok' || !waves) {
-      throw new Error(lines.find(line => line.startsWith('error')) || 'check-tickets 没有可派发波次');
+      throw new Error(check.stderr?.trim() || 'check-tickets 未读到可派发波次');
     }
     return waves.split(/\s{2,}/).map(wave => wave.replace(/^\d+:/, '').split(','));
   } finally {
@@ -158,7 +164,7 @@ function collectSpecChain(spec, tree, env, deps) {
   if (!description) throw new Error(`GraphQL 未读到 ${spec} 原文`);
   const sections = splitSections(description);
   const lock = readPreviewLock(sections);
-  if (!lock?.specSha256) throw new Error('PreviewLockMismatch 缺少确认版双锁');
+  if (!lock?.specSha256) throw rejectedEvidence('PreviewLockMismatch 缺少确认版双锁');
   const { version, sha256: planSha, specSha256: specSha } = lock;
   const repo = path.basename(tree.repo);
   const key = extractIssueKey(spec);
@@ -168,22 +174,26 @@ function collectSpecChain(spec, tree, env, deps) {
     repo, key, String(version), planSha, specSha], {
     input: description, cwd: tree.repo, encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache },
   });
-  if (run.status !== 0) throw new Error(run.stderr?.trim() || 'changes 读取失败');
+  if (run.status !== 0) {
+    const diagnostic = run.stderr?.trim() || 'changes 读取失败';
+    if (/^(?:PreviewLockMismatch|SpecBodyDrift)\b/.test(diagnostic)) throw rejectedEvidence(diagnostic);
+    throw new Error(diagnostic);
+  }
   const changes = JSON.parse(run.stdout);
   if (!Array.isArray(changes) || !changes.length) {
-    throw Object.assign(new Error('changes=[]，缺少可审查的改动项'), { gate: 'review' });
+    throw rejectedEvidence('changes=[]，缺少可审查的改动项', 'review');
   }
   const { scenarios } = readScenarios(sections, true);
   try {
     const children = deps.childIssues(spec).map(issueKey);
     const mode = children.length ? 'sliced' : 'waived';
-    if (!children.length && !deps.waiver(directory, version, sections)) throw new Error(`${spec} 缺免拆票确认依据`);
+    if (!children.length && !deps.waiver(directory, version, sections)) throw rejectedEvidence(`${spec} 缺免拆票确认依据`, 'tickets');
     const tickets = children.length ? children : [spec];
     const text = children.length ? children.map(id => ticketBody(id, deps.readIssue(id))).join('\n\n')
       : wholeSpec(key, sections, scenarios, changes);
     // 票头不能用带冒号的 URL。M2 输出的短键只在本组原生票里反查。
     const byKey = new Map(tickets.map(id => [extractIssueKey(id), id]));
-    if (byKey.size !== tickets.length) throw new Error('原生票短键冲突，无法唯一核对波次');
+    if (byKey.size !== tickets.length) throw rejectedEvidence('原生票短键冲突，无法唯一核对波次', 'tickets');
     const waves = checkedWaves(directory, version, description, text).map(wave => wave.map(id => byKey.get(id)));
     const planId = JSON.parse(fs.readFileSync(path.join(directory, `plan-v${version}.json`))).id;
     return { version, planSha, specSha, planId, scenarios: [...scenarios.keys()], tickets, mode, waves };

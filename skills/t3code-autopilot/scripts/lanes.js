@@ -33,7 +33,7 @@ const MAX_TITLE_COLS = 28;
 const DEFAULT_STALL_MINUTES = 20;
 const MAX_REPLIES = 3;
 const BUSY = new Set(['preparing', 'queued', 'starting', 'running']);
-const TERMINAL_STAGES = new Set(['awaiting_merge', 'done']);
+const TERMINAL_STAGES = new Set(['awaiting_merge', 'merge_confirmed', 'done']);
 const GROUP_PREFIX = { map: 'Map', epic: 'Epic', fix: 'Fix' };
 const COORD_TAG = 'Coord';
 
@@ -169,7 +169,7 @@ function topCallbackPrompt(owner, stage) {
   const base = `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）：Spec 方案预览须经 smyw 打开并等用户人工确认（未确认时附已探活地址交回 blocked-human）；PR/MR 就绪时按 closeout.md#预览门 生成 compare/plan.json 并经 smyw 打开对比页，回报总控登记 awaiting_merge 等用户确认差异后再合入与收尾。`;
+    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）：Spec 方案预览须经 smyw 打开并等用户人工确认（未确认时附已探活地址交回 blocked-human）；PR/MR 就绪时按 closeout.md#预览门 生成 compare/plan.json，由总控用 --mmf-plan 和 --compare 登记 awaiting_merge 后经 smyw 打开对比页。用户确认差异后先登记 merge_confirmed，再合入与收尾。`;
   }
   return base + routing;
 }
@@ -294,6 +294,7 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
 function setLaneStage(ledger, id, stage) {
   const lane = herdrLedger.requireLane(ledger, id);
   const next = String(stage || '').trim();
+  if (next === 'merge_confirmed' && !isMmf(lane)) throw new Error('merge_confirmed 仅适用于 MMF');
   if (!TERMINAL_STAGES.has(next)) {
     const { spec } = requireStage(next);
     if (lane.launch && spec.launch !== lane.launch) {
@@ -304,7 +305,7 @@ function setLaneStage(ledger, id, stage) {
   lane.stage = next;
   lane.consecutive_replies = 0;
   lane.escalated_reason = null;
-  lane.status = next === 'done' ? 'done' : next === 'awaiting_merge' ? 'awaiting_merge' : 'active';
+  lane.status = TERMINAL_STAGES.has(next) ? next : 'active';
   lane.updated_at = new Date().toISOString();
   return lane;
 }
@@ -372,7 +373,141 @@ function activeOwned(ledger, owner) {
   return Object.values(ledger.lanes).filter((l) => l.owner_thread === owner && isWatched(l));
 }
 
+// L4-L6: decide 只读本轮快照，时间、Git、审查文件和 tracker 由 CLI 采集。
+// 送审与合入确认使用同一组门禁。关闭阶段只看已确认记录和目标分支包含关系。
+const nonempty = value => typeof value === 'string' && value.trim().length > 0;
+const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length > 0 &&
+  a.length === b.length && new Set(a).size === a.length && a.every(id => nonempty(id) && b.includes(id));
+const sameKey = (a, b) => ['head', 'planDigest', 'specLock', 'reviews'].every(k => nonempty(a?.[k]) && a[k] === b?.[k]);
+const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+
+function evidenceKey(facts) {
+  const { spec, treeHead, verdict, reviews } = facts;
+  const records = reviews.filter(r => r.head === treeHead).sort((a, b) => a.lane.localeCompare(b.lane));
+  return {
+    head: treeHead, planDigest: verdict?.planDigest,
+    specLock: spec && `v${spec.version} sha256:${spec.planSha} spec-sha256:${spec.specSha}`,
+    reviews: digest(JSON.stringify(records)),
+  };
+}
+
+function dispatchBlocks(facts, add) {
+  const { spec, waves, branch, epicKey } = facts;
+  if (!spec || !Number.isSafeInteger(spec.version) || spec.version < 1 || !nonempty(spec.planSha) || !nonempty(spec.specSha)) {
+    const gate = facts.specError?.gate || 'spec-lock';
+    add(gate, facts.specError?.message || '缺当前确认版双锁', gate === 'review' ? 'review' : 'spec');
+  } else {
+    if (!sameSet(waves.flat(), spec.tickets) || !['sliced', 'waived'].includes(spec.mode) ||
+        (spec.waves && (spec.waves.length !== waves.length || waves.some((w, i) => !sameSet(w, spec.waves[i]))))) {
+      add('tickets', `波次与原生票或依赖不符，须逐票派发 ${spec.tickets}`, 'mmf');
+    }
+    if (spec.changes?.length === 0) add('review', 'changes=[]，缺少改动项', 'review');
+  }
+  if (!branch || !epicKey) add('branch-name', '缺集成分支或原生父 Epic', 'mmf');
+  else if (branch.toLowerCase().includes(epicKey.toLowerCase())) {
+    add('branch-name', `${branch} 含父 Epic ${epicKey}`, 'mmf', `git branch -m feat/${facts.branchSuffix}`);
+  }
+}
+
+function reviewBlocks(facts, add) {
+  const { dispatchPending, openLeaves, reviews, verdict, spec, treeHead } = facts;
+  if (dispatchPending.length) add('dispatch', `开发未收口或缺开发者 ${dispatchPending.join(', ')}`, 'dev');
+  for (const id of openLeaves) add('open-leaf', `叶子 ${id} 尚未收尾`, facts.owners?.[id] || 'mmf', `ap set-stage --id ${id} --stage done`);
+  if (!treeHead || verdict?.verdict !== 'pass' || !Array.isArray(verdict.gaps) || verdict.gaps.length ||
+      verdict.head !== treeHead || !nonempty(verdict.planDigest)) {
+    const why = verdict && verdict.head !== treeHead ? '裁决 head 与集成树不符' : '缺本次 implement 通过裁决';
+    add('verdict', why, 'implement', undefined, verdict?.gaps);
+  }
+  if (spec && facts.manifest && (!sameSet(facts.manifest.tickets, spec.tickets) || facts.manifest.mode !== spec.mode)) {
+    add('dispatch', `M1 已派清单与原生票 ${spec.tickets} 不一致`, 'mmf');
+  }
+  if (spec && (!Array.isArray(verdict?.scenarios) || !sameSet(verdict.scenarios.map(s => s?.id), spec.scenarios))) {
+    add('scenarios', `裁决须逐项覆盖确认版场景 ${spec.scenarios}`, 'implement');
+  }
+  for (const axis of ['standards', 'spec']) {
+    const current = reviews.filter(r => r.axis === axis && r.head === treeHead);
+    const [record] = current;
+    const skipped = axis === 'standards' && record?.outcome === 'skipped' && nonempty(record.reason);
+    const exempt = axis === 'standards' && verdict?.checks?.some(g => g.name === 'Standards' && g.status === 'n/a');
+    if (current.length !== 1 || !nonempty(record.lane) || (exempt && !skipped) || record.openFindings !== 0 || !(record.outcome === 'pass' || skipped)) {
+      add('review', `${axis} 需要唯一的当前提交独立审查、零未处理发现和有效结论`, 'review');
+    }
+  }
+  for (const id of facts.invalidReviews || []) add('review', `Review ${id} 缺可核实的结果文件`, 'review');
+}
+
+function shellArg(value, variable) {
+  return value ? "'" + value.replaceAll("'", "'\\''") + "'" : `"$${variable}"`;
+}
+
+function decide(lane, target, facts) {
+  const previous = lane.delivery;
+  const blocks = [];
+  const blocked = () => ({ kind: 'blocked', blocks });
+  const advance = delivery => ({ kind: 'advance', delivery });
+  const noop = { kind: 'noop' };
+  const submit = `ap set-stage --id ${lane.id} --stage awaiting_merge --mmf-plan ${shellArg(facts.planFile, 'MMF_PLAN')} --compare ${shellArg(facts.compare?.file || previous?.compare?.file, 'COMPARE')}`;
+  const add = (gate, missing, owner, recover = facts.recover || submit, gaps) =>
+    blocks.push({ gate, missing, owner, recover, ...(gaps && { gaps }) });
+  if (previous?.closedAt || lane.status === 'done') {
+    if (target === 'done' && previous?.closedAt) return noop;
+    add('dispatch', '已关闭的 MMF 不能重启', 'mmf', 'ap list');
+    return blocked();
+  }
+  if (previous?.pending && target !== previous.pending.target) {
+    add('dispatch', `先恢复 ${previous.pending.target} 的未完成写入`, 'mmf',
+      previous.pending.target === 'done' ? `ap set-stage --id ${lane.id} --stage done` : submit);
+    return blocked();
+  }
+  if (target === 'done') {
+    if (!previous?.reviewedAt || !previous.key?.head || !previous.compare || !lane.dispatch || !lane.tree) {
+      add('verdict', '缺送审记录，请重新送审', 'mmf', submit);
+    } else if (!previous.approval || lane.stage !== 'merge_confirmed') {
+      add('merge-confirmed', '缺合入确认', 'human', `ap set-stage --id ${lane.id} --stage merge_confirmed`);
+    } else if (!facts.landedIn(previous.key.head)) {
+      add('landed', `${lane.tree.target} 尚未包含送审提交 ${previous.key.head}`, 'mmf', `ap set-stage --id ${lane.id} --stage done`);
+    }
+    return blocks.length ? blocked() : advance({ ...previous, landed: { target: lane.tree.target, readAt: facts.now } });
+  }
+  if (target === 'dispatch' && previous) {
+    add('dispatch', '送审后不能重新派发', 'mmf', submit);
+  }
+  if (facts.dispatchError) add('dispatch', facts.dispatchError, 'mmf');
+  dispatchBlocks(facts, add);
+  if (target === 'dispatch') return blocks.length ? blocked() : advance(null);
+  reviewBlocks(facts, add);
+  const key = evidenceKey(facts);
+  const reviewed = previous?.reviewedAt && previous.key && previous.compare;
+  if (reviewed && !sameKey(previous.key, key)) {
+    for (const [name, gate, owner] of [['head', 'verdict', 'implement'], ['planDigest', 'verdict', 'implement'],
+      ['specLock', 'spec-lock', 'spec'], ['reviews', 'review', 'review']]) {
+      if (previous.key[name] !== key[name]) add(gate, `送审 ${name} 已变化，需重新送审`, owner, submit);
+    }
+  }
+  const { compare, approval } = facts;
+  if (target === 'awaiting_merge') {
+    if (!compare || (reviewed && (compare.sha256 !== previous.compare.sha256 || compare.file !== previous.compare.file))) {
+      add('merge-confirmed', '缺有效对比页或对比页已替换', 'mmf', submit);
+    }
+    if (blocks.length) return blocked();
+    if (reviewed) return noop;
+    const { file, version, sha256 } = compare;
+    return advance({ key, reviewedAt: facts.now, compare: { file, version, sha256 } });
+  }
+  if (!reviewed) add('verdict', '缺本 MMF 的送审记录', 'mmf', submit);
+  else if (!compare || !nonempty(compare.sha256) || compare.sha256 !== previous.compare.sha256 || compare.version !== previous.compare.version ||
+           compare.file !== previous.compare.file || compare.head !== previous.key.head ||
+           compare.planDigest !== previous.key.planDigest || compare.specLock !== previous.key.specLock ||
+           !(Date.parse(approval?.at) > Date.parse(previous.reviewedAt))) {
+    add('merge-confirmed', '缺晚于送审的 smyw 确认，或对比页版本、摘要、绑定已变化', 'human',
+      `ap set-stage --id ${lane.id} --stage merge_confirmed`);
+  }
+  if (blocks.length) return blocked();
+  if (previous.approval?.sha256 === approval.sha256 && previous.approval.at === approval.at) return noop;
+  return advance({ ...previous, approval });
+}
+
 module.exports = {
-  STAGE_SPEC, DEFAULT_STALL_MINUTES,
+  decide, digest, evidenceKey, sameKey, STAGE_SPEC, DEFAULT_STALL_MINUTES,
   isMmf, groupId, planLane, registerLane, setLaneStage, adoptLaneWithGroup, classify, pollLanes, activeOwned,
 };

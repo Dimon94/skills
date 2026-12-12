@@ -56,14 +56,19 @@ type SliceEvidence = {
 type Run = { base: Revision; check: string[]; ok: boolean; observed: string };
 type SliceRecord = { run?: Run; gaps?: Gap[] };
 type Effect = 'local' | 'external';
+type ReuseDeclaration = { files: string[]; tools: string[] };
+type ReuseMode = 'off' | 'reuse' | 'cold';
+type MissReason = 'off' | 'cold' | 'external' | 'undeclared' | 'unknown-key'
+  | 'absent' | 'corrupt' | 'poisoned' | 'quarantined' | 'guard-unknown';
 type ScenarioCheck = {
   id: string; seam: string; expected: string; covers: string[];
   check: string[]; effect: Effect; sources: string[]; readback?: string[]; timeoutMs: number;
+  reuse?: ReuseDeclaration;
 };
 type Dispatch = { mode: 'split'; briefs: Brief[] } | { mode: 'waived'; decision: string };
 type Blob = string; // Git blob 完整对象 ID
 type MmfPlan = {
-  mmf: string; base: Revision; scenarios: Scenario[]; scenarioChecks: ScenarioCheck[];
+  mmf: string; base: Revision; spec?: string; scenarios: Scenario[]; scenarioChecks: ScenarioCheck[];
   frozen: { sources: Record<string, Blob>; at: Revision };
   dispatch: Dispatch; evidence: SliceEvidence[];
 };
@@ -73,6 +78,8 @@ type Observation = {
 } & (
   | { source: 'executed'; outcome: 'passed' | 'failed' | 'not-run';
       exit: number | null; cases: Case[]; durationMs: number }
+  | { source: 'reused'; outcome: 'passed'; exit: 0; cases: Case[]; durationMs: number;
+      entry: string; executedAt: string }
   | { source: 'readback'; locator: string; observed: string }
 );
 type Gate = {
@@ -81,13 +88,23 @@ type Gate = {
 };
 type Claim = (Run & { id: string }) | { id: string; head: Revision; locator: string; observed: string };
 type MmfRecord = { observations?: (Claim | Observation)[]; gates?: Gate[]; gaps?: Gap[] };
+type ColdComparison = { id: string } & (
+  | { agree: null; guard: 'failed' }
+  | { agree: null; fresh: 'incomplete'; guard: 'held' }
+  | { agree: false; poison: 'failed'; guard: 'held' }
+  | { agree: false; poison: 'written'; guard: 'held' | 'released' }
+  | (({ agree: true } | { agree: null; entry: 'absent' | 'corrupt' }) &
+      ({ guard: 'held' } | { guard: 'released'; stored?: 'stored' | 'skipped' | 'failed' }))
+);
 type MmfVerdict = {
   mmf: string; head: Revision; planDigest: string; verdict: 'pass' | 'return';
   scenarios: { id: string; expected: string; observation: Observation; evidence: string[] }[];
   checks: { name: Gate['name']; status: string; source: 'receipt' }[]; gaps: Gap[];
+  reuse?: { mode: 'reuse' | 'cold'; hits: string[]; misses: { id: string; reason: MissReason }[];
+    estimatedSavedMs: number; cold: ColdComparison[] };
 };
 declare function implement(input: Brief, record?: SliceRecord): SliceEvidence;
-declare function implement(input: MmfPlan, record?: MmfRecord): MmfVerdict;
+declare function implement(input: MmfPlan, record?: MmfRecord, options?: { reuse: ReuseMode }): MmfVerdict;
 ```
 
 ### 冻结与交回
@@ -101,7 +118,7 @@ declare function implement(input: MmfPlan, record?: MmfRecord): MmfVerdict;
 
 `implement` 先核对 HEAD、工作区和冻结前后判据源，再按 `ticket + slice_id` 核对每份合同的唯一回执、改动范围和提交。快进与合并检查祖先关系，改写提交逐个核对补丁的路径、模式和前后内容。任一前提不成立就退回，场景命令执行次数为零。
 
-每条检查用 `git archive` 和 `tar` 取得独立副本，在副本根按原参数执行一次，环境只传入 `PATH`。本地执行 `check`。外部只执行 `readback`，观察的 `check` 记这条回查命令。计划中任一外部操作的命令都不能兼作本地检查或回查。检查在标准输出最后一行写一个 JSON 对象。下面是一条外部读回。
+默认每条检查用 `git archive` 和 `tar` 取得独立副本，在副本根按原参数执行一次，环境只传入 `PATH`。本地执行 `check`。外部只执行 `readback`，观察的 `check` 记这条回查命令。计划中任一外部操作的命令都不能兼作本地检查或回查。检查在标准输出最后一行写一个 JSON 对象。下面是一条外部读回。
 
 ```json
 {"scenario":"S1","cases":[{"input":42,"seen":{"locator":"turn/42","observed":"stopped"},"ok":true}]}
@@ -113,13 +130,24 @@ declare function implement(input: MmfPlan, record?: MmfRecord): MmfVerdict;
 - `record.observations` 可省略。声明只用于比对，本地 `Run.observed` 填去掉首尾空白的标准输出，外部填读回位置与内容。不符记 `claim-mismatch`，局部命令冒充整场景记 `unbound`。每条真实观察都绑定裁决的 `head` 和 `planDigest`。摘要仅对场景检查（包括回查）、判据源 blob 映射和派发清单做规范化 SHA-256，保留命令参数顺序。换提交或换计划均重新执行，执行后 HEAD 变化记 `stale`。
 - `gaps` 为空才返回 `pass`。退回时按 `kind` 处理，在 `scenarios[].evidence` 查关联片和提交。缺口标出受验提交和复验命令。没有可重跑命令时 `rerun` 为空数组。
 
-[prepare](../../delegate-ticket/scripts/prepare.js) 与 [implement](../../implement/scripts/implement.js) 导出同名 CommonJS 函数，也支持在目标仓库根运行 Node CLI。CLI 从标准输入读取一个 JSON 对象，向标准输出写结果 JSON。通过退出 0，缺项退出 1。
+[prepare](../../delegate-ticket/scripts/prepare.js) 与 [implement](../../implement/scripts/implement.js) 导出同名 CommonJS 函数，也支持在目标仓库根运行 Node CLI。CLI 从标准输入读取一个 JSON 对象，向标准输出写结果 JSON。通过退出 0，缺项退出 1。冷跑保护写入失败时优先退出 2，见下节。
 
 | CLI | 标准输入 | 输出 |
 | --- | --- | --- |
 | `node <delegate-ticket>/scripts/prepare.js` | `{ticket, scenarios, base, site}` | `Brief[]` 或 `MissingDecision` |
 | `node <implement>/scripts/implement.js` | `{input: brief, record: {run, gaps}}` | `SliceEvidence` |
-| `node <implement>/scripts/implement.js` | `{input: plan, record: {observations, gates, gaps}}` | `MmfVerdict` |
+| `node <implement>/scripts/implement.js [--reuse \| --cold]` | `{input: plan, record: {observations, gates, gaps}}` | `MmfVerdict` |
+
+### 在同一提交上复用与复核
+
+默认 `off` 不读写证据库，裁决没有 `reuse`。只对输入已列全、没有外部副作用的本地检查启用复用。冻结计划时，按原文把已发布 Spec 的 `Preview: v<N> sha256:<plan-hex> spec-sha256:<spec-hex>` 双锁行填入 `spec`。在检查的 `reuse.files` 列出仓外文件绝对路径，在 `reuse.tools` 列出依赖的工具，首个命令程序自动计入。空清单也要显式写成 `{"files":[],"tools":[]}`。批准人负责确认网络、时钟、随机数、HOME 等未列输入不影响结果。核收器只检查锁行格式，不联网核对来源。
+
+- `--reuse` 先过原门禁，再逐项核对证据键、实跑身份与标准输出还原的用例。只有同键、完整、未隔离且未停用的本地通过证据可命中。未命中照常实跑，声明或锁行缺失、依赖无法确定、失败、未跑、外部回查都不入库。声明仍只供比对，执行后仍复读 HEAD 并核对回执。
+- 命中时 `source=reused`，`entry` 是原条目摘要，`executedAt` 是原实跑入库时间，`durationMs` 是本次算键和核对耗时。`estimatedSavedMs` 为命中项原实跑耗时之和减去这些核对耗时，可为负值。整轮墙钟另测。
+- `--cold` 在实跑前为每个可复用键建立本次隔离，实跑后比较完整报告的结论和逐项用例。分歧先永久停用再撤隔离。一致或没有可比条目时，撤隔离后复核入库条件。`guard=held` 表示隔离保留，其他进程不清理、不过期，换提交即换键。停用、保护状态不可读或隔离都会阻止命中。
+- `guard=failed` 或 `poison=failed` 时，即使实跑通过，CLI 也退出 2。修复 Git 公共目录写权限后重新冷跑。停用写失败会保留隔离。建不了隔离时只实跑，不比较、不入库，其他工作树仍可能命中旧条目，调用方须检查退出码。
+
+验证用 `node --test skills/implement/tests/*.test.js`。用 `node skills/implement/tests/benchmark.cjs` 单独对照冷跑与复用的整轮耗时。
 
 ## 运行共同样例
 

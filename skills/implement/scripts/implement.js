@@ -1,7 +1,8 @@
-// L3/L4  核收片级回执，在集成提交的导出副本中实跑批准检查或只读回查。
+// L3/L4  核收片级回执。集成场景默认逐项实跑或回查，--reuse 和 --cold 只作用于有声明的本地检查。
 // L5     input 是 Brief 或 MmfPlan。record 由执行 Skill 传入，格式见 delivery-contract.md。
 // L6     核收完整派发清单的范围和落地提交；独立核验集成 HEAD 上每个原场景的批准检查与门禁。
-// TEST   node skills/to-tickets/references/stop-turn/verify-contract.cjs
+// L6     前置门禁通过后才能查库。冷跑隔离或停用写失败退出 2。任何来源都复读 HEAD 与门禁回执。
+// TEST   node --test skills/implement/tests/*.test.js 及 node skills/to-tickets/references/stop-turn/verify-contract.cjs --json
 const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -220,19 +221,6 @@ function receipts(gates, head, gaps) {
   return checks;
 }
 
-function caseReport(stdout, id) {
-  if (!isUtf8(stdout)) return null;
-  let report;
-  try {
-    report = JSON.parse(stdout.toString().trimEnd().split('\n').at(-1));
-  } catch (error) {
-    if (error instanceof SyntaxError) return null;
-    throw error;
-  }
-  const valid = c => typeof c?.ok === 'boolean' && Object.hasOwn(c, 'input') && Object.hasOwn(c, 'seen');
-  return report?.scenario === id && list(report.cases).length && report.cases.every(valid) ? report : null;
-}
-
 // 每条命令拿到独立的副本，前一条命令写入的文件不能改变后一条的判据。
 function execute(check, timeoutMs, head, sources) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmf-'));
@@ -287,7 +275,28 @@ function compareClaims(claims, observation, stdout, passed, gap) {
   }
 }
 
-function observe(binding, identity, plan, claims, gaps) {
+function prepareReuse(binding, identity, plan, reuse, db) {
+  const start = performance.now();
+  const { key, miss } = require('./evidence.cjs').evidenceKey(binding, identity, plan);
+  const { hit, miss: reason } = key ? db.lookup(key, reuse.mode) : { miss };
+  const { id } = binding;
+  if (hit) {
+    const entry = sha256(JSON.stringify(hit));
+    const durationMs = Math.round(performance.now() - start);
+    reuse.estimatedSavedMs += hit.observation.durationMs - durationMs;
+    reuse.hits.push(id);
+    const observation = { ...hit.observation, ...identity, source: 'reused', entry, executedAt: hit.at, durationMs };
+    return { observation, stdout: hit.stdout };
+  }
+  reuse.misses.push({ id, reason });
+  if (!key || reuse.mode !== 'cold') return { key };
+  const { token } = db.quarantine(key);
+  if (token) return { key, token };
+  reuse.cold.push({ id, agree: null, guard: 'failed' });
+  return {};
+}
+
+function observe(binding, identity, plan, claims, gaps, reuse, db) {
   const { id, expected, effect, timeoutMs } = binding;
   const external = effect === 'external';
   const check = scenarioCommand(binding);
@@ -295,18 +304,27 @@ function observe(binding, identity, plan, claims, gaps) {
   const linked = plan.evidence.filter(e => e.scenarios.includes(id));
   const gap = (kind, actual) => gaps.push({ kind, scenario: id, expected, actual,
     slice: linked.length === 1 ? linked[0].slice_id : undefined, rerun: runnable ? check : [] });
+  const evidence = linked.map(e => `${e.ticket}/${e.slice_id}@${e.commit}`);
+  const current = claims.filter(c => c.id === id);
   if (!runnable) {
+    if (reuse) reuse.misses.push({ id, reason: external ? 'external' : 'unknown-key' });
     if (external) gap('no-readback', '缺独立的只读回查命令');
     else gap('unbound', '本地命令与外部操作相同');
     return;
   }
+  const pending = reuse && prepareReuse(binding, identity, plan, reuse, db);
+  if (pending?.observation) {
+    compareClaims(current, pending.observation, pending.stdout, true, gap);
+    return { id, expected, observation: pending.observation, evidence };
+  }
   const run = execute(check, timeoutMs, identity.head, plan.frozen.sources);
   if (run.tampered) {
+    if (pending?.token) reuse.cold.push({ id, ...db.compare(pending.key, pending.token, null, '') });
     gap('tampered', `导出判据源 ${run.tampered} 与冻结版本不符`);
     return;
   }
   const stdout = run.stdout || Buffer.alloc(0);
-  const report = !run.error && caseReport(stdout, id);
+  const report = !run.error && require('./evidence.cjs').caseReport(stdout, id);
   const cases = report ? report.cases : [];
   const failed = cases.filter(c => !c.ok);
   const passed = cases.length > 0 && !failed.length && run.exit === 0;
@@ -327,11 +345,15 @@ function observe(binding, identity, plan, claims, gaps) {
   }
   for (const { input, seen } of failed) gap('failed', JSON.stringify({ input, seen }));
   if (report && !failed.length && run.exit !== 0) gap('failed', `exit ${run.exit}`);
-  compareClaims(claims.filter(c => c.id === id), observation, stdout.toString(), passed, gap);
-  return { id, expected, observation, evidence: linked.map(e => `${e.ticket}/${e.slice_id}@${e.commit}`) };
+  const output = stdout.toString();
+  if (pending?.token) reuse.cold.push({ id, ...db.compare(pending.key, pending.token, observation, output) });
+  else if (pending?.key) db.store(pending.key, observation, output);
+  compareClaims(current, observation, output, passed, gap);
+  return { id, expected, observation, evidence };
 }
 
-function mmfVerdict(plan, record, head) {
+function mmfVerdict(plan, record, head, mode) {
+  const reuse = mode === 'off' ? null : { mode, hits: [], misses: [], estimatedSavedMs: 0, cold: [] };
   const identity = { head, planDigest: digest(plan) };
   const gaps = [];
   const scenarios = [];
@@ -345,8 +367,13 @@ function mmfVerdict(plan, record, head) {
   if (!gaps.length) {
     const current = list(record.observations).filter(c => c && (c.head ?? c.base ?? head) === head
       && (c.planDigest === undefined || c.planDigest === identity.planDigest));
+    let db;
+    if (reuse && bindings.some(b => b.effect === 'local' && b.reuse)) {
+      const common = git('rev-parse', '--path-format=absolute', '--git-common-dir');
+      db = require('./evidence.cjs').evidenceStore(common && isUtf8(common) ? common.toString().slice(0, -1) : null);
+    }
     for (const binding of bindings) {
-      const result = observe(binding, identity, plan, current, gaps);
+      const result = observe(binding, identity, plan, current, gaps, reuse, db);
       if (result) scenarios.push(result);
     }
     const actual = revisions('rev-parse', 'HEAD');
@@ -355,18 +382,26 @@ function mmfVerdict(plan, record, head) {
   const checks = receipts(record.gates, head, gaps);
   gaps.push(...reportedGaps(record));
   return { mmf: plan.mmf, ...identity, verdict: gaps.length ? 'return' : 'pass', scenarios, checks,
-    gaps: gaps.map(gap => ({ ...gap, head })) };
+    gaps: gaps.map(gap => ({ ...gap, head })), ...(reuse && { reuse }) };
 }
 
-function implement(input, record = {}) {
+function implement(input, record = {}, options = { reuse: 'off' }) {
+  const { reuse = 'off' } = options;
+  if (!['off', 'reuse', 'cold'].includes(reuse)) throw new TypeError('implement 的 reuse 只接受 off、reuse 或 cold');
   const head = revisions('rev-parse', 'HEAD') ?? null;
-  return 'mmf' in input ? mmfVerdict(input, record, head) : sliceEvidence(input, record, head);
+  return 'mmf' in input ? mmfVerdict(input, record, head, reuse) : sliceEvidence(input, record, head);
 }
 
 if (require.main === module) {
+  const args = process.argv.slice(2);
+  if (args.length > 1 || (args.length && !['--reuse', '--cold'].includes(args[0]))) {
+    console.error('implement 选项无效，请使用 implement [--reuse | --cold]');
+    process.exit(1);
+  }
   const { input, record } = JSON.parse(fs.readFileSync(0, 'utf8'));
-  const result = implement(input, record);
+  const result = implement(input, record, { reuse: args[0]?.slice(2) });
+  const unsafe = result.reuse?.cold.some(c => c.guard === 'failed' || c.poison === 'failed');
   console.log(JSON.stringify(result, null, 2));
-  process.exitCode = result.gaps.length ? 1 : 0;
+  process.exitCode = unsafe ? 2 : result.gaps.length ? 1 : 0;
 }
 module.exports = { implement };

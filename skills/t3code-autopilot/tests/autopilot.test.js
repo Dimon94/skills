@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runCli } = require('../scripts/autopilot.js');
-const { groupId } = require('../scripts/lanes.js');
+const { runCli, defaultDeps } = require('../scripts/autopilot.js');
+const { groupId, ackHandoff, pollLanes } = require('../scripts/lanes.js');
 const { runSentinel } = require('../../herdr-autopilot/scripts/watch.js');
 
 const EPIC_OWNER = 'epic-controller';
@@ -30,10 +30,12 @@ const ROLES = {
 
 function harness(threads = {}, owner = EPIC_OWNER) {
   const ledger = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 't3ap-')), 'ledger.json');
-  const calls = { sync: [], retire: [], sentinelEnsure: [], sentinelRetire: [] };
+  const calls = { sync: [], retire: [], sentinelEnsure: [], sentinelRetire: [], notifications: [] };
   let sentinelAlive = false;
   const deps = {
     showThread: (id) => threads[id] || null,
+    activeChildOwners: () => new Set(),
+    notifyHuman: (...args) => calls.notifications.push(args),
     syncIssue: (issue, target) => { calls.sync.push([issue, target]); return { issue, target }; },
     childIssues: () => [],
     mapFrontier: () => ({ frontier: [] }),
@@ -53,7 +55,7 @@ function topThread(gid, title, extra = {}) {
   const owner = extra._owner || EPIC_OWNER;
   const firstUserText = Object.prototype.hasOwnProperty.call(extra, 'firstUserText')
     ? extra.firstUserText
-    : `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "..." }) 汇报`;
+    : `需要父总控 "${owner}" 处理时执行 ap handoff --reason blocked --summary "开发受阻"`;
   return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: null, worktreePath: '/wt/a', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, firstUserText, providerInstanceId: 'claudeAgent', model: 'claude-opus-5-5', ...extra };
 }
 
@@ -68,6 +70,10 @@ function approveSpecSignoff(h, laneId = 'm2') {
 
 function deliverUnsplit(h, mmf, issue = 'DD-778', thread = 'mmf-2', laneId = 'm2') {
   approveSpecSignoff(h, laneId);
+  dispatchUnsplit(h, mmf, issue, thread);
+}
+
+function dispatchUnsplit(h, mmf, issue, thread) {
   h.runAs(thread, 'dispatch', '--spec', issue, '--waves', JSON.stringify([[issue]]));
   const args = ['--stage', 'dev', '--issue', issue, '--epic', 'DD-725'];
   const plan = h.runAs(thread, 'plan', ...args, '--task', 'backend', '--label', '整票开发').output;
@@ -251,18 +257,51 @@ test('[反例5] 禁止 set-stage 把子线程原地改成顶层阶段', () => {
   assert.throws(() => h.runAs('mmf-2', 'set-stage', '--id', 'dd-785', '--stage', 'mmf'), /不能跨拓扑/);
 });
 
-test('poll 每个状态只报一次，长时间无更新判 stalled，且提示心跳', () => {
+test('S1 旧 MMF 等待活跃 Dev 时静默，两次更新时间变化均不唤醒，未决提问可分诊', async () => {
   const h = harness();
-  planAndRegisterMmf(h, { extra: { status: 'completed' } });
-  assert.equal(h.run('poll').output.needs_attention[0].lane_id, 'm2');
-  const again = h.run('poll').output;
-  assert.equal(again.status, 'quiet');
-  assert.equal(again.unchanged.length, 1);
-  assert.equal(again.heartbeat_needed, true);
+  const plan = planAndRegisterMmf(h, { extra: { status: 'waiting', tail: 'NEXT: 旧自然语言报告' } });
+  const args = ['--stage', 'dev', '--issue', 'DD-785', '--epic', 'DD-725'];
+  const dev = h.runAs('mmf-2', 'plan', ...args, '--task', 'backend', '--label', '路由总线').output;
+  h.threads['dev-785'] = subThread('mmf-2', plan.group.id, dev.title);
+  h.runAs('mmf-2', 'register', ...args, '--id', 'dd-785', '--plan-id', dev.plan_id,
+    '--task-id', 't2', '--child', 'dev-785', '--repo', '/repo', '--base', 'mmf');
+  const raw = JSON.parse(fs.readFileSync(h.ledger));
+  delete raw.lanes.m2.wake;
+  raw.lanes.m2.seen = '旧巡检签名';
+  fs.writeFileSync(h.ledger, JSON.stringify(raw));
+  const observations = [];
+  const wakes = [];
+  await runSentinel({
+    threadId: EPIC_OWNER,
+    poll: async () => {
+      if (observations.length === 2) return { watching: 0 };
+      h.threads['mmf-2'].updatedAt = new Date(Date.now() - (30 * 60 + observations.length) * 1000).toISOString();
+      const out = h.run('poll').output;
+      observations.push(out);
+      return out;
+    },
+    wake: payload => wakes.push(payload),
+    sleep: async () => {},
+    notify: assert.fail,
+  });
+  for (const out of observations) {
+    assert.equal(out.status, 'quiet');
+    assert.equal(out.working, 1);
+    assert.deepEqual(out.needs_attention, []);
+    assert.deepEqual(out.stalled, []);
+    assert.equal(out.heartbeat_needed, true);
+  }
+  assert.deepEqual(wakes, []);
+  assert.deepEqual(h.run('list').output.lanes[0].wake,
+    { event_seq: 0, acked_seq: 0, pending_handoff: null, stalled_reported_at: null });
   h.run('heartbeat', '--set', 'sched-1');
   assert.equal(h.run('poll').output.heartbeat_needed, false);
-  h.threads['mmf-2'] = { ...h.threads['mmf-2'], status: 'running', updatedAt: new Date(Date.now() - 30 * 60000).toISOString() };
-  assert.equal(h.run('poll').output.stalled[0].lane_id, 'm2');
+  h.threads['mmf-2'].pendingRequestCount = 1;
+  const attention = h.run('poll').output;
+  assert.equal(attention.status, 'attention');
+  assert.equal(attention.needs_attention[0].lane_id, 'm2');
+  assert.equal(attention.needs_attention[0].pending, 1);
+  assert.equal(Object.hasOwn(attention.needs_attention[0], 'tail'), false);
 });
 
 test('MMF 待合入时继续巡检并可派合入子任务，独立 Fix 继续等待人工确认', () => {
@@ -272,7 +311,8 @@ test('MMF 待合入时继续巡检并可派合入子任务，独立 Fix 继续�
   h.run('set-stage', '--id', 'm2', '--stage', 'awaiting_merge');
   const pendingMmf = h.run('poll').output;
   assert.equal(pendingMmf.watching, 1);
-  assert.equal(pendingMmf.needs_attention[0].stage, 'awaiting_merge');
+  assert.equal(pendingMmf.awaiting_merge[0].stage, 'awaiting_merge');
+  assert.equal(pendingMmf.status, 'quiet');
   assert.equal(h.run('poll').output.status, 'quiet');
   assert.equal(h.runAs('mmf-2', 'plan', '--stage', 'merge', '--issue', 'DD-778',
     '--epic', 'DD-725', '--label', '合入验证').output.launch, 'subagent');
@@ -324,74 +364,262 @@ test('连续自动回复第 4 次熔断，别的总控线程的 lane 只计数�
   assert.equal(h.runAs('new-owner', 'plan', '--stage', 'mmf', '--seq', '3', '--issue', 'DD-800', '--epic', 'DD-725', '--label', '后续切片').output.group.owner_thread, 'new-owner');
 });
 
-test('[反例6] 顶层会话缺少 t3_thread_send 回报合同时 register 拒绝；plan 为顶层 stage 输出 callback_prompt 并自动确保哨兵', () => {
-  const h = harness();
-  const epicPlan = h.run('plan', '--stage', 'epic', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--label', 'M2并行替换', '--group-label', 'M2并行替换').output;
-  assert.equal(epicPlan.launch, 'top');
-  assert.match(epicPlan.callback_prompt, /t3_thread_send/);
-  assert.match(epicPlan.callback_prompt, new RegExp(EPIC_OWNER));
-
-  h.threads[EPIC_OWNER] = topThread(epicPlan.group.id, '[Coord] #157 M2并行替换');
-  // 真实旧错误重放（mcp:1cf12d2a）：只写“向父总控汇报，最后一条消息写…”，没写 t3_thread_send
-  h.threads['epic-bad'] = topThread(epicPlan.group.id, epicPlan.title, {
-    firstUserText: `/to-epic 完成后向父总控线程 ${EPIC_OWNER} 汇报，最后一条消息写：结果、Epic issue URL`,
-  });
-  assert.throws(
-    () => h.run('register', '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-bad', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only'),
-    /t3_thread_send/,
-  );
-
-  // 贴入 callback_prompt 后登记成功，并自动启动 15s 哨兵
-  h.threads['epic-ok'] = topThread(epicPlan.group.id, epicPlan.title, {
-    firstUserText: `/to-epic ...\n${epicPlan.callback_prompt}`,
-  });
-  const reg = h.run('register', '--plan-id', epicPlan.plan_id, '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-ok', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only').output;
-  assert.equal(reg.sentinel.pid, 42);
-  assert.equal(h.calls.sentinelEnsure.length, 1);
-  assert.equal(h.calls.sentinelEnsure[0].namespace, 't3code-autopilot');
+test('S7 MMF 与 Fix 计划只要求 handoff，拒绝旧启动消息，接受新合同', () => {
+  for (const stage of ['mmf', 'fix']) {
+    const h = harness();
+    const args = ['--stage', stage, '--issue', 'DD-778',
+      ...(stage === 'mmf' ? ['--epic', 'DD-725'] : ['--task', 'backend'])];
+    const plan = h.run('plan', ...args, '--label', '变更审查', '--group-label', '变更审查').output;
+    assert.match(plan.callback_prompt, /ap handoff --reason/);
+    assert.doesNotMatch(plan.callback_prompt, /t3_thread_send/);
+    h.threads[EPIC_OWNER] = topThread(plan.group.id, plan.owner_title);
+    h.threads.child = topThread(plan.group.id, plan.title, {
+      firstUserText: `完成后用 t3_thread_send 向 ${EPIC_OWNER} 汇报`,
+      providerInstanceId: plan.launch_args.modelSelection.instanceId,
+      model: plan.launch_args.modelSelection.model,
+    });
+    const register = () => h.run('register', ...args, '--id', stage, '--plan-id', plan.plan_id,
+      '--task-id', 't1', '--child', 'child', '--read-only');
+    assert.throws(register, /handoff/);
+    assert.deepEqual(h.run('list').output.lanes, []);
+    assert.deepEqual(h.calls.sync, []);
+    h.threads.child.firstUserText = plan.callback_prompt + '\n' + h.threads.child.firstUserText;
+    assert.throws(register, /handoff/);
+    h.threads.child.firstUserText = plan.callback_prompt;
+    assert.equal(register().output.sentinel.pid, 42);
+    assert.equal(h.run('list').output.lanes[0].thread_id, 'child');
+    assert.equal(h.calls.sentinelEnsure[0].namespace, 't3code-autopilot');
+  }
 });
 
-test('[反例7] 顶层会话 completed 且漏调 t3_thread_send 时，代码哨兵唤醒父总控；归零后 --managed 自动注销', async () => {
+test('S2 空闲父级收到一次结构化 MMF 交接，哨兵恢复且归零后注销', async () => {
   const h = harness();
-  const epicPlan = h.run('plan', '--stage', 'epic', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--label', 'M2并行替换', '--group-label', 'M2并行替换').output;
-  h.threads[EPIC_OWNER] = topThread(epicPlan.group.id, '[Coord] #157 M2并行替换');
-  h.threads['epic-ok'] = topThread(epicPlan.group.id, epicPlan.title, {
-    firstUserText: epicPlan.callback_prompt,
-    status: 'completed',
-    tail: '已完成 Epic 2 立项，NEXT: to-spec M2-CLI, M2-SSH',
-  });
-  h.run('register', '--plan-id', epicPlan.plan_id, '--id', 'epic-m2', '--task-id', 't-e', '--child', 'epic-ok', '--issue', 'https://github.com/Dimon94/keyveil/issues/157', '--stage', 'epic', '--read-only');
-
-  // 哨兵掉线时 poll 报 sentinel_needed，watch 可恢复
+  const mmf = planAndRegisterMmf(h, { extra: { status: 'completed', tail: '旧尾段不可进入正常交接' } });
+  deliverUnsplit(h, mmf);
   h.setSentinelAlive(false);
-  const need = h.run('poll', '--full').output;
-  assert.equal(need.watching, 1);
-  assert.equal(need.sentinel_needed, true);
+  const quiet = h.run('poll', '--full').output;
+  assert.equal(quiet.status, 'quiet');
+  assert.equal(quiet.sentinel_needed, true);
   assert.equal(h.run('watch').output.watching, 1);
 
-  // 模拟哨兵跑两拍：第 1 拍发现 completed 并唤醒父总控；第 2 拍 lane done 后 watching=0 自动退出并注销
+  const notices = h.calls.notifications.length;
+  assert.deepEqual(h.runAs('mmf-2', 'handoff', '--reason', 'coordinator-review',
+    '--summary', '草稿待审').output, { lane_id: 'm2', event_seq: 1, reason: 'coordinator-review' });
+  assert.equal(h.calls.notifications.length, notices);
   const wakes = [];
   let tick = 0;
   const exit = await runSentinel({
     threadId: EPIC_OWNER,
     tag: 't3code-autopilot',
-    hint: '按 t3code-autopilot 主循环第 3 步分诊处理。',
-    stallMinutes: 20,
     poll: async () => {
-      tick += 1;
-      if (tick === 2) h.run('set-stage', '--id', 'epic-m2', '--stage', 'done');
-      return h.run('poll', '--full', '--managed').output;
+      if (++tick === 3) h.run('set-stage', '--id', 'm2', '--stage', 'done');
+      return h.run('poll', '--managed').output;
     },
-    wake: async (payload) => { wakes.push(payload); },
+    isOwnerBusy: () => false,
+    wake: payload => wakes.push(payload),
     sleep: async () => {},
+    notify: assert.fail,
   });
   assert.equal(exit.reason, 'nothing_watched');
   assert.equal(wakes.length, 1);
   assert.equal(wakes[0].threadId, EPIC_OWNER);
-  assert.match(wakes[0].message, /^\[t3code-autopilot WAKE\]/);
-  assert.match(wakes[0].message, /epic-m2/);
-  assert.match(wakes[0].message, /NEXT: to-spec M2-CLI/);
+  const [header, ...body] = wakes[0].message.split('\n');
+  assert.match(header, /^\[t3code-autopilot WAKE\]/);
+  assert.deepEqual(JSON.parse(body.join('\n')).needs_attention, [{
+    lane_id: 'm2', issue: 'DD-778', stage: 'mmf', event_seq: 1,
+    reason: 'coordinator-review', summary: '草稿待审', preview: null,
+  }]);
   assert.equal(h.calls.sentinelRetire.length, 1);
+});
+
+test('S2 handoff 只接受真实调用线程的活跃 lane，非法输入不改账', () => {
+  const h = harness();
+  planAndRegisterMmf(h);
+  const before = fs.readFileSync(h.ledger, 'utf8');
+  const handoff = ['handoff', '--reason', 'blocked', '--summary', '复现受阻'];
+  assert.throws(() => h.run(...handoff, '--id', 'm2'), /本线程/);
+  assert.throws(() => h.run(...handoff, '--thread', 'mmf-2'), /不符/);
+  assert.throws(() => runCli([...handoff, '--ledger', h.ledger, '--thread', 'mmf-2'], {}, h.deps), /T3CODE_THREAD_ID/);
+  assert.throws(() => h.runAs('mmf-2', 'handoff', '--reason', 'other', '--summary', '复现受阻'), /--reason/);
+  assert.throws(() => h.runAs('mmf-2', 'handoff', '--reason', 'blocked', '--summary', ' '), /--summary/);
+  assert.throws(() => h.runAs('mmf-2', 'handoff', '--reason', 'blocked', '--summary'), /--summary/);
+  assert.throws(() => h.runAs('mmf-2', ...handoff, '--preview', 'file:///tmp/test'), /--preview/);
+  assert.equal(fs.readFileSync(h.ledger, 'utf8'), before);
+  assert.equal(h.runAs('mmf-2', ...handoff, '--id', 'm2').output.event_seq, 1);
+  h.run('escalate', '--id', 'm2', '--kind', 'scope_drift', '--reason', '范围需确认');
+  assert.throws(() => h.runAs('mmf-2', ...handoff), /活跃/);
+});
+
+test('S3 生产侧账本和巡检仅发出两条 lane 的最新水位 2、1', () => {
+  const h = harness();
+  planAndRegisterMmf(h);
+  planAndRegisterMmf(h, { id: 'm3', issue: 'DD-799', threadId: 'mmf-3', seq: '3' });
+  const submit = (thread, summary) => h.runAs(thread, 'handoff', '--reason', 'coordinator-review', '--summary', summary).output.event_seq;
+  assert.equal(submit('mmf-2', '旧版本'), 1);
+  assert.deepEqual(h.run('poll').output.needs_attention.map(event => event.event_seq), [1]);
+  assert.equal(submit('mmf-2', '当前版本'), 2);
+  assert.equal(submit('mmf-3', '另一份'), 1);
+  for (let tick = 0; tick < 4; tick += 1) {
+    assert.deepEqual(h.run('poll').output.needs_attention.map(({ lane_id, event_seq, summary }) => [lane_id, event_seq, summary]),
+      [['m2', 2, '当前版本'], ['m3', 1, '另一份']]);
+  }
+  assert.deepEqual(h.run('list').output.lanes.map(lane => [lane.wake.event_seq, lane.wake.pending_handoff.seq]), [[2, 2], [1, 1]]);
+});
+
+test('S3 sentinel 将生产 T3 忙碌探针交给共享入口，读取失败时保持忙碌', async () => {
+  const h = harness();
+  const root = path.dirname(h.ledger);
+  const cli = path.join(root, 't3');
+  fs.writeFileSync(cli, '#!/bin/sh\n[ "$1 $2 $3 $4 $5 $6" = "thread show --json --messages 0 epic-controller" ] || exit 2\ncat "$0.json"\n', { mode: 0o755 });
+  const env = { T3CODE_THREAD_ID: EPIC_OWNER, T3CODE_CLI_PATH: cli };
+  const production = defaultDeps();
+  for (const [status, pendingRequestCount, expected] of [
+    ['running', 0, true], ['completed', 0, false], ['waiting', 1, true], ['unknown', 0, true],
+  ]) {
+    fs.writeFileSync(cli + '.json', JSON.stringify({ thread: { status, pendingRequestCount } }));
+    assert.equal(production.isThreadBusy(EPIC_OWNER, env), expected);
+  }
+  fs.rmSync(cli + '.json');
+  assert.equal(production.isThreadBusy(EPIC_OWNER, env), true);
+  h.deps.isThreadBusy = (id, passedEnv) => id === EPIC_OWNER && passedEnv === env;
+  h.deps.runSentinel = async ({ threadId, isOwnerBusy }) => {
+    assert.equal(isOwnerBusy(threadId), true);
+    assert.equal(isOwnerBusy('another-thread'), false);
+    return { exit: 0, reason: 'nothing_watched' };
+  };
+  assert.equal((await runCli(['sentinel', '--ledger', h.ledger, '--thread', EPIC_OWNER], env, h.deps)).exitCode, 0);
+});
+
+test('S4 生产侧空闲超时只报一次并附尾段，自身忙或下级活跃均保持静默', () => {
+  const h = harness();
+  const updatedAt = new Date(Date.now() - 30 * 60000).toISOString();
+  const tail = '等待下一步';
+  planAndRegisterMmf(h, { extra: { updatedAt, tail } });
+  const thread = h.threads['mmf-2'];
+  const stalled = () => h.run('poll', '--full').output.stalled;
+  assert.deepEqual(stalled(), []);
+  thread.status = 'completed';
+  h.deps.activeChildOwners = () => new Set(['mmf-2']);
+  assert.deepEqual(stalled(), []);
+  h.deps.activeChildOwners = () => new Set();
+  const [first] = stalled();
+  assert.equal(first.lane_id, 'm2');
+  assert.equal(first.tail, tail);
+  assert.deepEqual(stalled(), []);
+
+  const ledger = JSON.parse(fs.readFileSync(h.ledger));
+  ledger.lanes.m2.wake.stalled_reported_at = null;
+  const snap = { ...thread, hasActiveChildren: false };
+  const snapshot = { 'mmf-2': snap };
+  const atThreshold = Date.parse(updatedAt) + 1200000;
+  assert.deepEqual(pollLanes(ledger, EPIC_OWNER, snapshot, { now: atThreshold - 1 }).stalled, []);
+  assert.equal(pollLanes(ledger, EPIC_OWNER, snapshot, { now: atThreshold }).stalled.length, 1);
+  snap.updatedAt = new Date(atThreshold + 1).toISOString();
+  assert.equal(pollLanes(ledger, EPIC_OWNER, snapshot, { now: atThreshold + 1200001 }).stalled.length, 1);
+  h.runAs('mmf-2', 'handoff', '--reason', 'blocked', '--summary', '仍需确认');
+  assert.equal(h.run('list').output.lanes[0].wake.stalled_reported_at, null);
+});
+
+test('S4 只读 T3 投影识别账本外的活跃委派，子线程完成后可报告超时', (t) => {
+  const h = harness();
+  const root = path.dirname(h.ledger);
+  fs.mkdirSync(path.join(root, 'userdata'));
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(root, 'userdata', 'statev2.sqlite'));
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT, archived_at TEXT, deleted_at TEXT);
+    CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, status TEXT);`);
+  db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?,?,NULL,NULL)')
+    .run('unregistered-dev', JSON.stringify({ lineage: { parentThreadId: 'mmf-2', relationshipToParent: 'subagent' } }));
+  db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?,?)').run('unregistered-dev', 'running');
+  const { activeChildOwners } = defaultDeps();
+  h.deps.activeChildOwners = ids => activeChildOwners(ids, { T3CODE_HOME: root });
+  planAndRegisterMmf(h, { extra: { status: 'completed', updatedAt: new Date(Date.now() - 30 * 60000).toISOString() } });
+  assert.equal(h.run('poll').output.status, 'quiet');
+  db.prepare('UPDATE orchestration_v2_projection_runs SET status = ?').run('completed');
+  assert.equal(h.run('poll').output.stalled[0].lane_id, 'm2');
+});
+
+test('S5 分诊确认序号 2，重放序号 1 保持静默且水位不回退', () => {
+  const h = harness();
+  planAndRegisterMmf(h, { extra: { status: 'waiting' } });
+  for (const summary of ['旧版本', '新版本']) h.runAs('mmf-2', 'handoff', '--reason', 'coordinator-review', '--summary', summary);
+  const event = h.run('poll').output.needs_attention[0];
+  assert.equal(event.event_seq, 2);
+  h.run('record-reply', '--id', 'm2', '--note', '已分诊');
+  assert.deepEqual(h.run('list').output.lanes[0].wake,
+    { event_seq: 2, acked_seq: 2, pending_handoff: null, stalled_reported_at: null });
+  assert.equal(h.run('poll').output.status, 'quiet');
+
+  const persisted = JSON.parse(fs.readFileSync(h.ledger));
+  const stale = ackHandoff(persisted, 'm2', 1);
+  assert.equal(stale.wake.acked_seq, 2);
+  assert.equal(stale.wake.pending_handoff, null);
+  stale.wake.pending_handoff = { seq: 1, reason: 'coordinator-review', summary: '旧版本', preview: null, at: stale.updated_at };
+  assert.equal(pollLanes(persisted, EPIC_OWNER, { 'mmf-2': h.threads['mmf-2'] }).status, 'quiet');
+});
+
+test('S6 分诊、终审待办、重复巡检、解除与收口只有首次升级通知', () => {
+  const h = harness();
+  const mmf = planAndRegisterMmf(h, { extra: { status: 'waiting' } });
+  const preview = 'http://127.0.0.1:4321/spec';
+  h.runAs('mmf-2', 'handoff', '--reason', 'coordinator-review', '--summary', '草稿待审');
+  assert.equal(h.run('poll').output.needs_attention[0].event_seq, 1);
+  h.run('record-reply', '--id', 'm2', '--note', '确认进入终审');
+  assert.deepEqual(h.calls.notifications, []);
+  h.runAs('mmf-2', 'handoff', '--reason', 'spec_signoff', '--summary', '预览已就绪', '--preview', preview);
+  const escalate = () => h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--preview', preview,
+    '--no-proxy-decisions', '--reason', '终审');
+  h.deps.notifyHuman = (message, title) => {
+    const lane = h.run('list').output.lanes[0];
+    assert.equal(lane.status, 'escalated');
+    assert.equal(lane.wake.acked_seq, 2);
+    h.calls.notifications.push([message, title]);
+  };
+  escalate();
+  escalate();
+  for (let i = 0; i < 2; i += 1) {
+    const out = h.run('poll').output;
+    assert.equal(out.status, 'quiet');
+    assert.deepEqual(out.escalated, [{
+      lane_id: 'm2', issue: 'DD-778', stage: 'mmf', launch: 'top', thread_id: 'mmf-2',
+      kind: 'spec_signoff', reason: '终审', preview, decisions: [],
+    }]);
+  }
+  assert.equal(h.run('resolve', '--id', 'm2').output.status, 'active');
+  h.runAs('mmf-2', 'handoff', '--reason', 'done', '--summary', '已合入');
+  dispatchUnsplit(h, mmf, 'DD-778', 'mmf-2');
+  const done = h.run('set-stage', '--id', 'm2', '--stage', 'done').output;
+  assert.equal(done.status, 'done');
+  assert.equal(done.wake.acked_seq, 3);
+  assert.equal(done.wake.pending_handoff, null);
+  assert.throws(() => h.runAs('mmf-2', 'handoff', '--reason', 'done', '--summary', '已合入'), /活跃/);
+  const poll = h.run('poll').output;
+  assert.equal(poll.watching, 0);
+  assert.deepEqual(poll.escalated, []);
+  assert.equal(h.calls.notifications.length, 1);
+  const [[message, title]] = h.calls.notifications;
+  assert.match(title, /t3code-autopilot/);
+  for (const expected of ['m2', 'spec_signoff', '终审', preview]) assert.ok(message.includes(expected));
+});
+
+test('S6 仅五类强制升级可通知，换类各一次，熔断后同类升级不重复', () => {
+  const h = harness();
+  planAndRegisterMmf(h);
+  const kinds = ['scope_drift', 'irreversible', 'merge_signoff', 'spec_signoff', 'circuit_breaker'];
+  for (const kind of kinds) {
+    const args = ['escalate', '--id', 'm2', '--kind', kind, '--reason', '需要裁决',
+      '--preview', 'http://127.0.0.1:4321', '--no-proxy-decisions'];
+    h.run(...args);
+    h.run(...args);
+    assert.equal(h.run('poll').output.escalated[0].preview, 'http://127.0.0.1:4321');
+  }
+  assert.throws(() => h.run('escalate', '--id', 'm2', '--kind', 'reversible', '--reason', '可逆'), /--kind/);
+  assert.equal(h.calls.notifications.length, 5);
+  h.run('resolve', '--id', 'm2');
+  for (let i = 0; i < 4; i += 1) h.run('record-reply', '--id', 'm2');
+  h.run('escalate', '--id', 'm2', '--kind', 'circuit_breaker', '--reason', '中断自动回复');
+  assert.equal(h.calls.notifications.length, 6);
 });
 
 test('[反例8] 调度者发起调度前未按规范改名时 register 拒绝；plan 输出 owner_title，改名后放行，已登记 MMF 派 SubAgent 不受影响', () => {
@@ -433,7 +661,7 @@ test('MMF 按真实子票核对开发派发，漏派、只读审查和其他 MMF
   const h = harness();
   const mmf = planAndRegisterMmf(h);
   h.deps.childIssues = () => ['DD-785', 'DD-786'];
-  assert.equal(h.run('poll').output.needs_attention[0].dispatch_needed, true);
+  assert.equal(h.run('poll').output.dispatch_diagnostics[0].dispatch_needed, true);
   const wave = (...waves) => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify(waves));
   assert.throws(() => wave(['DD-785'], ['DD-786']), /spec_signoff/);
   approveSpecSignoff(h, 'm2');
@@ -441,8 +669,8 @@ test('MMF 按真实子票核对开发派发，漏派、只读审查和其他 MMF
   assert.throws(() => close('awaiting_merge'), /dispatch/);
   assert.throws(() => wave(['DD-785']), /DD-786/);
   assert.deepEqual(wave(['DD-785'], ['DD-786']).output.missing_dev, ['DD-785']);
-  assert.deepEqual(h.runAs('mmf-2', 'poll').output.needs_attention[0].missing_dev, ['DD-785']);
-  assert.deepEqual(h.run('poll', '--full').output.needs_attention[0].missing_dev, ['DD-785']);
+  assert.deepEqual(h.runAs('mmf-2', 'poll').output.dispatch_diagnostics[0].missing_dev, ['DD-785']);
+  assert.deepEqual(h.run('poll', '--full').output.dispatch_diagnostics[0].missing_dev, ['DD-785']);
   const child = (stage, issue, readOnly, thread = 'mmf-2') => {
     const route = stage === 'review' ? ['--review-scope', 'whole-change', '--axis', 'standards'] : ['--task', 'backend'];
     const args = ['--stage', stage, '--issue', issue, '--epic', 'DD-725'];
@@ -461,7 +689,7 @@ test('MMF 按真实子票核对开发派发，漏派、只读审查和其他 MMF
   assert.ok(h.calls.sync.every(([, target]) => target === 'started'));
   const dev = child('dev', 'DD-785', false);
   h.runAs('mmf-2', 'set-stage', '--id', dev, '--stage', 'done');
-  assert.deepEqual(h.run('poll', '--full').output.needs_attention[0].missing_dev, ['DD-786']);
+  assert.deepEqual(h.run('poll', '--full').output.dispatch_diagnostics[0].missing_dev, ['DD-786']);
   const last = child('dev', 'DD-786', false);
   h.runAs('mmf-2', 'set-stage', '--id', last, '--stage', 'done');
   h.deps.childIssues = () => ['DD-785', 'DD-786', 'DD-787'];

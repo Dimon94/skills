@@ -5,7 +5,7 @@
 // - COORD: skills/t3code-autopilot/scripts/lanes.js
 // - Owns: Map/Epic/Fix 分组身份与唯一总控绑定、顶层/SubAgent 拓扑判定、
 //   三层命名格式化与宽度校验、delegate_task/t3_thread_launch 目标解析、
-//   lane 登记与跨拓扑阶段拦截、T3 线程快照分类。
+//   lane 登记与跨拓扑阶段拦截、Wake Gating 与交接水位。
 // - INVARIANT:
 //   1. 全局最大深度 = 1：有 parentThreadId 的子线程绝不能再登记任何 lane；
 //   2. 顶层先入组：register 同时校验 owner 与目标线程都在本分组内；
@@ -14,8 +14,7 @@
 //   4. 命名受门禁保护：分组为 "<Map|Epic|Fix> <Key> <简写>"（≤24列），
 //      线程标题为 "[<Tag>] <Key> <简写>"（≤28列），plan 同时给出纯调度者兜底标题
 //      owner_title（"[Coord] <Key> <简写>"），登记时放行本分组角色前缀或 [Coord]；
-//   5. 顶层回报合同受门禁保护：plan 为所有 launch==="top" 输出 callback_prompt，
-//      register 校验目标顶层会话首条用户消息包含 t3_thread_send 与父总控 threadId。
+//   5. 顶层回报合同受门禁保护：plan 为顶层输出 callback_prompt，register 校验首轮交接合同。
 //   6. plan 冻结每条待启动 lane 的模型路由；register 核对线程的 provider/model 后消费计划。
 // - CHAIN: MMF 进入 awaiting_merge 后继续巡检和派发同组叶子任务；独立 Fix 在该状态暂停巡检。
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
@@ -42,7 +41,8 @@ const ESCALATION_KINDS = new Set([
   'circuit_breaker',
 ]);
 const PREVIEW_URL_RE = /^https?:\/\/\S+$/;
-const BUSY = new Set(['preparing', 'queued', 'starting', 'running']);
+const HANDOFF_REASONS = new Set(['coordinator-review', 'spec_signoff', 'awaiting_merge', 'done', 'blocked']);
+const IDLE = new Set(['idle', 'waiting', 'completed', 'failed', 'interrupted', 'cancelled', 'rolled_back']);
 const TERMINAL_STAGES = new Set(['awaiting_merge', 'done']);
 const GROUP_PREFIX = { map: 'Map', epic: 'Epic', fix: 'Fix' };
 const COORD_TAG = 'Coord';
@@ -174,12 +174,13 @@ function ensureGroup(ledger, ref, groupLabel, caller, spec) {
 }
 
 const MMF_DISPATCH = '拆票后先执行 ap dispatch，按波次用 ap plan --stage dev、delegate_task 和 ap register 把每张票交给开发者；无子票时将 Spec 交给开发者。你只调度、集成和验收，修复交原开发者或 repair 叶子。';
+const HANDOFF_COMMAND = 'ap handoff --reason';
 
 function topCallbackPrompt(owner, stage) {
-  const base = `完成后必须调用 t3_thread_send({ threadId: "${owner}", message: "<状态与结果摘要>" }) 主动向父总控汇报；仅在本会话回复不会自动唤醒父总控。`;
+  const base = `需要父总控 "${owner}" 裁决、终审或收口时，在本线程执行 ${HANDOFF_COMMAND} <${[...HANDOFF_REASONS].join('|')}> --summary "<一句话>" [--preview <smyw URL>]，由哨兵送达。等待自己的下级时保持静默。仅通过账本交接向父总控回报。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）：Spec 规划期的 Type 2 可逆决策与 Epic 对齐问题以 NEXT: coordinator-review 交回父总控多轮裁决，不直接阻塞人类；总控确认对齐 Epic 后再经 smyw 打开 Spec 预览并交回 spec_signoff 等用户人工确认放行开发；PR/MR 就绪时按 closeout.md#预览门 生成 compare/plan.json 并经 smyw 打开对比页，回报总控登记 awaiting_merge 等用户确认差异后再合入与收尾。`;
+    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 Spec 草稿和 Type 2 可逆分歧。Epic 对齐后经 smyw 打开 Spec 预览，以 spec_signoff 交接预览地址，等人工确认后开始开发。PR/MR 就绪后按 closeout.md#预览门 生成 compare/plan.json 并经 smyw 打开对比页，以 awaiting_merge 交接预览地址，等人工确认差异后合入与收尾。`;
   }
   return base + routing;
 }
@@ -240,11 +241,11 @@ function assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, 
   }
   if (spec.launch === 'top') {
     const prompt = String(childSnap.firstUserText || '');
+    if (!prompt.includes(HANDOFF_COMMAND) || !prompt.includes(owner) || /\bt3_thread_send\b/.test(prompt)) {
+      throw new Error(`顶层会话首条消息需使用 ${HANDOFF_COMMAND} 合同交给父总控 "${owner}"；请原样贴入 plan.callback_prompt，仅通过账本交接。`);
+    }
     if (stage === 'mmf' && !prompt.includes(MMF_DISPATCH)) {
       throw new Error('MMF 启动消息缺少开发派发合同；原样贴入 plan.callback_prompt');
-    }
-    if (!prompt.includes('t3_thread_send') || !prompt.includes(owner)) {
-      throw new Error(`顶层会话首条消息缺少回报合同：必须包含 t3_thread_send 与父总控 threadId "${owner}"（直接贴入 plan.callback_prompt）`);
     }
   }
   if (spec.launch === 'subagent' && childSnap.parentThreadId !== owner) {
@@ -298,12 +299,48 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
     proxy_decisions: [],
     escalated_kind: null,
     escalated_reason: null,
-    seen: null,
+    wake: initialWake(),
     created_at: now,
     updated_at: now,
   };
   ledger.lanes[id] = lane;
   delete ledger.model_plans[planId];
+  return lane;
+}
+
+function initialWake() {
+  return { event_seq: 0, acked_seq: 0, pending_handoff: null, stalled_reported_at: null };
+}
+
+function canHandoff(lane) {
+  return lane.status === 'active' || (lane.status === 'awaiting_merge' && isMmf(lane));
+}
+
+function recordHandoff(ledger, id, { reason, summary, preview = null, now = new Date().toISOString() }) {
+  const lane = herdrLedger.requireLane(ledger, id);
+  if (!canHandoff(lane)) throw new Error(`lane "${id}" 当前不可交接；请确认本线程仍有活跃 lane`);
+  if (!HANDOFF_REASONS.has(reason)) throw new Error(`handoff 需要 --reason <${[...HANDOFF_REASONS].join('|')}>`);
+  const text = typeof summary === 'string' ? summary.trim() : '';
+  if (!text) throw new Error('handoff 需要 --summary "<一句话>"');
+  if (preview !== null && (typeof preview !== 'string' || !PREVIEW_URL_RE.test(preview))) {
+    throw new Error('handoff --preview 需要有效的 http(s) URL');
+  }
+  const wake = lane.wake ??= initialWake();
+  const event = { seq: wake.event_seq + 1, reason, summary: text, preview, at: now };
+  wake.event_seq = event.seq;
+  wake.pending_handoff = event;
+  wake.stalled_reported_at = null;
+  return event;
+}
+
+function ackHandoff(ledger, id, upToSeq) {
+  const lane = herdrLedger.requireLane(ledger, id);
+  const wake = lane.wake ?? initialWake();
+  const seq = upToSeq ?? wake.event_seq;
+  if (!Number.isSafeInteger(seq) || seq < 0 || seq > wake.event_seq) throw new Error(`lane "${id}" 无法确认未签发的交接序号 "${seq}"`);
+  if (seq <= wake.acked_seq) return lane;
+  wake.acked_seq = seq;
+  if (wake.pending_handoff?.seq <= seq) wake.pending_handoff = null;
   return lane;
 }
 
@@ -316,11 +353,12 @@ function setLaneStage(ledger, id, stage) {
       throw new Error(`lane "${id}"（${lane.launch}）不能跨拓扑切换到 "${next}"（${spec.launch}）`);
     }
   }
-  if (lane.stage !== next) lane.seen = null;
+  ackHandoff(ledger, id);
   lane.stage = next;
   lane.consecutive_replies = 0;
   lane.escalated_kind = null;
   lane.escalated_reason = null;
+  delete lane.escalated_preview;
   lane.status = next === 'done' ? 'done' : next === 'awaiting_merge' ? 'awaiting_merge' : 'active';
   lane.updated_at = new Date().toISOString();
   return lane;
@@ -339,6 +377,8 @@ function recordLaneReply(ledger, id, flags = {}) {
   if (mode !== 'ops' && mode !== 'spec-align') {
     throw new Error(`无效 --mode "${mode}"；允许值：<ops|spec-align>`);
   }
+  if (lane.status === 'done') throw new Error(`lane "${id}" 已收口，无法继续分诊`);
+  ackHandoff(ledger, id);
   const now = new Date().toISOString();
   const note = flags.note ? String(flags.note).trim() : null;
   if (mode === 'ops') {
@@ -413,11 +453,12 @@ function recordLaneReply(ledger, id, flags = {}) {
 
 function escalateLanePolicy(ledger, id, flags = {}) {
   const lane = herdrLedger.requireLane(ledger, id);
+  if (lane.status === 'done') throw new Error(`lane "${id}" 已收口，无法升级`);
   const kind = String(flags.kind || '').trim();
   if (!ESCALATION_KINDS.has(kind)) {
     throw new Error(`escalate 需要合法 --kind <${[...ESCALATION_KINDS].join('|')}>；Type 2 可逆决策由 Coordinator 直接裁决，禁止升级人类`);
   }
-  const reason = String(flags.reason || '').trim();
+  const reason = typeof flags.reason === 'string' ? flags.reason.trim() : '';
   if (!reason) throw new Error('escalate 需要 --reason "<一句话>"');
   const preview = flags.preview && flags.preview !== true ? String(flags.preview).trim() : null;
   if (preview && !PREVIEW_URL_RE.test(preview)) {
@@ -435,11 +476,13 @@ function escalateLanePolicy(ledger, id, flags = {}) {
     }
     lane.spec_signoff = { status: 'pending', preview, decisions, requested_at: now };
   }
+  if (kind !== 'spec_signoff' && preview) lane.escalated_preview = preview;
+  else delete lane.escalated_preview;
   lane.status = 'escalated';
   lane.escalated_kind = kind;
   lane.escalated_reason = reason;
   lane.updated_at = now;
-  return lane;
+  return ackHandoff(ledger, id);
 }
 
 function resolveLanePolicy(ledger, id) {
@@ -451,7 +494,8 @@ function resolveLanePolicy(ledger, id) {
   }
   if (lane.spec_align) lane.spec_align.stall_count = 0;
   lane.escalated_kind = null;
-  return lane;
+  delete lane.escalated_preview;
+  return ackHandoff(ledger, id);
 }
 
 function adoptLaneWithGroup(ledger, id, from, caller) {
@@ -464,50 +508,67 @@ function adoptLaneWithGroup(ledger, id, from, caller) {
   return result;
 }
 
-// ----------------------------------------------------------------------------
-// 快照分类：T3 线程状态 → lane 需要总控做什么。签名没变的 lane 只报身份。
-// ----------------------------------------------------------------------------
-function classify(lane, snap, now, stallMinutes) {
-  if (!snap) return 'missing';
-  if (snap.pendingRequestCount > 0 || snap.status === 'waiting') return 'needs_attention';
-  if (BUSY.has(snap.status)) {
-    const idle = (now - Date.parse(snap.updatedAt)) / 60000;
-    return idle >= stallMinutes ? 'stalled' : 'working';
+function escalationCard(lane) {
+  if (lane?.status !== 'escalated') return null;
+  const card = { ...brief(lane), kind: lane.escalated_kind || null, reason: lane.escalated_reason };
+  if (card.kind === 'spec_signoff' && lane.spec_signoff) {
+    return { ...card, preview: lane.spec_signoff.preview, decisions: lane.spec_signoff.decisions };
   }
-  return 'needs_attention';
+  return lane.escalated_preview ? { ...card, preview: lane.escalated_preview } : card;
+}
+
+function isThreadIdle(snap) {
+  return IDLE.has(snap?.status) && !(snap.pendingRequestCount > 0);
 }
 
 function pollLanes(ledger, owner, snapshots, opts = {}) {
   const now = opts.now ?? Date.now();
-  const stallMinutes = opts.stallMinutes ?? DEFAULT_STALL_MINUTES;
-  const out = { needs_attention: [], stalled: [], missing: [], unchanged: [], working: 0, awaiting_merge: [], escalated: [], other_threads: 0 };
+  const stallMs = (opts.stallMinutes ?? DEFAULT_STALL_MINUTES) * 60000;
+  const out = {
+    needs_attention: [], stalled: [], missing: [], unchanged: [], working: 0,
+    awaiting_merge: [], escalated: [], dispatch_diagnostics: [], other_threads: 0,
+  };
   for (const lane of Object.values(ledger.lanes)) {
     if (lane.status === 'done') continue;
-    if (lane.owner_thread !== owner) { out.other_threads += 1; continue; }
-    if (lane.status === 'awaiting_merge') out.awaiting_merge.push(brief(lane));
-    if (lane.status === 'escalated') {
-      out.escalated.push({
-        ...brief(lane),
-        kind: lane.escalated_kind || null,
-        reason: lane.escalated_reason,
-        ...(lane.escalated_kind === 'spec_signoff' && lane.spec_signoff ? { preview: lane.spec_signoff.preview, decisions: lane.spec_signoff.decisions } : {}),
-      });
-      continue;
+    const owned = lane.owner_thread === owner;
+    if (!owned) out.other_threads += 1;
+    if (lane.status !== 'escalated' && (owned || lane.thread_id === owner)) {
+      const dispatchNeeded = owned && isMmf(lane) && !lane.dispatch;
+      const missingDev = lane.dispatch ? dispatch.progress(ledger, lane).missing : [];
+      if (dispatchNeeded || missingDev.length) {
+        out.dispatch_diagnostics.push({
+          ...brief(lane), issue: lane.dispatch?.spec || lane.issue, missing_dev: missingDev, dispatch_needed: dispatchNeeded,
+        });
+      }
     }
+    if (!owned) continue;
+    if (lane.status === 'awaiting_merge') out.awaiting_merge.push(brief(lane));
+    const card = escalationCard(lane);
+    if (card) { out.escalated.push(card); continue; }
     if (!isWatched(lane)) continue;
+    const wake = lane.wake ??= initialWake();
+    const handoff = wake.pending_handoff;
     const snap = snapshots[lane.thread_id];
-    const missing = lane.dispatch ? dispatch.progress(ledger, lane).missing : [];
-    const unbound = isMmf(lane) && !lane.dispatch;
-    const observed = classify(lane, snap, now, stallMinutes);
-    const handoff = unbound || missing.length > 0;
-    const kind = handoff && observed === 'working' ? 'needs_attention' : observed;
-    if (kind === 'working') { out.working += 1; continue; }
-    const update = observed === 'working' ? '' : snap?.updatedAt;
-    const sig = JSON.stringify([kind, snap?.status, update, missing, unbound]);
-    if (!opts.full && lane.seen === sig) { out.unchanged.push(brief(lane)); continue; }
-    lane.seen = sig;
-    out[kind].push({ ...brief(lane), status: snap?.status ?? null, pending: snap?.pendingRequestCount ?? 0,
-      tail: snap?.tail ?? null, ...(handoff && { missing_dev: missing, dispatch_needed: unbound }) });
+    const lastUpdate = Date.parse(snap?.updatedAt);
+    if (handoff && handoff.seq > wake.acked_seq) {
+      out.needs_attention.push({
+        lane_id: lane.id, issue: lane.issue, stage: lane.stage, event_seq: handoff.seq,
+        reason: handoff.reason, summary: handoff.summary, preview: handoff.preview,
+      });
+    } else if (!snap) {
+      out.missing.push({ ...brief(lane), status: null, pending: 0, tail: null });
+    } else if (snap.pendingRequestCount > 0) {
+      out.needs_attention.push({ ...brief(lane), status: snap.status, pending: snap.pendingRequestCount });
+    } else if (isThreadIdle(snap) && snap.hasActiveChildren === false && now - lastUpdate >= stallMs) {
+      if (Date.parse(wake.stalled_reported_at) >= lastUpdate) out.unchanged.push(brief(lane));
+      else {
+        wake.stalled_reported_at = new Date(now).toISOString();
+        out.stalled.push({ ...brief(lane), status: snap.status, pending: 0, tail: snap.tail ?? null });
+      }
+    } else {
+      out.working += 1;
+      if (opts.full) out.unchanged.push(brief(lane));
+    }
   }
   const loud = out.needs_attention.length + out.stalled.length + out.missing.length;
   return { status: loud ? 'attention' : 'quiet', ...out };
@@ -527,5 +588,6 @@ function activeOwned(ledger, owner) {
 
 module.exports = {
   STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_SPEC_ALIGN_REPLIES, MAX_SPEC_ALIGN_STALLS, ESCALATION_KINDS,
-  isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup, classify, pollLanes, activeOwned,
+  isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
+  recordHandoff, ackHandoff, topCallbackPrompt, canHandoff, pollLanes, activeOwned, escalationCard, isThreadIdle,
 };

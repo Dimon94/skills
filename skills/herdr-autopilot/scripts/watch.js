@@ -219,4 +219,5 @@ module.exports = {
   logSentinelSignals,
   t3WakeEnv,
   defaultT3Waker,
+  notifyHuman,
 };

@@ -8,12 +8,12 @@
 //   Issue 状态同步触发、工作树回收触发。
 // - 不调用 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_update、t3_thread_send、t3_thread_organize、
 //   schedule_task 由总控 agent 调用；本 CLI 给参数（plan，含调度者 owner_title 与顶层 callback_prompt）、事后核验
-//   （register 回读总控与目标线程分组、深度、标题前缀及顶层首条消息回报合同，并为顶层 lane 自动拉起哨兵），
-//   哨兵仅在活跃 lane 状态变化时经 `t3 thread send` 唤醒父总控。
-// - 命令：model | plan | register | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
+//   （register 回读分组、拓扑、命名及顶层首轮交接合同，并为顶层 lane 自动拉起哨兵）。
+// - 命令：model | plan | register | handoff | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
 //   heartbeat | frontier | dispatch | sync-issue | list。
 // - dispatch --spec <Spec> --waves <二维 JSON> 由 MMF 自身登记；派发及收口均核对 tracker 原生子票。
 // - 账本：~/.config/t3code-autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
+// - handoff 用 T3CODE_THREAD_ID 验证调用线程，分诊和生命周期变更提交水位，升级先落盘再通知。
 // - 状态同步：register → started；set-stage awaiting_merge → review；set-stage done → 回收工作树后 done。
 //   每次写都回读，回读不符即失败，账本不前进。
 // - Stdout: 严格 JSON；错误：stderr 结构化 JSON + 非零退出码；熔断退出码 2。
@@ -28,7 +28,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeout.js');
 const { syncIssueState, readMapFrontier, readChildIssues, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
-const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv } = require('../../herdr-autopilot/scripts/watch.js');
+const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv, notifyHuman } = require('../../herdr-autopilot/scripts/watch.js');
 const lanes = require('./lanes.js');
 const dispatch = require('./dev-dispatch.js');
 const { resolveConfiguredRole, configKey, dispatchModel } = require('./model-routing.js');
@@ -56,11 +56,15 @@ function defaultLedgerPath() {
   return path.join(os.homedir(), '.config', 't3code-autopilot', 'ledger.json');
 }
 
-// thread show 只返回最近消息和当前模型；延迟登记需要从首轮引用的用户消息回读启动合同。
-function readLaunch(threadId, env) {
+function openT3State(env) {
   const { DatabaseSync } = require('node:sqlite');
   const home = env.REFRESH_HOME || env.T3CODE_HOME || path.join(os.homedir(), '.t3');
-  const db = new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'), { readOnly: true });
+  return new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'), { readOnly: true });
+}
+
+// thread show 只返回最近消息和当前模型；延迟登记需要从首轮引用的用户消息回读启动合同。
+function readLaunch(threadId, env) {
+  const db = openT3State(env);
   try {
     const launch = db.prepare(`
       SELECT r.provider_instance_id AS providerInstanceId,
@@ -96,11 +100,36 @@ function defaultShowThread(threadId, env = process.env, messageLimit = 1, forReg
   return { ...thread, tail: last && last.slice(-TAIL_CHARS), firstUserText, ...launch };
 }
 
+function defaultIsThreadBusy(threadId, env) {
+  return !lanes.isThreadIdle(defaultShowThread(threadId, env, 0));
+}
+
+// t3 thread list 不含所有委派线程。用登记已有的只读投影补足尚未登记的活跃下级。
+function defaultActiveChildOwners(parentIds, env) {
+  if (!parentIds.length) return new Set();
+  const db = openT3State(env);
+  try {
+    const rows = db.prepare(`
+      SELECT DISTINCT json_extract(child.payload_json, '$.lineage.parentThreadId') AS parent
+      FROM orchestration_v2_projection_runs run
+      JOIN orchestration_v2_projection_threads child ON child.thread_id = run.thread_id
+      WHERE run.status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
+        AND child.archived_at IS NULL AND child.deleted_at IS NULL
+        AND json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+        AND json_extract(child.payload_json, '$.lineage.parentThreadId') IN (SELECT value FROM json_each(?))
+    `).all(JSON.stringify(parentIds));
+    return new Set(rows.map(row => row.parent));
+  } finally {
+    db.close();
+  }
+}
+
 function defaultDeps() {
   return {
     showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues,
     resolveRole: resolveConfiguredRole, ownedTree, retireTree,
-    ensureSentinel, sentinelRegistered, retireSentinel,
+    ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
+    isThreadBusy: defaultIsThreadBusy, activeChildOwners: defaultActiveChildOwners, notifyHuman,
   };
 }
 
@@ -128,6 +157,21 @@ function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
     return { ...lane, sentinel: startSentinel(ledgerPath, owner, env, deps) };
   }
   return lane;
+}
+
+function handoff(ledger, flags, env) {
+  if (!env.T3CODE_THREAD_ID?.trim()) throw new Error('handoff 需要 T3CODE_THREAD_ID；请在该 lane 的 T3 线程内执行');
+  const thread = herdrLedger.callerThread(flags, env);
+  if (flags.id !== undefined && (typeof flags.id !== 'string' || !flags.id.trim())) throw new Error('handoff --id 需要 lane_id');
+  const ownedLanes = Object.values(ledger.lanes).filter(lane => lane.thread_id === thread);
+  const matches = flags.id ? ownedLanes.filter(lane => lane.id === flags.id) : ownedLanes.filter(lanes.canHandoff);
+  if (matches.length !== 1) {
+    throw new Error('handoff 找不到本线程唯一的活跃 lane；请按账本核对归属并在需要时传 --id <lane_id>');
+  }
+  const [{ id }] = matches;
+  const { reason, summary, preview } = flags;
+  const event = lanes.recordHandoff(ledger, id, { reason, summary, preview });
+  return { lane_id: id, event_seq: event.seq, reason: event.reason };
 }
 
 function setStage(ledger, flags, env, deps, checkpoint) {
@@ -169,19 +213,20 @@ function finish(lane, flags, deps, checkpoint, keepsSpec) {
 
 function poll(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
-  const snapshots = {};
-  const activeLanes = lanes.activeOwned(ledger, owner);
-  for (const lane of activeLanes) snapshots[lane.thread_id] = deps.showThread(lane.thread_id, env, 1);
-  const stallMinutes = flags['stall-minutes'] ? Number(flags['stall-minutes']) : undefined;
-  const result = lanes.pollLanes(ledger, owner, snapshots, { full: flags.full === true, stallMinutes });
-  const self = activeMmf(ledger, owner);
-  if (self?.dispatch && self.status !== 'escalated') {
-    const missing = dispatch.progress(ledger, self).missing;
-    if (missing.length) {
-      result.needs_attention.push({ lane_id: self.id, issue: self.dispatch.spec, missing_dev: missing });
-      result.status = 'attention';
-    }
+  const { 'stall-minutes': rawStallMinutes } = flags;
+  const stallMinutes = rawStallMinutes === undefined ? undefined : Number(rawStallMinutes);
+  if (stallMinutes !== undefined && (rawStallMinutes === true || !Number.isFinite(stallMinutes) || stallMinutes < 0)) {
+    throw new Error('--stall-minutes 需要非负分钟数');
   }
+  const activeLanes = lanes.activeOwned(ledger, owner);
+  const monitored = activeLanes.filter(lanes.canHandoff).map(lane => lane.thread_id);
+  const registeredParents = new Set(Object.values(ledger.lanes).filter(lanes.canHandoff).map(lane => lane.owner_thread));
+  const nativeParents = deps.activeChildOwners(monitored.filter(id => !registeredParents.has(id)), env);
+  const snapshots = Object.fromEntries(monitored.map(id => {
+    const snap = deps.showThread(id, env, 1);
+    return [id, snap && { ...snap, hasActiveChildren: registeredParents.has(id) || nativeParents.has(id) }];
+  }));
+  const result = lanes.pollLanes(ledger, owner, snapshots, { full: flags.full === true, stallMinutes });
   const heartbeat = ledger.heartbeats?.[owner] || null;
   const watching = activeLanes.length;
   const sentinelAlive = deps.sentinelRegistered(SESSION, owner, deps.launchctl, NAMESPACE);
@@ -223,6 +268,7 @@ function activeMmf(ledger, thread) {
 const COMMANDS = {
   plan: (ledger, flags, env, deps) => lanes.planLane(ledger, (key) => deps.resolveRole(key, env), flags, herdrLedger.callerThread(flags, env)),
   register,
+  handoff,
   dispatch: (ledger, flags, env, deps) => {
     const caller = herdrLedger.callerThread(flags, env);
     const mmf = activeMmf(ledger, caller);
@@ -253,11 +299,13 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
   const ledgerPath = flags.ledger || defaultLedgerPath();
   if (command === 'sentinel') {
     const threadId = herdrLedger.callerThread(flags, env);
-    return runSentinel({
+    return deps.runSentinel({
       threadId,
       tag: NAMESPACE,
       hint: WAKE_HINT,
       stallMinutes: lanes.DEFAULT_STALL_MINUTES,
+      isOwnerBusy: (id) => deps.isThreadBusy(id, env),
+      notify: (message) => process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), error: message })}\n`),
       poll: () => lockedPoll({ ledgerPath, session: SESSION, threadId, scriptPath: __filename, managed: flags.managed === true }),
     }).then((output) => ({ exitCode: output.exit, output }));
   }
@@ -266,7 +314,16 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
   if (command === 'frontier') return { exitCode: 0, output: frontier(ledger, flags, deps) };
   const handler = COMMANDS[command];
   if (!handler) throw new Error(`unknown command "${command}"`);
-  const checkpoint = () => herdrLedger.saveLedger(ledgerPath, ledger);
+  const escalationLane = ['escalate', 'record-reply', 'set-stage'].includes(command) ? flags.id : null;
+  let notifiedKind = lanes.escalationCard(ledger.lanes[escalationLane])?.kind;
+  const checkpoint = () => {
+    herdrLedger.saveLedger(ledgerPath, ledger);
+    if (!escalationLane) return;
+    const card = lanes.escalationCard(ledger.lanes[escalationLane]);
+    if (!lanes.ESCALATION_KINDS.has(card?.kind) || card.kind === notifiedKind) return;
+    notifiedKind = card.kind;
+    deps.notifyHuman([card.lane_id, card.kind, card.reason, card.preview].filter(Boolean).join('\n'), NAMESPACE);
+  };
   const output = handler(ledger, flags, env, deps, checkpoint, ledgerPath);
   checkpoint();
   const tripped = command === 'record-reply' && output.allowed === false;

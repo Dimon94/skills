@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # T3Code Autopilot
 
-脚本：`node scripts/autopilot.js <命令>`，下文简写为 `ap <命令>`。输出为 JSON；失败非零退出，账本不前进。多 PR 门禁、主干判定与停机零写入以 [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) 为主（只验证不合并走 [`autopilot-stack.md`](../dimon-mode/playbooks/autopilot-stack.md)）。
+脚本 `node scripts/autopilot.js <命令>`，下文简写为 `ap <命令>`。输出为 JSON，失败返回非零退出码。多 PR 门禁、主干判定与停机零写入见 [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md)（只验证走 [`autopilot-stack.md`](../dimon-mode/playbooks/autopilot-stack.md)）。
 
 ## 模型路由
 
@@ -35,21 +35,32 @@ disable-model-invocation: true
 - **跨项目路由**：目标仓不是当前 T3 项目时，按模型路由取 `ap model --launch top --task planning`，用 `t3_thread_launch({ projectId, ...selection.launch_args, title, message })` 在目标仓启动该分组的顶层总控，归入分组并回复其 `link` 后结束本轮（`delegate_task` 不做本机跨项目派发）。
 - **总控边界**：总控只写账本与调度，不改产品代码、不代输确认门、只操作账本白名单内归属本线程的 lane。
 
+## 向父总控交接
+
+在 lane 对应线程内运行：
+
+```bash
+ap handoff --reason coordinator-review --summary "草稿待审"
+```
+
+按任务用 `coordinator-review`、`spec_signoff`、`awaiting_merge`、`done` 或 `blocked`。有预览时加 `--preview <smyw URL>`。同一线程有多个活跃 lane 时加 `--id <lane_id>`。调用身份由 T3 注入的 `T3CODE_THREAD_ID` 提供。等待自己的下级或只有内部进展时保持静默。
+
+账本保留最新交接，返回 `lane_id`、`event_seq` 和 `reason`。哨兵负责送达。父总控执行 `record-reply`、`escalate`、`resolve` 或 `set-stage` 时确认账本当前序号，已确认的序号退出巡检。
+
 ## 主循环
 
-每次被唤醒（子任务完成、哨兵 `[t3code-autopilot WAKE]`、心跳、用户发话、顶层会话回报）按序执行：
+每次被唤醒（原生叶子结果、哨兵 `[t3code-autopilot WAKE]`、心跳或用户发话）按序执行：
 
 ### 1. 巡检
 
 ```bash
-ap poll            # 用户发话、新线程、交接后的首次用 ap poll --full；收到 [t3code-autopilot WAKE] 可直接用消息内快照进第 3 步
+ap poll            # --full 也列出静默 lane 的身份；收到哨兵消息可直接用消息内快照分诊
 ```
 
 - `quiet` 且无新任务：汇报一行活跃计数，结束本轮。
-- `dispatch_needed` 表示 MMF 尚未交接开发。规划中继续规划；已到实施或待合入时，由原 MMF 执行下节的 `ap dispatch`。
-- `missing_dev` 列出当前波次缺开发者的票。通知原 MMF 接续派发，回报票号及已登记线程的 link。
-- `needs_attention`：看 `tail`；不够判断时 `t3_thread_read` 读最近 3 条，进第 3 步。
-- `stalled`（20 分钟无更新仍在跑）：催该线程核查卡点并继续；连续两次无根因即升级。
+- `dispatch_diagnostics` 提供缺派诊断。看到 `dispatch_needed` 时，原 MMF 在进入实施后执行 `ap dispatch`。看到 `missing_dev` 时，原 MMF 接续派发所列子票。缺派诊断可随巡检读回。
+- `needs_attention` 中，交接按 `reason`、`summary` 和 `preview` 分诊，未决提问走 `t3_pending_request`。
+- `stalled` 表示线程自身空闲、没有活跃下级或待分诊信号且静止至少 20 分钟。同一次静止只报一次，附 `tail`。出现 `missing` 时核对登记线程能否读回。
 - `sentinel_needed: true`：跑 `ap watch` 拉起或恢复 15 秒零 token 代码哨兵（`register` 登记顶层会话时已自动拉起；活跃 lane 归零后由 `--managed` 自动注销）。
 - `heartbeat_needed: true`（可选兜底）：`schedule_task({ title: "autopilot 心跳", schedule: { type: "interval", everyMs: 1200000 }, bindToCurrentThread: true, prompt: "[t3code-autopilot HEARTBEAT] 按 t3code-autopilot 主循环跑 ap poll" })`，再 `ap heartbeat --set <id>`。
 - `heartbeat_idle: true`：`delete_scheduled_task` 删掉旧心跳，再 `ap heartbeat --clear`。
@@ -63,7 +74,7 @@ Map 地图先跑 `ap frontier --map <地图>`，仅派 `frontier` 中未派发�
 MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品代码、测试夹具和审查修复。按以下步骤从拆票交给开发：
 
 1. 原生子票发布并读回后，在已登记的 MMF 线程执行 `ap dispatch --spec <直接 Spec> --waves '[["DD-101"],["DD-102","DD-103"]]'`。波次取 `to-tickets` 发布结果。GitHub 用完整 issue URL。整份 Spec 不拆票时传 `[[Spec坐标]]`。按当前依赖与授权派发返回的 `missing_dev`。
-2. 对当前波次每个可开工 ticket 走下方四步，使用 `--stage dev`、票面任务类型、`isolation: "worktree"` 和 `role: "implementation"`。叶子基于 MMF 已提交的集成基线，登记时 `--base` 指向 MMF 集成分支。单张票也执行此步。派发完成向 Epic 回报每张票和对应开发线程的 link。
+2. 对当前波次每个可开工 ticket 走下方四步，使用 `--stage dev`、票面任务类型、`isolation: "worktree"` 和 `role: "implementation"`。叶子基于 MMF 已提交的集成基线，登记时 `--base` 指向 MMF 集成分支。单张票也执行此步。登记后等待原生叶子结果。
 3. 开发者交回提交与聚焦验证。MMF 集成后将该 Dev lane 调到 `done`，继续下一波。审查发现交原开发者或独立 `repair` 叶子。恢复时先对照账本与原生线程，已有写者先核实归属；历史自写的提交保留，派发缺口如实上报。
 
 1. **计划**：
@@ -77,7 +88,7 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
 3. **启动并入组**：
    - `plan.launch === "top"`：调 `t3_thread_launch({ title: plan.title, ...plan.launch_args, workspaceStrategy, message })`，再对返回的新线程调 `t3_thread_group({ action: "group", threadId, group: plan.group })`。
    - `plan.launch === "subagent"`：调 `delegate_task({ title: plan.title, ...plan.launch_args, isolation, role, task })`（自动继承分组）。
-   - `message` / `task` 必须自足，包含：① 首条命令与 issue 坐标；② 写任务声明「已在独立工作树里就地工作，不另建工作树或分支」；③ 叶子 SubAgent 声明「你是叶子执行者，在当前线程独立完成，不再派生 SubAgent」；④ 所有顶层会话（`plan.launch === "top"`，含 Map / Epic / MMF / Grill / Proto / Fix）原样贴入 `plan.callback_prompt`（显式要求调 `t3_thread_send` 向父总控回报）。
+   - `message` / `task` 写明首条命令与 issue 坐标。写任务声明「已在独立工作树里就地工作，不另建工作树或分支」。叶子 SubAgent 声明「你是叶子执行者，在当前线程独立完成，不再派生 SubAgent」。顶层会话原样贴入 `plan.callback_prompt`。
 4. **登记**：
    ```bash
    ap register --id <lane_id> --plan-id <plan.plan_id> --task-id <taskId 或 launchId> --child <threadId> \
@@ -93,16 +104,16 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
 全链路分诊遵循 [principle-never-block-on-the-human](../principle-never-block-on-the-human/SKILL.md) 与 **Escalation Policy**，按 **Type 1 / Type 2 Decisions** 划定授权边界：
 
 - **Type 2（可逆）自动推进**：MMF 规划 Spec 期间的设计取舍、测试 Seam 选择、常规重试与调度异常，默认由总控对照 Epic 意图直接裁决并推进，禁止 `ap escalate` 阻塞人类。普通异常/运维自动回复跑 `ap record-reply --id <lane_id> [--decision "<代决记录>"] --note "<摘要>"`（默认 `ops` 模式，3 轮熔断），退出码 `0` 再发 `t3_thread_send`（待回答提问用 `t3_pending_request`）；退出码 `2` 时以 `circuit_breaker` 上报。
-- **Spec 多轮对齐（Evaluator-Optimizer Loop）**：MMF 在 `planning_mode: auto` 下遇到可逆分歧或完成 Spec 草稿时，以 `NEXT: coordinator-review` 交回 Epic 总控。总控对照 Epic 的目标、范围、Interface 与 `Blocked by` 评估，跑 `ap record-reply --id <lane_id> --mode spec-align --progress <版本或缺口签名> [--decision "<Type 2 代决记录>"] --note "<修订摘要>"` 后发回修订指令。Spec 对齐硬上限 **6 轮**，连续 **2 轮**无实质进展提前触发 `circuit_breaker`（退出码 `2`）升级人类；代决记录只增不覆写。
-- **Spec 终审放行（`spec_signoff`）**：总控确认 MMF Spec 已对齐 Epic 后，通知 MMF 按 [to-spec](../to-spec/SKILL.md) 经 `smyw` 打开 Spec 预览并回报已探活地址；总控跑 `ap escalate --id <lane_id> --kind spec_signoff --preview <smyw URL> [--decisions "<摘要>" | --no-proxy-decisions] --reason "<一句话>"` 挂起等待用户最终授权进入开发（已记账的 `--decision` 自动带入）。收到确认后把原文 `t3_thread_send` 给 MMF 并跑 `ap resolve --id <lane_id>`；CLI 拦截未通过 `spec_signoff` + `resolve` 的 MMF 执行 `ap dispatch`。
+- **Spec 多轮对齐（Evaluator-Optimizer Loop）**：MMF 在 `planning_mode: auto` 下遇到可逆分歧或完成 Spec 草稿时，以 `handoff --reason coordinator-review` 交给 Epic 总控。总控对照 Epic 的目标、范围、Interface 与 `Blocked by` 评估，跑 `ap record-reply --id <lane_id> --mode spec-align --progress <版本或缺口签名> [--decision "<Type 2 代决记录>"] --note "<修订摘要>"` 后发回修订指令。Spec 对齐硬上限 **6 轮**，连续 **2 轮**无实质进展提前触发 `circuit_breaker`（退出码 `2`）升级人类；代决记录只增不覆写。
+- **Spec 终审放行（`spec_signoff`）**：总控确认 MMF Spec 已对齐 Epic 后，通知 MMF 按 [to-spec](../to-spec/SKILL.md) 经 `smyw` 打开 Spec 预览，以 `handoff --reason spec_signoff --preview <smyw URL>` 交接已探活地址。总控跑 `ap escalate --id <lane_id> --kind spec_signoff --preview <smyw URL> [--decisions "<摘要>" | --no-proxy-decisions] --reason "<一句话>"` 挂起等待用户授权（已记账的 `--decision` 自动带入）。收到确认后把原文 `t3_thread_send` 给 MMF 并跑 `ap resolve --id <lane_id>`。通过 `spec_signoff` 与 `resolve` 后，MMF 才可执行 `ap dispatch`。
 - **阶段边界**：阶段切换只能在同拓扑内进行；Spec 获人工确认并进入实施后，由原 MMF 会话按登记的波次派出叶子。
-- **PR/MR 待合入（`merge_signoff`）**：建 PR/MR 后，由总控登记 `ap set-stage --id <lane_id> --stage awaiting_merge`。该命令先核对当前原生票和各票已收口的 Dev lane，再同步 In Review。接续旧账本中待合入的 MMF 时，合入前重跑此命令。缺派或读取失败时停在此步。按 `autopilot-full.md` 核对独立审查、最新目标分支、当前 head 的验证和平台必过门禁，再按[预览门](../git-rebase-main/references/closeout.md#预览门)生成 `compare/plan.json` 并经 `smyw` 打开对比页，通过 `ap escalate --id <lane_id> --kind merge_signoff --preview <smyw URL> --reason "<一句话>"` 把对比地址交给用户；用户确认后由 MMF owner 合入并读回落地结果。独立 Fix 的 `awaiting_merge` 同样等用户确认。
-- **强制升级类别（Type 1 与终审）**：`ap escalate` 必须显式传 `--kind <irreversible|scope_drift|spec_signoff|merge_signoff|circuit_breaker>`，CLI 拒绝无类别或 Type 2 升级。MMF 交付的常规人工门禁只有 `spec_signoff` 与 `merge_signoff` 两处（均复用 `smyw` 审阅壳），不另设第二层 Epic 人工 Review；其余仅在 Type 1 不可逆操作（删数据、强推共享分支、外部发布、缺权限或密钥）、`scope_drift`（超出已批 Epic 边界/需改 Epic 意图）、Map 决策票或 `circuit_breaker` 时升级。收到用户批复后把原文 `t3_thread_send` 给目标线程，再 `ap resolve --id <lane_id>`。
+- **PR/MR 待合入（`merge_signoff`）**：按 `autopilot-full.md` 核对独立审查、最新目标分支、当前 head 的验证和平台必过门禁，再按[预览门](../git-rebase-main/references/closeout.md#预览门)生成 `compare/plan.json` 并经 `smyw` 打开对比页。MMF 以 `handoff --reason awaiting_merge --preview <smyw URL>` 交接。总控执行 `ap set-stage --id <lane_id> --stage awaiting_merge`，先核对原生票及已收口的 Dev lane，再同步 In Review。接续旧账本时，合入前重跑此命令。缺派或读取失败时停在此步。总控通过 `ap escalate --id <lane_id> --kind merge_signoff --preview <smyw URL> --reason "<一句话>"` 把对比地址交给用户。用户确认后由 MMF owner 合入并读回结果。独立 Fix 的 `awaiting_merge` 同样等用户确认。
+- **强制升级类别（Type 1 与终审）**：`ap escalate` 必须显式传 `--kind <irreversible|scope_drift|spec_signoff|merge_signoff|circuit_breaker>`，CLI 拒绝无类别或 Type 2 升级。MMF 交付的常规人工门禁只有 `spec_signoff` 与 `merge_signoff` 两处（均复用 `smyw` 审阅壳）；其余仅在 Type 1 不可逆操作（删数据、强推共享分支、外部发布、缺权限或密钥）、`scope_drift`（超出已批 Epic 边界或需改 Epic 意图）、Map 决策票或 `circuit_breaker` 时升级。首次进入强制升级或更换类别时，CLI 落盘后发一次 macOS 通知，`poll.escalated` 提供待办卡片。收到用户批复后把原文 `t3_thread_send` 给目标线程，再 `ap resolve --id <lane_id>`。
 
 ### 4. MMF / 非搜索顶层会话收口与归档
 
-1. **MMF 自清理**：PR/MR 的关闭关系只指向直接 Spec issue。合入后，MMF 会话在本地主干跟进远端，清理本 MMF 的工作树与本地分支，关闭直接 Spec issue（`ap set-stage --id <lane_id> --stage done`），然后用 `t3_thread_send` 回复所属 `[Epic]` 总控线程报告「已合入 + 已清理 + 请求归档」。
-2. **Epic / Map 总控归档与续推**：收到下属顶层会话（Epic / MMF / Grill / Proto）的回报或哨兵唤醒后，核对账本与 issue 状态，归档已收口顶层会话（`t3_thread_organize({ action: "archive", threadId })`），随即派出下一个解锁的 MMF 或 `frontier` 票。当前 Epic 全部 MMF 落地后执行 [Epic 收口](#epic-收口)。
+1. **MMF 合入读回**。PR/MR 的关闭关系只指向直接 Spec issue。合入后，MMF 会话在本地主干跟进远端，用 `ap handoff --reason done --summary "<合入与验证结果>"` 交接。
+2. **Epic / Map 总控归档与续推**。收到 `done` 交接后，核对账本与 issue，执行 `ap set-stage --id <lane_id> --stage done` 回收已登记的工作树及分支并同步直接 issue。归档已收口顶层会话（`t3_thread_organize({ action: "archive", threadId })`），随即派出下一个解锁的 MMF 或 `frontier` 票。当前 Epic 全部 MMF 落地后执行 [Epic 收口](#epic-收口)。
 3. **保留例外**：需暂缓关 issue 或留树作证据时，分别加 `--keep-issue-open --reason "<原因>"` 或 `--keep-tree --reason "<原因>"`。
 
 完成条件：已合入的工作树/分支已回收，已收口会话已归档，已派出解锁工作或完成 Epic 收口。
@@ -118,7 +129,7 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
 
 只报本轮 `poll` 的变化项，线程引用一律用原样 `link`：
 - 本轮推进或归档的 lane（`lane_id`、`issue`、动作）。
-- `escalated`：每条写「`kind` + 卡点 + 推荐项 + 理由」；`spec_signoff` 必附已探活 `smyw` 预览地址与 Coordinator 代决摘要（供人类事后纠偏）。
+- `escalated` 待办卡片使用 `lane_id`、`kind`、`reason` 和可选 `preview`。说明请人决定的事项与推荐理由。`spec_signoff` 附已探活的 `smyw` 地址和 `decisions`。
 - `awaiting_merge`：PR/MR 坐标、验收状态与 `smyw` 对比页确认进度。
 
 ## 交接

@@ -933,6 +933,26 @@ test('S2 旧锁单跑 check-tickets 通过，开工仍拒旧锁、漏票、无�
   assert.deepEqual(dispatch().output.missing_dev, ['DD-851', 'DD-852']);
 });
 
+test('S2 免拆只消费当前版本明确选择，旧确认和无关签版均拒绝', t => {
+  const { h, repo, cache, issues, publish, commit } = project(t);
+  const spec = readText(path.join(sample, 'spec.md'));
+  issues['DD-850'] = { description: publish(2, spec) };
+  fs.writeFileSync(path.join(repo, 'fixture.txt'), 'waiver');
+  commit();
+  approveSpecSignoff(h);
+  const dispatch = () => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-850', '--waves', '[["DD-850"]]');
+  const inbox = path.join(cache, '.live-inbox');
+  fs.mkdirSync(inbox);
+  fs.writeFileSync(path.join(inbox, 'approved-v1.md'), '# 方案已确认 (v1)\n\n## 待确认问题决策\n- 是否拆票 → 整份 Spec 不拆票\n');
+  blocked(dispatch, 'tickets', 'spec');
+  const current = path.join(inbox, 'approved-v2.md');
+  fs.writeFileSync(current, '# 方案已确认 (v2)\n\n## 待确认问题决策\n- 合入前是否检查 → 确认检查\n');
+  blocked(dispatch, 'tickets', 'spec', /缺免拆票确认依据/);
+  assert.deepEqual(h.calls.sync, [['DD-850', 'started']]);
+  fs.writeFileSync(current, '# 方案已确认 (v2)\n\n## 待确认问题决策\n- 是否拆票 → 整份 Spec 不拆票\n');
+  assert.deepEqual(dispatch().output.missing_dev, ['DD-850']);
+});
+
 function approvedInput(issue, git, spec, check, sources) {
   const base = git('rev-parse', 'HEAD');
   const scenarios = spec.split('\n').filter(line => /^\| S\d+ \|/.test(line)).map(line => {
@@ -1023,22 +1043,30 @@ function runScenario() {
 }
 
 // 只在显式提供本机归档时联验。归档字节和 GraphQL 读回只读，执行输入、账本、Git 提交均在临时目录。
-if (process.env.DD851_ARCHIVE) test('S11 DD-851 v3 原始读回、双归档和全部场景在同一次送审联验', t => {
+if (process.env.DD851_ARCHIVE) test('S11 DD-851 v3 原始读回与全部场景联验（仅免拆决定用替身）', t => {
   const issue = 'DD-851';
   const { h, repo, cache, issues, commit, git, mmf } = project(t, issue);
   const source = process.env.DD851_ARCHIVE;
   const spec = readText(path.join(source, 'spec-draft-v3.md'));
   issues[issue] = { description: readText(path.join(source, 'readback-v3.md')) };
-  for (const name of ['plan.json', 'plan-v3.json', 'spec-draft.md', 'spec-draft-v3.md']) {
+  fs.mkdirSync(path.join(cache, '.live-inbox'));
+  for (const name of ['plan.json', 'plan-v3.json', 'spec-draft.md', 'spec-draft-v3.md', '.live-inbox/approved-v3.md']) {
     fs.copyFileSync(path.join(source, name), path.join(cache, name));
   }
-  // 免拆决定来自本次派发合同，独立于 q5 的 smyw 确认。
-  h.deps.waiver = () => 'DD-851 整份 Spec 不拆票';
   for (const dir of ['t3code-autopilot', 'herdr-autopilot', 'spec-preview', 'to-spec', 'to-tickets', 'implement', 'delegate-ticket']) {
     fs.cpSync(path.resolve(__dirname, '../..', dir), path.join(repo, 'skills', dir), { recursive: true });
   }
+  const planChanges = 'skills/smyw/scripts/plan-changes.cjs';
+  fs.mkdirSync(path.dirname(path.join(repo, planChanges)), { recursive: true });
+  fs.copyFileSync(path.resolve(__dirname, '../../..', planChanges), path.join(repo, planChanges));
   fs.writeFileSync(path.join(repo, 'run-scenario.cjs'), '(' + runScenario.toString() + ')();');
   const head = commit();
+  const waiver = h.deps.waiver;
+  approveSpecSignoff(h);
+  blocked(() => h.runAs('mmf-2', 'dispatch', '--spec', issue, '--waves', JSON.stringify([[issue]])),
+    'tickets', 'spec', /DD-851 缺免拆票确认依据/);
+  // 归档只确认 q5。替身仅用于继续联验三个真实入口，不证明 DD-851 获得免拆授权。
+  h.deps.waiver = () => '隔离联验的免拆替身';
   deliverUnsplit(h, mmf, issue);
   const e = evidence(h, { issue, head });
   write(e.compare, { stage: 'done', version: 4, title: 'M3 实现对比' });
@@ -1048,6 +1076,12 @@ if (process.env.DD851_ARCHIVE) test('S11 DD-851 v3 原始读回、双归档和�
   const collect = h.deps.verdict;
   let result;
   h.deps.verdict = (...args) => (result = collect(...args));
+  const mockedWaiver = h.deps.waiver;
+  h.deps.waiver = waiver;
+  // 已派发和冻结计划里的 decision 字符串都不能代替当前锁上的确认。
+  blocked(e.submit, 'tickets', 'spec', /DD-851 缺免拆票确认依据/);
+  assert.deepEqual(h.calls.sync.filter(([, target]) => target !== 'started'), []);
+  h.deps.waiver = mockedWaiver;
   const submission = e.submit();
   assert.equal(submission.stage, 'awaiting_merge');
   assert.equal(submission.delivery.key.head, head);

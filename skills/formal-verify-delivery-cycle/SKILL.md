@@ -1,16 +1,16 @@
 ---
 name: formal-verify-delivery-cycle
-description: "有界穷举检查 delivery-cycle 维护入口的时序与重试性质（R8 不写回旧周、R9 先读后写不盲重放、verified 必有回读、partial 不冒充 synchronized、R11 重跑零写入）。改动 skills/delivery-cycle/scripts/delivery-cycle.js 的执行、前读、写入、回读、时钟或结果判定代码，或改 tests/fake-adapters.js 时使用。"
+description: "有界穷举检查 delivery-cycle 维护入口的时序、配置漂移、结果分类、重试与恢复进展。改动 skills/delivery-cycle/scripts/delivery-cycle.js 的执行、前读、写入、回读、时钟或结果判定代码，或改 tests/fake-adapters.js 时使用。"
 ---
 
 # formal-verify-delivery-cycle
 
-在每个 port `await` 前穷举注入原生滚动、他人手动移动、跨周一与写读故障，跑真实 `maintainCurrentWeek`，检查五条性质。这是有界调度探索，不是无界证明，也不代替真实 Linear 验收。
+在 Cycle 查询与 Issue 前读、发送和回读处穷举注入原生滚动、他人手动移动、跨周一、Cycle 边界漂移与写读故障，跑真实 `maintainCurrentWeek`。恢复轮先恢复单周配置，再核对世界真值与结果，随后检查重跑零写入。验证全程使用模拟 Linear，不代替 DD-540 真实 Linear 验收，也不承诺外部写入恰好一次。
 
 ## 1. 判断改动是否命中
 
 ```bash
-git diff --stat 44158e12ec662cef8f29991c76630ea610616f62 -- skills/delivery-cycle/scripts/delivery-cycle.js skills/delivery-cycle/tests/fake-adapters.js
+git diff --stat caa6c86d6b35de78f02eaf434c0c14fb7d6ede97 -- skills/delivery-cycle/scripts/delivery-cycle.js skills/delivery-cycle/tests/fake-adapters.js
 ```
 
 有输出即命中。覆盖的函数与性质见 [references/coverage.md](references/coverage.md)。只改 `assessFormalDelivery`、身份分组或 Adapter（`linear-graphql.js`、`evidence.js`、`run.js`）不命中，跑普通测试即可。
@@ -23,9 +23,9 @@ git diff --stat 44158e12ec662cef8f29991c76630ea610616f62 -- skills/delivery-cycl
 node skills/formal-verify-delivery-cycle/scripts/verify.js
 ```
 
-约 35 秒。退出码 0 且末行 `RESULT: PASS` 才算通过。可只跑一个场景：追加 `carry` 或 `exclude`。未知场景退出码 2，不执行探索，不输出 PASS。
+约 1 分钟。退出码 0 且末行以 `RESULT: PASS` 开头才算通过。可追加 `carry`、`exclude` 或 `idle` 只跑指定场景。未知场景退出码 2，不执行探索，不输出 PASS。
 
-改了覆盖代码的判断分支后，再证明检查仍能失败（约 5 分钟，会就地写入并还原 `delivery-cycle.js`，要求该文件无未提交改动）：
+改了覆盖代码的判断分支后，运行 9 个变体证明检查仍能失败。命令约 10 分钟，会就地写入并还原 `delivery-cycle.js`，要求该文件无未提交改动。
 
 ```bash
 node skills/formal-verify-delivery-cycle/scripts/mutants.js
@@ -36,6 +36,11 @@ node skills/formal-verify-delivery-cycle/scripts/mutants.js
 ## 3. 读结果
 
 `VIOLATION <性质> run<n> <Issue>: <原因>` 之后是一条按代码名词讲的轨迹：`readIssue`、`patchIssue`、环境事件和每轮 `maintainCurrentWeek` 结果。`choices=[...]` 是该轨迹的选择序列。
+
+- `RP` 指向恢复轮仍未符合期望的 Issue 或未同步的结果。先看恢复单周配置后的 `unmet` 和 `status`。
+- `RD` 指向配置漂移后仍发送，或读到漂移后没有停写并报告 `configuration_mismatch`。有 Issue 时按轮次和 Issue 回看写入前的 Cycle 事件。
+- `RC` 指向空轮、可行待办未完成、写后回读未知或配置阻断的分类违反。对照 `class`、`unmet`、`issues` 和 `problems`。
+- `EXEC` 指向维护入口异常退出。沿异常堆栈与该轮已记录的操作定位出错点。
 
 先判断是代码缺陷还是建模错误：
 

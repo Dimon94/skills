@@ -49,6 +49,9 @@
   .chip button { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; }
   .drawer-head { flex-shrink: 0; }
+  .evidence-fold { flex-shrink: 0; }
+  .evidence-fold summary { font-size: 13px; font-weight: 700; cursor: pointer; padding: 2px 0; }
+  .evidence-fold[open] summary { margin-bottom: 6px; }
   .drawer-head h3 { margin: 6px 0 0 !important; line-height: 1.4; }
   .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
   .badge.verified { background: var(--verified-bg); color: var(--verified); }
@@ -167,6 +170,7 @@ if (IS_SNAPSHOT) document.body.classList.add('snapshot-mode');
 let STATE = null;
 let ACTIVE_TAB = 'dag';
 let SELECTED_LIST = [];
+let EVIDENCE_OPEN = false;
 let DRAWER_COLLAPSED = true;
 let QA_PANEL_OPEN = FORCE_QA_OPEN;
 let VIEW_QUERY = new URLSearchParams();
@@ -1014,7 +1018,7 @@ function renderDrawer() {
         : pain ? '<div class="card" style="font-size:13px;color:var(--muted)">顾问还没问到这件。先在下面说说你的看法，顾问会接着追问。</div>' : '';
       bodyHtml = `${askHtml}${n.detail ? `<p style="font-size:13px;color:#374151;margin:0">${esc(n.detail)}</p>` : ''}
         ${reviews}
-        <div><b style="font-size:13px">已有证据 (${(n.evidence || []).length})</b>${evs || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无证据，建议补充事实或继续保持“待验证假设”。</div>'}</div>`;
+        <details class="evidence-fold"${EVIDENCE_OPEN ? ' open' : ''}><summary>已有证据 (${(n.evidence || []).length})</summary>${evs || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无证据，建议补充事实或继续保持“待验证假设”。</div>'}</details>`;
     } else if (sel.type === 'group') {
       const g = (graph.groups || []).find((x) => x.id === sel.id);
       if (!g) return;
@@ -1105,6 +1109,7 @@ function renderDrawer() {
     <div><b style="font-size:13px">相关批注记录 (${anns.length})</b>${annHtml || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无批注</div>'}</div>`;
 
   if (SELECTED_LIST.length === 1 && SELECTED_LIST[0].type === 'node') bindQaCards(drawer, nodeQuestions(SELECTED_LIST[0].id));
+  drawer.querySelector('.evidence-fold')?.addEventListener('toggle', (ev) => { EVIDENCE_OPEN = ev.target.open; });
   const clearBtn = document.getElementById('clearSel');
   if (clearBtn) clearBtn.onclick = () => { SELECTED_LIST = []; render(); };
   drawer.querySelectorAll('[data-rm]').forEach((b) => {

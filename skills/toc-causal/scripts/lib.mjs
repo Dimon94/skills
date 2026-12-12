@@ -1,5 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { withProjectLock, writeJsonAtomic } from './project-files.mjs';
+
+const loadedDrafts = new WeakMap();
+export const META_CHANGE = '原地更新图谱标题/目标';
 
 export const NODE_KINDS = ['ude', 'intermediate', 'core_problem', 'injection', 'desirable_effect', 'nbr'];
 export const NODE_STATUSES = ['verified', 'assumption', 'refuted'];
@@ -54,12 +58,22 @@ export function createEmptyGraph({ id, title, goal }) {
   };
 }
 
+// INVARIANT: 同一工作稿的所有入口共用实际项目目录、写锁和读入时的原件。TEST: S10。
+export function draftProject(path) {
+  if (!existsSync(path)) return null;
+  const file = realpathSync.native(path);
+  const dir = dirname(dirname(file));
+  return file === join(dir, 'draft', 'graph.json') && existsSync(join(dir, 'epochs')) &&
+    existsSync(join(dir, 'index.json')) ? dir : null;
+}
+
 export function loadGraph(filePath) {
   const abs = resolve(filePath);
   if (!existsSync(abs)) {
     throw new Error(`找不到图谱文件：${abs}。请先运行 init 创建。`);
   }
-  const raw = readFileSync(abs, 'utf8');
+  const project = draftProject(abs);
+  const raw = readFileSync(project ? join(project, 'draft', 'graph.json') : abs, 'utf8');
   const data = JSON.parse(raw);
   if (!data || typeof data !== 'object' || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
     throw new Error(`图谱文件格式无效：${abs} 缺少 nodes 或 edges 数组。`);
@@ -69,24 +83,33 @@ export function loadGraph(filePath) {
   data.annotations = Array.isArray(data.annotations) ? data.annotations : [];
   data.questions = Array.isArray(data.questions) ? data.questions : [];
   data.history = Array.isArray(data.history) ? data.history : [];
+  if (project) loadedDrafts.set(data, { project, raw });
   return { abs, dir: dirname(abs), graph: data };
 }
 
+export function recordChange(graph, summary, at = new Date().toISOString()) {
+  graph.version = (Number(graph.version) || 0) + 1;
+  graph.history = Array.isArray(graph.history) ? graph.history : [];
+  graph.history.push({ version: graph.version, at, summary });
+}
+
+// IN: 知识库编辑沿用 loadGraph 返回的对象。FAIL: 拒绝覆盖读入后已变更的工作稿。
 export function saveGraph(filePath, graph, changeSummary, { resetLayout = false } = {}) {
   const abs = resolve(filePath);
-  mkdirSync(dirname(abs), { recursive: true });
-  if (resetLayout) {
-    graph.layout = {};
+  const dir = draftProject(abs);
+  const target = dir ? join(dir, 'draft', 'graph.json') : abs;
+  const loaded = loadedDrafts.get(graph);
+  function save(replace) {
+    if (dir && (loaded?.project !== dir || loaded.raw !== readFileSync(target, 'utf8'))) {
+      throw new Error(`项目 ${basename(dir)} 草稿冲突，请重新读取 ${abs} 再编辑。`);
+    }
+    if (resetLayout) graph.layout = {};
+    if (changeSummary) recordChange(graph, changeSummary);
+    const saved = replace(target, graph);
+    if (dir) loaded.raw = saved;
+    return graph;
   }
-  if (changeSummary) {
-    graph.version = (Number(graph.version) || 0) + 1;
-    graph.history = Array.isArray(graph.history) ? graph.history : [];
-    graph.history.push({ version: graph.version, at: new Date().toISOString(), summary: changeSummary });
-  }
-  const tmp = `${abs}.tmp.${process.pid}`;
-  writeFileSync(tmp, JSON.stringify(graph, null, 2) + '\n', 'utf8');
-  renameSync(tmp, abs);
-  return graph;
+  return dir ? withProjectLock(dir, save) : save(writeJsonAtomic);
 }
 
 function inactiveReason(node) {

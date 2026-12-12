@@ -20,7 +20,7 @@ import {
 } from './lib.mjs';
 import { buildMermaid, exportMarkdown } from './export-md.mjs';
 import { computeSugiyamaLayout } from './layout.mjs';
-import { loadEpochSnapshot, readProjectEpochs } from './kb.mjs';
+import { readProjectEpochs } from './kb.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const APP_HTML = join(__dirname, '..', 'assets', 'app.html');
@@ -44,21 +44,20 @@ function sendJson(res, status, payload) {
 
 /**
  * 画布和导出只在省略 epoch 时读草稿。历史请求须命中项目登记和原纪元记录。
- * @see repo://skills/toc-causal/tests/relations.test.mjs
+ * 项目图和索引必须取自同一次读取，避免跨验真恢复拼接两轮结果。
+ * @see repo://skills/toc-causal/tests/relations.test.mjs 和 repo://skills/toc-causal/tests/verifications.test.mjs S10
  */
 function readCanvasGraph(absGraph, epochs) {
-  const project = readProjectEpochs(absGraph);
-  if (!epochs.length) return { graph: loadGraph(absGraph).graph, record: null, project };
   const [epoch] = epochs;
-  if (epochs.length !== 1 || typeof epoch !== 'string' || !/^epoch-\d{3,}$/.test(epoch)) {
+  if (epochs.length && (epochs.length !== 1 || typeof epoch !== 'string' || !/^epoch-\d{3,}$/.test(epoch))) {
     return { status: 400, error: '纪元编号无效，请从画布的历史列表重新选择。' };
   }
-  const registered = project?.index.epochs.some((entry) => entry.id === epoch);
-  const snapshot = registered && loadEpochSnapshot(project.pDir, epoch);
-  if (snapshot?.record?.id !== epoch) {
+  const project = readProjectEpochs(absGraph, epoch);
+  if (epoch && !project?.view) {
     return { status: 404, error: `找不到历史纪元 ${epoch}，请检查项目的冻结记录。` };
   }
-  return { ...snapshot, project };
+  const { graph, record = null } = project ? project.view : loadGraph(absGraph);
+  return { graph, record, project };
 }
 
 export async function startServer({ graphPath, port = 0, writeLiveFile = true }) {

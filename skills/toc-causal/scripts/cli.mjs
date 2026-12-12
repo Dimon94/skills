@@ -12,6 +12,7 @@ import {
   CONSTRAINT_TYPES,
   EDGE_GATES,
   KIND_LABEL_ZH,
+  META_CHANGE,
   NODE_KINDS,
   NODE_STATUSES,
   STATUS_LABEL_ZH,
@@ -34,6 +35,7 @@ import {
   kbFreeze,
   kbInit,
   kbVerify,
+  listVerifications,
   loadProjectIndex,
   requireKbRoot,
   resolveKbRoot,
@@ -135,10 +137,11 @@ function printHelp() {
   node cli.mjs kb config [--set <path>]
   node cli.mjs kb init <project> --title <标题> --goal <目标> [--from <graph.json>]
   node cli.mjs kb status <project>
-  node cli.mjs kb list <project>
+  node cli.mjs kb list <project> [--epoch <id>]  指定纪元可查看历次验真
   node cli.mjs kb draft-path <project>
   node cli.mjs kb freeze <project> --solution <锁定方案> --criteria <验收标准> [--force-reason <例外原因>] [--no-snapshot]
-  node cli.mjs kb verify <project> --outcome <resolved|unresolved> --evidence <真实结果> [--epoch <id>] [--note <说明>]`);
+  node cli.mjs kb verify <project> --outcome <resolved|unresolved> --evidence <真实结果> [--epoch <id>] [--note <说明>]
+    只写当前纪元。原参数重试只记一次，新一轮同文观察请在备注中注明观察期。`);
 }
 
 function assertWriteValid(graph) {
@@ -225,7 +228,7 @@ async function main() {
       }
       if (!changed) fail('请至少提供 --title 或 --goal 之一');
       assertWriteValid(graph);
-      saveGraph(pos[0], graph, '原地更新图谱标题/目标');
+      saveGraph(pos[0], graph, META_CHANGE);
       console.log(`OK meta set ${resolve(pos[0])} (v${graph.version})`);
       return;
     }
@@ -747,7 +750,15 @@ async function main() {
       return;
     }
     if (sub === 'list') {
-      if (!pos[0]) fail('用法：kb list <project>');
+      if (!pos[0]) fail('用法：kb list <project> [--epoch <id>]');
+      if (flags.epoch !== undefined) {
+        const history = listVerifications({ project: pos[0], epochId: flags.epoch });
+        if (!history.length) console.log(`EMPTY [${pos[0]}] ${flags.epoch} 尚无验真记录`);
+        for (const v of history) {
+          console.log(`${v.verifiedAt} [${v.outcome}] 证据：${v.evidence} | 备注：${v.note}`);
+        }
+        return;
+      }
       const { index } = loadProjectIndex(pos[0]);
       if (!index.epochs.length) {
         console.log(`EMPTY [${pos[0]}] 尚无冻结纪元`);
@@ -792,10 +803,7 @@ async function main() {
     }
     if (sub === 'verify') {
       if (!pos[0]) fail('用法：kb verify <project> --outcome <resolved|unresolved> --evidence <真实结果>');
-      const outcome = requireFlag(flags, 'outcome', 'resolved|unresolved');
-      const evidence = requireFlag(flags, 'evidence', '执行后的真实效果证据');
-      const epochId = flags.epoch && flags.epoch !== true ? String(flags.epoch) : undefined;
-      const note = flags.note && flags.note !== true ? String(flags.note) : '';
+      const { epoch: epochId, outcome, evidence, note } = flags;
       const res = kbVerify({ project: pos[0], epochId, outcome, evidence, note });
       console.log(`OK kb verify ${pos[0]} ${res.epochId} -> ${res.outcome} | 下一步草稿：${res.draftPath}`);
       return;

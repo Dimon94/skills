@@ -99,6 +99,8 @@ test('历史导出与冻结图一致，草稿另存，拒绝非法或未登记�
   cli('kb', 'init', 'export', '--from', file);
   const draft = cli('kb', 'draft-path', 'export').trim();
   const project = dirname(dirname(draft));
+  const index = join(project, 'index.json');
+  const beforeFreeze = readFileSync(index);
   const frozen = join(project, 'epochs', 'epoch-001', 'graph.json');
   cli('kb', 'freeze', 'export', '--solution', '测试', '--criteria', '测试', '--no-snapshot');
   const original = readFileSync(frozen);
@@ -119,8 +121,11 @@ test('历史导出与冻结图一致，草稿另存，拒绝非法或未登记�
   assert.notEqual(current.path, history.path);
 
   writeFileSync(current.path, '保留草稿报告');
-  const index = join(project, 'index.json');
   writeFileSync(index, JSON.stringify({ ...JSON.parse(readFileSync(index)), epochs: [] }));
+  const conflict = await post({ epoch: 'epoch-001' });
+  assert.equal(conflict.status, 500);
+  assert.match((await conflict.json()).error, /索引.*冲突/);
+  writeFileSync(index, beforeFreeze);
   for (const [epoch, status] of [['', 400], [null, 400], ['../epoch-001', 400], ['epoch-001', 404], ['epoch-999', 404]]) {
     const res = await post({ epoch });
     assert.equal(res.status, status);

@@ -93,7 +93,12 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
           if (view.error) return sendJson(res, view.status, { error: view.error });
           const { graph, record: epochRecord, project: epInfo } = view;
           const relations = analyzeRelations(graph);
-          const projected = projectCollapsedGraph(graph, relations);
+          // toggleGroup 只表达本次查看与冻结时折叠状态的差异。原图和导出保持冻结状态。
+          const toggled = new Set(url.searchParams.getAll('toggleGroup'));
+          const groups = epochRecord && toggled.size
+            ? graph.groups.map((g) => toggled.has(g.id) ? { ...g, collapsed: !g.collapsed } : g)
+            : graph.groups;
+          const projected = projectCollapsedGraph({ ...graph, groups }, relations);
           const udeCoverage = computeUdeCoverage(graph, relations);
           const autoLayout = computeSugiyamaLayout(projected);
           sendJson(res, 200, {

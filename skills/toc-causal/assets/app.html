@@ -155,7 +155,7 @@ let ACTIVE_TAB = 'dag';
 let SELECTED_LIST = [];
 let DRAWER_COLLAPSED = true;
 let QA_PANEL_OPEN = FORCE_QA_OPEN;
-let VIEWING_EPOCH = '';
+let VIEW_QUERY = new URLSearchParams();
 
 const CAM = { x: 0, y: 0, k: 1 };
 let USER_MOVED_CAM = false;
@@ -170,6 +170,9 @@ function toast(msg) {
 }
 
 async function api(path, opts = {}) {
+  if (opts.method === 'POST' && path !== '/export' && (STATE?.readonly || VIEW_QUERY.has('epoch'))) {
+    throw new Error('历史基线只读，请返回当前草稿后修改。');
+  }
   const r = await fetch('/api' + path, {
     ...opts,
     headers: { 'Content-Type': 'application/json', 'X-TOC-Token': TOKEN, ...(opts.headers || {}) }
@@ -445,9 +448,25 @@ function targetLabel(type, id) {
   return `${type}:${id}`;
 }
 
+async function toggleGroup(id, action) {
+  if (STATE.readonly) {
+    const frozen = STATE.graph.groups.find((group) => group.id === id);
+    const query = new URLSearchParams(VIEW_QUERY);
+    query.delete('toggleGroup', id);
+    if (frozen.collapsed !== (action === 'collapse')) query.append('toggleGroup', id);
+    VIEW_QUERY = query;
+    SELECTED_LIST = [];
+  } else {
+    await api('/group', { method: 'POST', body: JSON.stringify({ action, id }) });
+    if (SELECTED_LIST.length === 1 && isSelected('group', id)) SELECTED_LIST = [];
+  }
+  USER_MOVED_CAM = false;
+  await refresh(true);
+}
+
 function renderDag(stage) {
   stage.classList.remove('scroll-mode');
-  const { graph, projected, autoLayout, kindLabels, statusLabels } = STATE;
+  const { graph, projected, autoLayout, kindLabels, statusLabels, readonly } = STATE;
   const active = projected.nodes;
   const activeEdges = projected.edges;
   const expandedGroups = projected.expandedGroups || [];
@@ -476,9 +495,9 @@ function renderDag(stage) {
       <button class="zoom-btn" id="btn-zoom-in" title="放大 (+)">＋</button>
       <span class="zoom-sep"></span>
       <button class="zoom-btn" id="btn-fit" title="一键居中适应画面 (0)">居中适应</button>
-      <button class="zoom-btn" id="btn-reset-layout" title="清除手动拖动坐标并自动重排">自动重排</button>
+      <button class="zoom-btn" id="btn-reset-layout" title="清除手动拖动坐标并自动重排" ${readonly ? 'hidden' : ''}>自动重排</button>
     </div>
-    <div class="zoom-hint">拖节点可重排 · 拖空白平移 · Shift+点击多选/打包折叠 · ⌘/Ctrl+滚轮缩放</div>`;
+    <div class="zoom-hint">${readonly ? '展开或收起只影响本次查看 · 拖空白平移' : '拖节点可重排 · 拖空白平移 · Shift+点击多选/打包折叠'} · ⌘/Ctrl+滚轮缩放</div>`;
 
   const vp = document.getElementById('cv-vp');
   const world = document.getElementById('cv-world');
@@ -603,9 +622,7 @@ function renderDag(stage) {
       btn.onpointerdown = (ev) => ev.stopPropagation();
       btn.onclick = async (ev) => {
         ev.stopPropagation();
-        await api('/group', { method: 'POST', body: JSON.stringify({ action: 'collapse', id: g.id }) });
-        USER_MOVED_CAM = false;
-        await refresh(true);
+        await toggleGroup(g.id, 'collapse');
       };
       cg.appendChild(btn);
       clustersLayer.appendChild(cg);
@@ -724,7 +741,7 @@ function renderDag(stage) {
     const [x, y] = pos.get(n.id);
     const selType = n.isGroup ? 'group' : 'node';
     const sel = isSelected(selType, n.id);
-    const g = mk('g', { style: 'cursor:grab', transform: `translate(${x}, ${y})`, 'data-cv-node': n.id });
+    const g = mk('g', { style: readonly ? 'cursor:pointer' : 'cursor:grab', transform: `translate(${x}, ${y})`, 'data-cv-node': n.id });
     g.onmouseenter = () => applyHoverFocus('node', n.id);
     g.onmouseleave = () => applyHoverFocus(null, null);
 
@@ -769,9 +786,7 @@ function renderDag(stage) {
       expBtn.onpointerdown = (ev) => ev.stopPropagation();
       expBtn.onclick = async (ev) => {
         ev.stopPropagation();
-        await api('/group', { method: 'POST', body: JSON.stringify({ action: 'expand', id: n.groupId }) });
-        USER_MOVED_CAM = false;
-        await refresh(true);
+        await toggleGroup(n.groupId, 'expand');
       };
       g.appendChild(expBtn);
     }
@@ -792,6 +807,7 @@ function renderDag(stage) {
       let moved = false;
 
       const onMove = (me) => {
+        if (readonly) return;
         const dx = me.clientX - startClientX;
         const dy = me.clientY - startClientY;
         if (!moved && Math.hypot(dx, dy) > 4) {
@@ -811,8 +827,8 @@ function renderDag(stage) {
       const onUp = async (ue) => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
-        g.style.cursor = 'grab';
         if (moved) {
+          g.style.cursor = 'grab';
           LAST_DRAG_TIME = Date.now();
           const [nx, ny] = pos.get(n.id);
           STATE.graph.layout = { ...(STATE.graph.layout || {}), [n.id]: { x: nx, y: ny } };
@@ -926,7 +942,7 @@ function renderDrawer() {
   const drawer = document.getElementById('drawer');
   if (!STATE) return;
   if (!SELECTED_LIST.length) {
-    drawer.innerHTML = `<div style="color:var(--muted);font-size:13px;line-height:1.6">
+    drawer.innerHTML = STATE.readonly ? '<div>点击节点、逻辑块或连线查看历史详情。要提交批注，请返回当前草稿。</div>' : `<div style="color:var(--muted);font-size:13px;line-height:1.6">
       <div>点击任意<b>节点</b>、<b>逻辑块</b>或<b>连线 / 且门</b>查看证据或发起白话追问。</div>
       <div style="margin-top:6px">按住 <b>Shift</b> 点击多个节点可<b>联合批注</b>或<b>打包收起为逻辑块</b>；直接拖拽卡片可自由重排位置。</div>
     </div>`;
@@ -965,7 +981,7 @@ function renderDrawer() {
         <h3 style="margin:8px 0 4px;font-size:16px">${esc(g.label)}</h3>`;
       bodyHtml = `<div style="display:flex;gap:8px">
           <button class="btn primary" id="btnExpandGroup">展开查看内部</button>
-          <button class="btn" id="btnDissolveGroup">解散逻辑块</button>
+          ${STATE.readonly ? '' : '<button class="btn" id="btnDissolveGroup">解散逻辑块</button>'}
         </div>
         <div><b style="font-size:13px">内部包含节点</b>
           ${members.map((m) => `<div class="card" style="font-size:12.5px;margin-top:6px"><span class="badge ${esc(m.status)}">${esc(statusLabels[m.status])}</span> <b>${esc(m.id)}</b> ${esc(m.label)}</div>`).join('')}
@@ -1001,7 +1017,7 @@ function renderDrawer() {
       <button class="zoom-btn" id="clearSel" style="font-size:12px;color:var(--muted)">清空</button>
     </div>`;
     const selectedNodeIds = SELECTED_LIST.filter((s) => s.type === 'node').map((s) => s.id);
-    const packBox = selectedNodeIds.length >= 2 && selectedNodeIds.length === SELECTED_LIST.length
+    const packBox = !STATE.readonly && selectedNodeIds.length >= 2 && selectedNodeIds.length === SELECTED_LIST.length
       ? `<div class="card" style="display:flex;flex-direction:column;gap:6px;background:#eff6ff;border-color:#bfdbfe">
           <b style="font-size:12.5px;color:var(--accent)">打包收起为黑盒逻辑块</b>
           <input type="text" id="groupLabelInput" placeholder="输入一句业务白话块名（如：竞品素材反推链路）" />
@@ -1030,7 +1046,7 @@ function renderDrawer() {
     </div>`;
   }).join('');
 
-  drawer.innerHTML = `${headerHtml}${bodyHtml}
+  const annotationForm = STATE.readonly ? '' : `
     ${quickPrompts.length ? `<div><b style="font-size:13px">点选白话追问（点击填入下方）：</b>${quickPrompts.map((q) => `<button class="clr-btn" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : ''}
     <div style="display:flex;flex-direction:column;gap:8px">
       <b style="font-size:13px">${SELECTED_LIST.length > 1 ? `针对这 ${SELECTED_LIST.length} 个对象联合批注` : '提交批注 / 喂养新信息'}</b>
@@ -1042,7 +1058,8 @@ function renderDrawer() {
       </select>
       <textarea id="annText" rows="3" placeholder="写下你的判断、新数据或质疑..."></textarea>
       <button class="btn primary" id="submitAnn">提交并通知 AI</button>
-    </div>
+    </div>`;
+  drawer.innerHTML = `${headerHtml}${bodyHtml}${annotationForm}
     <div><b style="font-size:13px">相关批注记录 (${anns.length})</b>${annHtml || '<div style="font-size:12px;color:var(--muted);margin-top:4px">暂无批注</div>'}</div>`;
 
   const clearBtn = document.getElementById('clearSel');
@@ -1050,6 +1067,10 @@ function renderDrawer() {
   drawer.querySelectorAll('[data-rm]').forEach((b) => {
     b.onclick = () => { SELECTED_LIST.splice(Number(b.dataset.rm), 1); render(); };
   });
+
+  const btnExpand = document.getElementById('btnExpandGroup');
+  if (btnExpand) btnExpand.onclick = () => toggleGroup(SELECTED_LIST[0].id, 'expand');
+  if (STATE.readonly) return;
 
   const btnPack = document.getElementById('btnPackGroup');
   if (btnPack) {
@@ -1064,16 +1085,6 @@ function renderDrawer() {
         toast('已打包收起为逻辑块');
         await refresh(true);
       } catch (err) { toast('无法打包：' + err.message); }
-    };
-  }
-  const btnExpand = document.getElementById('btnExpandGroup');
-  if (btnExpand) {
-    btnExpand.onclick = async () => {
-      const gid = SELECTED_LIST[0].id;
-      await api('/group', { method: 'POST', body: JSON.stringify({ action: 'expand', id: gid }) });
-      SELECTED_LIST = [];
-      USER_MOVED_CAM = false;
-      await refresh(true);
     };
   }
   const btnDissolve = document.getElementById('btnDissolveGroup');
@@ -1123,18 +1134,14 @@ function renderEpochBar() {
   const statusMap = { locked: '已锁定', resolved: '已解除', unresolved: '未解除' };
   sel.style.display = 'inline-block';
   sel.innerHTML = `<option value="">当前草稿 (活跃)</option>` +
-    epochs.map((e) => `<option value="${esc(e.id)}"${VIEWING_EPOCH === e.id ? ' selected' : ''}>${esc(e.id)} · ${statusMap[e.status] || e.status}</option>`).join('');
+    epochs.map((e) => `<option value="${esc(e.id)}"${STATE.epochRecord?.id === e.id ? ' selected' : ''}>${esc(e.id)} · ${statusMap[e.status] || e.status}</option>`).join('');
   if (STATE.readonly && STATE.epochRecord) {
     const r = STATE.epochRecord;
     const vTxt = r.verification ? ` · 验真(${statusMap[r.verification.outcome] || r.verification.outcome})：${r.verification.evidence}` : ' · 待执行验真';
     banner.innerHTML = `<span><b>只读历史基线 ${esc(r.id)}</b> · 方案：${esc(r.solution)} · 验收：${esc(r.criteria)}${esc(vTxt)}</span>
       <button class="btn" id="btnBackDraft">返回当前草稿</button>`;
     banner.classList.add('show');
-    document.getElementById('btnBackDraft').onclick = async () => {
-      VIEWING_EPOCH = '';
-      USER_MOVED_CAM = false;
-      await refresh(true);
-    };
+    document.getElementById('btnBackDraft').onclick = () => switchEpoch('');
   } else {
     banner.classList.remove('show');
   }
@@ -1266,6 +1273,7 @@ function render(error) {
   }
   document.getElementById('title').textContent = STATE.graph.title;
   document.getElementById('ver').textContent = 'v' + STATE.graph.version;
+  document.getElementById('btnCollapseVerified').hidden = STATE.readonly;
   renderEpochBar();
   if (ACTIVE_TAB === 'dag') renderDag(stage);
   else if (ACTIVE_TAB === 'cloud') renderCloud(stage);
@@ -1275,11 +1283,10 @@ function render(error) {
 }
 
 async function refresh(force = false) {
-  const epoch = VIEWING_EPOCH;
+  const query = VIEW_QUERY;
   try {
-    const q = epoch ? `?epoch=${encodeURIComponent(epoch)}` : '';
-    const next = await api('/state' + q);
-    if (epoch !== VIEWING_EPOCH) return;
+    const next = await api(query.size ? `/state?${query}` : '/state');
+    if (query !== VIEW_QUERY) return;
     const prevVer = STATE?.graph?.version;
     if (force || !STATE || next.graph.version !== prevVer) {
       const layoutReset = prevVer != null && next.graph.version !== prevVer && Object.keys(next.graph.layout || {}).length === 0;
@@ -1290,19 +1297,21 @@ async function refresh(force = false) {
       render();
     }
   } catch (err) {
-    if (epoch !== VIEWING_EPOCH) return;
+    if (query !== VIEW_QUERY) return;
     STATE = null;
     SELECTED_LIST = [];
     render(err);
   }
 }
 
-document.getElementById('epochSelect').onchange = async (e) => {
-  VIEWING_EPOCH = e.target.value;
+async function switchEpoch(epoch) {
+  VIEW_QUERY = new URLSearchParams(epoch ? { epoch } : {});
   SELECTED_LIST = [];
   USER_MOVED_CAM = false;
   await refresh(true);
-};
+}
+
+document.getElementById('epochSelect').onchange = (e) => switchEpoch(e.target.value);
 
 window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;

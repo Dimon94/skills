@@ -62,6 +62,7 @@ test('画布刷新和历史切换按原图解释，不写入复核状态或问�
   const { cli, file } = fixture(t);
   cli('kb', 'init', 'history', '--from', file);
   const draft = cli('kb', 'draft-path', 'history').trim();
+  cli('group', 'add', draft, '--id', 'g', '--label', '共同前提', '--nodes', 'n1,n2', '--collapsed');
   cli('kb', 'freeze', 'history', '--solution', '测试', '--criteria', '测试', '--no-snapshot');
   const live = await startServer({ graphPath: draft, writeLiveFile: false });
   t.after(() => live.server.close());
@@ -84,6 +85,11 @@ test('画布刷新和历史切换按原图解释，不写入复核状态或问�
   const frozen = await state('?epoch=epoch-001');
   assert.equal(frozen.readonly, true);
   assert.deepEqual(frozen.projected, before.projected);
+  assert.deepEqual(frozen.projected.edges[0].from, ['g']);
+  const expanded = await state('?epoch=epoch-001&toggleGroup=g');
+  assert.deepEqual(expanded.projected.edges[0].from, ['n1', 'n2']);
+  assert.deepEqual(expanded.graph, frozen.graph);
+  assert.deepEqual((await state('?epoch=epoch-001')).projected, frozen.projected);
   assert.deepEqual((await state()).projected, current.projected);
   assert.deepEqual(readFileSync(draft), saved);
 });

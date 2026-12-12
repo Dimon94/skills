@@ -112,7 +112,7 @@ declare function implement(input: MmfPlan, record?: MmfRecord, options?: { reuse
 1. 技术负责人在取得观察前按原场景绑定唯一的检查。照录 `id`、`seam`、完整 `covers` 和 `then`（存入 `expected`）。批准命令参数数组、正整数超时毫秒数和判据文件的仓库相对路径。可安全重跑的本地检查用 `local`。有外部副作用的检查用 `external`，另行批准只读 `readback`。只接受可信来源的冻结计划。导出副本隔离工作树，不能限制命令的系统权限。
 2. 把冻结提交写入 `frozen.at`。每条检查的 `sources` 至少列出一个判据源，必须包含本地 `check` 或外部 `readback` 实际运行的入口脚本。内联代码或包装命令间接加载的判据也由批准人列全。对每个文件用 `git rev-parse <冻结提交>:<路径>` 取得 blob，按路径写入 `frozen.sources`。清单为空、漏列入口或缺失 blob 时以 `tampered` 退回，不执行场景命令。把 `prepare` 的完整返回清单放进 `{mode: 'split', briefs}`。已确认免拆票时用 `{mode: 'waived', decision: '确认依据'}`，`evidence` 为空数组。
 3. 开发者在交付提交执行片级命令，把当时的 HEAD、命令、结果和实际读回写入 `record.run`。片级回执的 `base` 是派发基线，`commit` 是交付提交。技术负责人收齐 `evidence`，把待验集成提交写入 `MmfPlan.base`，保留冻结内容。
-4. 在目标仓库根把计划与门禁回执传给 `implement`。每项门禁都要有一份绑定集成提交的 `pass` 回执和 `detail`，仅 E2E、消融允许 `n/a` 并说明依据。裁决中这些检查的来源均为 `receipt`。
+4. 在目标仓库根把计划与门禁回执传给 `implement`。每项门禁都要有一份绑定集成提交的 `pass` 回执和 `detail`。E2E、消融允许 `n/a` 并说明依据。Standards 可按 [code-review 适用条件](../../code-review/SKILL.md#2-确定两轴输入与按需专项)写 `n/a`。在 `detail` 使用 `code-review: no-risk | <审查范围> | <没有适用风险的观察>`，或 `code-review: covered(<风险项，逗号分隔>) | <机械检查或形式验证坐标> | <覆盖结果>`。风险项可用 `permissions`、`data-exposure`、`persistent-state`、`external-contract`。用户点名 OCR native 或有风险未被覆盖时，Standards 须审查。送审另核同一 head 的独立 Standards Review lane，其 `skipped` 理由须对应同一种免查条件与同一组风险。Spec 轴必须通过。裁决中这些检查的来源均为 `receipt`。
 
 ### 取证与裁决
 

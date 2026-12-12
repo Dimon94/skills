@@ -23,6 +23,7 @@
 
 const dispatch = require('./dev-dispatch.js');
 const crypto = require('node:crypto');
+const { standardsExemption } = require('../../implement/scripts/implement.js');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { displayWidth, extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const { configKey, dispatchModel, assertDispatchedModel } = require('./model-routing.js');
@@ -44,7 +45,7 @@ const ESCALATION_KINDS = new Set([
 const PREVIEW_URL_RE = /^https?:\/\/\S+$/;
 const HANDOFF_REASONS = new Set(['coordinator-review', 'spec_signoff', 'awaiting_merge', 'done', 'blocked']);
 const IDLE = new Set(['idle', 'waiting', 'completed', 'failed', 'interrupted', 'cancelled', 'rolled_back']);
-const TERMINAL_STAGES = new Set(['awaiting_merge', 'done']);
+const TERMINAL_STAGES = new Set(['awaiting_merge', 'merge_confirmed', 'done']);
 const GROUP_PREFIX = { map: 'Map', epic: 'Epic', fix: 'Fix' };
 const COORD_TAG = 'Coord';
 
@@ -181,7 +182,7 @@ function topCallbackPrompt(owner, stage) {
   const base = `需要父总控 "${owner}" 裁决、终审或收口时，在本线程执行 ${HANDOFF_COMMAND} <${[...HANDOFF_REASONS].join('|')}> --summary "<一句话>" [--preview <smyw URL>]，由哨兵送达。等待自己的下级时保持静默。仅通过账本交接向父总控回报。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 Spec 草稿和 Type 2 可逆分歧。Epic 对齐后经 smyw 打开 Spec 预览，以 spec_signoff 交接预览地址，等人工确认后开始开发。PR/MR 就绪后按 closeout.md#预览门 生成 compare/plan.json 并经 smyw 打开对比页，以 awaiting_merge 交接预览地址，等人工确认差异后合入与收尾。`;
+    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 Spec 草稿和 Type 2 可逆分歧。Epic 对齐后经 smyw 打开 Spec 预览，以 spec_signoff 交接预览地址，等人工确认后开始开发。PR/MR 就绪后按 closeout.md#预览门 生成 compare/plan.json，用 awaiting_merge 交接 --mmf-plan 和 --compare 路径。总控登记送审后经 smyw 打开对比页，人工确认差异并登记 merge_confirmed 后再合入，最后用 done 交接。`;
   }
   return base + routing;
 }
@@ -338,7 +339,7 @@ function readWake(lane) {
 }
 
 function canHandoff(lane) {
-  return lane.status === 'active' || (lane.status === 'awaiting_merge' && isMmf(lane));
+  return lane.status === 'active' || (isMmf(lane) && ['awaiting_merge', 'merge_confirmed'].includes(lane.status));
 }
 
 function recordHandoff(ledger, id, { reason, summary, preview = null, now = new Date().toISOString() }) {
@@ -375,6 +376,7 @@ function ackHandoff(ledger, id, upToSeq) {
 function setLaneStage(ledger, id, stage) {
   const lane = herdrLedger.requireLane(ledger, id);
   const next = String(stage || '').trim();
+  if (next === 'merge_confirmed' && !isMmf(lane)) throw new Error('merge_confirmed 仅适用于 MMF');
   if (!TERMINAL_STAGES.has(next)) {
     const { spec } = requireStage(next);
     if (lane.launch && spec.launch !== lane.launch) {
@@ -387,7 +389,7 @@ function setLaneStage(ledger, id, stage) {
   lane.escalated_kind = null;
   lane.escalated_reason = null;
   delete lane.escalated_preview;
-  lane.status = next === 'done' ? 'done' : next === 'awaiting_merge' ? 'awaiting_merge' : 'active';
+  lane.status = TERMINAL_STAGES.has(next) ? next : 'active';
   lane.updated_at = new Date().toISOString();
   return lane;
 }
@@ -643,8 +645,164 @@ function activeOwned(ledger, owner) {
   return Object.values(ledger.lanes).filter((l) => l.owner_thread === owner && isWatched(l));
 }
 
+// L4-L6: decide 只读本轮快照，时间、Git、审查文件和 tracker 由 CLI 采集。
+// 送审与合入确认使用同一组门禁。关闭阶段只看已确认记录和目标分支包含关系。
+const nonempty = value => typeof value === 'string' && value.trim().length > 0;
+const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length > 0 &&
+  a.length === b.length && new Set(a).size === a.length && a.every(id => nonempty(id) && b.includes(id));
+const sameKey = (a, b) => ['head', 'planDigest', 'specLock', 'reviews'].every(k => nonempty(a?.[k]) && a[k] === b?.[k]);
+const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+
+function evidenceKey(facts) {
+  const { spec, treeHead, verdict, reviews } = facts;
+  const records = reviews.filter(r => r.head === treeHead).sort((a, b) => a.lane.localeCompare(b.lane));
+  return {
+    head: treeHead, planDigest: verdict?.planDigest,
+    specLock: spec && `v${spec.version} sha256:${spec.planSha} spec-sha256:${spec.specSha}`,
+    reviews: digest(JSON.stringify(records)),
+  };
+}
+
+function dispatchBlocks(facts, add) {
+  const { spec, waves, branch, epicKey } = facts;
+  if (!spec || !Number.isSafeInteger(spec.version) || spec.version < 1 || !nonempty(spec.planSha) || !nonempty(spec.specSha)) {
+    const gate = facts.specError?.gate || 'spec-lock';
+    add(gate, facts.specError?.message || '缺当前确认版双锁', gate === 'review' ? 'review' : 'spec');
+  } else {
+    if (!sameSet(waves.flat(), spec.tickets) || !['sliced', 'waived'].includes(spec.mode) ||
+        (spec.waves && (spec.waves.length !== waves.length || waves.some((w, i) => !sameSet(w, spec.waves[i]))))) {
+      add('tickets', `波次与原生票或依赖不符，须逐票派发 ${spec.tickets}`, 'mmf');
+    }
+  }
+  if (!branch || epicKey === undefined) add('branch-name', '缺集成分支或原生父 Epic', 'mmf');
+  else if (epicKey !== null && new RegExp(`(?:^|[^a-z0-9])${epicKey}(?:$|[^a-z0-9])`, 'i').test(branch)) {
+    add('branch-name', `${branch} 含父 Epic ${epicKey}`, 'mmf', `git branch -m feat/${facts.branchSuffix}`);
+  }
+}
+
+function reviewBlocks(facts, add, submit) {
+  const { dispatchPending, openLeaves, reviews, verdict, spec, treeHead, standardsReceipt } = facts;
+  if (dispatchPending.length) add('dispatch', `开发未收口或缺开发者 ${dispatchPending.join(', ')}`, 'dev');
+  for (const id of openLeaves) add('open-leaf', `叶子 ${id} 尚未收尾`, facts.owners?.[id] || 'mmf', `ap set-stage --id ${id} --stage done`);
+  if (!treeHead || verdict?.verdict !== 'pass' || !Array.isArray(verdict.gaps) || verdict.gaps.length ||
+      verdict.head !== treeHead || !nonempty(verdict.planDigest)) {
+    const why = verdict && verdict.head !== treeHead ? '裁决 head 与集成树不符' : '缺本次 implement 通过裁决';
+    add('verdict', why, 'implement', undefined, verdict?.gaps);
+  }
+  if (spec && facts.manifest && (!sameSet(facts.manifest.tickets, spec.tickets) || facts.manifest.mode !== spec.mode)) {
+    add('dispatch', `M1 已派清单与原生票 ${spec.tickets} 不一致`, 'mmf');
+  }
+  if (spec && (!Array.isArray(verdict?.scenarios) || !sameSet(verdict.scenarios.map(s => s?.id), spec.scenarios))) {
+    add('scenarios', `裁决须逐项覆盖确认版场景 ${spec.scenarios}`, 'implement');
+  }
+  for (const axis of ['standards', 'spec']) {
+    const current = reviews.filter(r => r.axis === axis && r.head === treeHead);
+    const [record] = current;
+    const receipt = verdict?.checks?.find(g => g.name === (axis === 'standards' ? 'Standards' : 'Spec'));
+    const skipped = record?.outcome === 'skipped';
+    const exempt = axis === 'standards' && receipt?.status === 'n/a';
+    const exemption = skipped ? standardsExemption(record.reason) : null;
+    const match = exempt ? skipped && exemption !== null && exemption === standardsReceipt
+      : receipt?.status === 'pass' && record?.outcome === 'pass';
+    if (current.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || !match) {
+      add('review', `${axis} 需要唯一的当前提交独立审查、零未处理发现和有效结论`, 'review',
+        `按该轴 Review lane 的 result_file 补齐当前 head 的 JSON 结论，再运行 ${submit}`);
+    }
+  }
+  for (const { id, axis, file } of facts.invalidReviews) {
+    // 老账本的外部报告没有正式结果路径，有当前轴的正式记录后即可接续。
+    if (!file && (!axis || reviews.some(record => record.axis === axis && record.head === treeHead))) continue;
+    const fix = file ? `由当前 head 的独立审查者补正 result_file ${shellArg(file, 'RESULT_FILE')}`
+      : `为当前 head 登记独立 ${axis} Review lane，填写其 result_file`;
+    add('review', `Review ${id} 缺可核实的结果文件`, 'review', `${fix}，再运行 ${submit}`);
+  }
+}
+
+function shellArg(value, variable) {
+  return value ? "'" + value.replaceAll("'", "'\\''") + "'" : `"$${variable}"`;
+}
+
+function decide(lane, target, facts) {
+  const previous = lane.delivery;
+  const blocks = [];
+  const blocked = () => ({ kind: 'blocked', blocks });
+  const advance = delivery => ({ kind: 'advance', delivery });
+  const noop = { kind: 'noop' };
+  const submit = `ap set-stage --id ${lane.id} --stage awaiting_merge --mmf-plan ${shellArg(facts.planFile, 'MMF_PLAN')} --compare ${shellArg(facts.compare?.file || previous?.compare?.file, 'COMPARE')}`;
+  const add = (gate, missing, owner, recover = facts.recover || submit, gaps) =>
+    blocks.push({ gate, missing, owner, recover, ...(gaps && { gaps }) });
+  if (previous?.closedAt || lane.status === 'done') {
+    if (target === 'done' && previous?.closedAt) return noop;
+    add('dispatch', '已关闭的 MMF 不能重启', 'mmf', 'ap list');
+    return blocked();
+  }
+  if (previous?.pending && target !== previous.pending.target) {
+    add('dispatch', `先恢复 ${previous.pending.target} 的未完成写入`, 'mmf',
+      previous.pending.target === 'done' ? `ap set-stage --id ${lane.id} --stage done` : submit);
+    return blocked();
+  }
+  if (target === 'done') {
+    if (!previous?.reviewedAt || !previous.key?.head || !previous.compare || !lane.dispatch || !lane.tree) {
+      add('verdict', '缺送审记录，请重新送审', 'mmf', submit);
+    }
+    if (!previous?.approval || lane.stage !== 'merge_confirmed') {
+      add('merge-confirmed', '缺合入确认', 'human', `ap set-stage --id ${lane.id} --stage merge_confirmed`);
+    }
+    const flags = facts.keepFlags.map(key => `--${key}`).join(' ');
+    const options = flags ? ` ${flags} --reason ${shellArg(facts.keepReason, 'KEEP_REASON')}` : '';
+    const close = `ap set-stage --id ${lane.id} --stage done${options}`;
+    if (previous?.key?.head && lane.tree && !facts.landedIn(previous.key.head)) {
+      add('landed', `${lane.tree.target} 尚未包含送审提交 ${previous.key.head}`, 'mmf', close);
+    }
+    if (facts.closeError) add('landed', facts.closeError, 'mmf', close);
+    return blocks.length ? blocked() : advance({ ...previous, landed: { target: lane.tree.target, readAt: facts.now } });
+  }
+  if (target === 'dispatch' && previous) {
+    add('dispatch', '送审后不能重新派发', 'mmf', submit);
+  }
+  if (facts.dispatchError) add('dispatch', facts.dispatchError, 'mmf');
+  if (facts.specReadError) {
+    const { gate = 'spec-lock', message } = facts.specReadError;
+    add(gate, `当前证据读取失败：${message}`, 'spec', target === 'merge_confirmed'
+      ? `ap set-stage --id ${lane.id} --stage merge_confirmed` : undefined);
+    return blocked();
+  }
+  dispatchBlocks(facts, add);
+  if (target === 'dispatch') return blocks.length ? blocked() : advance(null);
+  reviewBlocks(facts, add, submit);
+  const key = evidenceKey(facts);
+  const reviewed = previous?.reviewedAt && previous.key && previous.compare;
+  if (reviewed && !sameKey(previous.key, key)) {
+    for (const [name, gate, owner] of [['head', 'verdict', 'implement'], ['planDigest', 'verdict', 'implement'],
+      ['specLock', 'spec-lock', 'spec'], ['reviews', 'review', 'review']]) {
+      if (nonempty(key[name]) && previous.key[name] !== key[name]) add(gate, `送审 ${name} 已变化，需重新送审`, owner, submit);
+    }
+  }
+  const { compare, approval } = facts;
+  if (target === 'awaiting_merge') {
+    if (!compare || (reviewed && (compare.sha256 !== previous.compare.sha256 || compare.file !== previous.compare.file))) {
+      add('merge-confirmed', '缺有效对比页或对比页已替换', 'mmf', submit);
+    }
+    if (blocks.length) return blocked();
+    if (reviewed) return noop;
+    const { file, version, sha256 } = compare;
+    return advance({ key, reviewedAt: facts.now, compare: { file, version, sha256 } });
+  }
+  if (!reviewed) add('verdict', '缺本 MMF 的送审记录', 'mmf', submit);
+  else if (!compare || !nonempty(compare.sha256) || compare.sha256 !== previous.compare.sha256 || compare.version !== previous.compare.version ||
+           compare.file !== previous.compare.file || compare.head !== previous.key.head ||
+           compare.planDigest !== previous.key.planDigest || compare.specLock !== previous.key.specLock ||
+           !(Date.parse(approval?.at) > Date.parse(previous.reviewedAt))) {
+    add('merge-confirmed', '缺晚于送审的 smyw 确认，或对比页版本、摘要、绑定已变化', 'human',
+      `ap set-stage --id ${lane.id} --stage merge_confirmed`);
+  }
+  if (blocks.length) return blocked();
+  if (previous.approval?.sha256 === approval.sha256 && previous.approval.at === approval.at) return noop;
+  return advance({ ...previous, approval });
+}
+
 module.exports = {
-  STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_SPEC_ALIGN_REPLIES, MAX_SPEC_ALIGN_STALLS, ESCALATION_KINDS,
+  decide, digest, evidenceKey, sameKey, STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_SPEC_ALIGN_REPLIES, MAX_SPEC_ALIGN_STALLS, ESCALATION_KINDS,
   isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
   recordHandoff, ackHandoff, readWake, validTimestamp, recordStalledDelivery, topCallbackPrompt, canHandoff,
   pollLanes, activeOwned, escalationCard, isThreadIdle,

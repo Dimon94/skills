@@ -1,0 +1,37 @@
+{
+  "source": "spec-review-m5 原型 views-prototype.js 的 mainNames（title）与 sub（note），只作 plan.json specDisplay 的测试输入",
+  "specDisplay": {
+    "T1": {
+      "title": "清单非空且名称唯一",
+      "note": "冻结作业清单"
+    },
+    "T2": {
+      "title": "清单非法或所需环境缺失",
+      "note": "不启动任何作业"
+    },
+    "T3": {
+      "title": "执行位 ≥ 1",
+      "note": "开始执行"
+    },
+    "T4": {
+      "title": "全部有效且通过",
+      "note": "各运行一次，断言数大于零，工作树未变"
+    },
+    "T5": {
+      "title": "有断言失败，作业均有效",
+      "note": "等其余作业跑完"
+    },
+    "T6": {
+      "title": "存在无效作业",
+      "note": "漏跑、超时、跳过等"
+    },
+    "T7": {
+      "title": "开发者取消",
+      "note": "停止派发并清理"
+    },
+    "T8": {
+      "title": "工作树发生变化",
+      "note": "运行前后内容不同"
+    }
+  }
+}

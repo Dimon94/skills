@@ -98,7 +98,7 @@ test('S2 Wireflow 校验：多页或弹层缺 flows[]、悬空引用或 parent �
   }
 });
 
-test('S1 只读 Spec 合同投影：经 /__smyw/api/state 返回投影且不改写 spec-draft.md', async () => {
+test('S1 只读 Spec 合同投影：经 /__smyw/api/state 返回投影且不改写 spec-draft.md（DD-855 S9）', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'smyw-spec-'));
   let live;
   try {
@@ -135,18 +135,25 @@ test('S1 只读 Spec 合同投影：经 /__smyw/api/state 返回投影且不改�
     }));
 
     const proj = projectSpecDraft(dir);
-    assert.equal(proj.available, true);
-    assert.equal(proj.transitions.length, 1);
-    assert.equal(proj.rules.length, 1);
-    assert.equal(proj.scenarios.length, 1);
-    assert.equal(proj.scenarios[0].id, 'S1');
+    const { businessFlow, ...legacy } = proj;
+    assert.deepEqual(legacy, {
+      available: true, rawMarkdown: specText, problem: '问题', solution: '方案',
+      businessFlowMermaid: 'stateDiagram-v2\n  draft --> locked: T1 锁定',
+      transitions: ['T1 锁定'], rules: ['R1：只读投影不改写原稿'],
+      scenarios: [{
+        id: 'S1', covers: 'T1, R1', given: '草稿就绪', when: '启动服务',
+        then: '返回只读投影', source: 'DD-789', seam: '/__smyw/api/state',
+      }],
+      dependencies: ['Epic: DD-789', 'Blocked by: 无', 'Blocks: 无'],
+    });
+    assert.equal(businessFlow.transitions[0].line, 8);
 
     live = await startLiveServer({ planPath, target: dir, port: 0, host: '127.0.0.1' });
     const res = await fetch(`${live.baseUrl}/__smyw/api/state?token=${live.token}`);
     assert.equal(res.status, 200);
     const data = await res.json();
-    assert.equal(data.spec.available, true);
-    assert.equal(data.spec.scenarios[0].id, 'S1');
+    assert.equal(data.ok, true);
+    assert.deepEqual(data.spec, proj);
     assert.equal(readFileSync(specPath, 'utf8'), specText);
   } finally {
     if (live) await live.close();
@@ -214,4 +221,211 @@ test('S3 无 UI 方案（pages: []）：校验放行非空 flows/backend，拒�
     if (live) await live.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const m5 = readFileSync(new URL('fixtures/dd-841-m5-v2/spec-draft.md', import.meta.url), 'utf8');
+const m5Plan = { id: 'DD-841-M5', version: 2, pages: [] };
+
+function project(t, draft, plan) {
+  const dir = mkdtempSync(join(tmpdir(), 'smyw-business-flow-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'spec-draft.md'), draft);
+  if (plan) writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
+  return projectSpecDraft(dir);
+}
+
+const m5Rows = [
+  [24, 'T1', null, 'planned', 'start', '冻结作业清单', '非空且名称唯一',
+    '[*] --> planned: T1 冻结作业清单 [非空且名称唯一]'],
+  [25, 'T2', null, 'invalid', 'start', '清单非法或环境不足', '为空、重名、未知作业，或作业声明的环境缺失而未验',
+    '[*] --> invalid: T2 清单非法或环境不足 [为空、重名、未知作业，或作业声明的环境缺失而未验]'],
+  [26, 'T3', 'planned', 'running', 'forward', '开始执行', '执行位 ≥ 1',
+    'planned --> running: T3 开始执行 [执行位 ≥ 1]'],
+  [27, 'T4', 'running', 'passed', 'forward', '全部作业有效通过', '每项恰好一次、断言数 > 0、工作树未变',
+    'running --> passed: T4 全部作业有效通过 [每项恰好一次、断言数 > 0、工作树未变]'],
+  [28, 'T5', 'running', 'failed', 'forward', '至少一项检查断言失败', '其余作业跑完、无无效项',
+    'running --> failed: T5 至少一项检查断言失败 [其余作业跑完、无无效项]'],
+  [29, 'T6', 'running', 'invalid', 'forward', '出现无效作业', '漏项、重复、零执行、跳过、待办、超时、启动失败或计数行缺失',
+    'running --> invalid: T6 出现无效作业 [漏项、重复、零执行、跳过、待办、超时、启动失败或计数行缺失]'],
+  [30, 'T7', 'running', 'invalid', 'forward', '开发者取消本批', null,
+    'running --> invalid: T7 开发者取消本批'],
+  [31, 'T8', 'running', 'invalid', 'forward', '检出共享资源污染', '仓库工作树批前后不同',
+    'running --> invalid: T8 检出共享资源污染 [仓库工作树批前后不同]'],
+].map(([line, id, from, to, kind, event, condition, raw]) => ({
+  line, id, key: id, from, to, kind, event, condition, raw, label: raw.split(': ')[1],
+  display: { title: event, note: condition, source: 'raw' },
+}));
+
+test('DD-855 S1 M5 v2 五个状态与八条转移逐行保真', (t) => {
+  const { businessFlow: flow, transitions } = project(t, m5, m5Plan);
+  assert.equal(flow.status, 'projected');
+  assert.deepEqual(flow.issues, []);
+  assert.deepEqual(flow.states, [
+    { id: 'planned', label: '清单已冻结', line: 19, raw: 'state "清单已冻结" as planned' },
+    { id: 'running', label: '运行中', line: 20, raw: 'state "运行中" as running' },
+    { id: 'passed', label: '本批通过', line: 21, raw: 'state "本批通过" as passed' },
+    { id: 'failed', label: '本批失败', line: 22, raw: 'state "本批失败" as failed' },
+    { id: 'invalid', label: '本批无效', line: 23, raw: 'state "本批无效" as invalid' },
+  ]);
+  assert.deepEqual(flow.transitions, m5Rows);
+  assert.deepEqual(transitions, m5Rows.map((row) => row.label));
+});
+
+test('DD-855 S4 按入口顺序区分自环、祖先回边、并行转移和结束', (t) => {
+  const { businessFlow: flow } = project(t, [
+    '## Business Flow', '```mermaid', 'stateDiagram-v2', '  direction TB', '  %% 两个入口', '',
+    '[*] --> queue: T1 排队', '[*] --> run: T2 直接运行', 'queue --> queue: T3 等待',
+    'run --> queue: T4 重试', 'queue --> run: T5 开始', 'run --> done: T6 完成 [成功]',
+    'run --> done: T7 完成 [失败]', 'done --> [*]: T8 结束', '```',
+  ].join('\r\n'));
+  assert.deepEqual(flow.issues, []);
+  assert.deepEqual(flow.transitions.map((edge) => edge.kind),
+    ['start', 'start', 'self', 'back', 'forward', 'forward', 'forward', 'end']);
+  assert.deepEqual(flow.transitions.slice(5).map(({ line, from, to, condition }) => [line, from, to, condition]),
+    [[12, 'run', 'done', '成功'], [13, 'run', 'done', '失败'], [14, 'done', null, null]]);
+});
+
+test('DD-855 S5 第七条坏箭头保留行号与原文，其余七条可读', (t) => {
+  const { businessFlow: flow } = project(t, m5.replace('--> invalid: T7', '-> invalid: T7'));
+  assert.equal(flow.status, 'projected');
+  assert.deepEqual(flow.transitions.map((edge) => edge.id), ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T8']);
+  assert.deepEqual(flow.issues, [{ kind: 'unparsed', line: 30, raw: 'running -> invalid: T7 开发者取消本批' }]);
+});
+
+test('DD-855 S7 重号和缺号按行定位，列出不可达状态', (t) => {
+  const { businessFlow: flow, transitions } = project(t, [
+    '## Business Flow', '```mermaid', 'stateDiagram', 'state "孤立" as alone',
+    '[*] --> open: T1 打开', 'open --> done: T1 完成', 'done --> open: 重开', 'done --> [*]', '```',
+  ].join('\n'));
+  assert.deepEqual(transitions, ['T1 打开', 'T1 完成', '重开']);
+  assert.deepEqual(flow.transitions.map(({ id, key }) => [id, key]),
+    [['T1', 'L5'], ['T1', 'L6'], [null, 'L7'], [null, 'L8']]);
+  assert.deepEqual(flow.issues.toSorted((a, b) => a.line - b.line), [
+    { kind: 'unreachable', line: 4, raw: 'state "孤立" as alone' },
+    { kind: 'duplicate-id', line: 5, raw: '[*] --> open: T1 打开' },
+    { kind: 'duplicate-id', line: 6, raw: 'open --> done: T1 完成' },
+    { kind: 'missing-id', line: 7, raw: 'done --> open: 重开' },
+    { kind: 'missing-id', line: 8, raw: 'done --> [*]' },
+  ]);
+});
+
+test('DD-855 S8 无状态图或全坏时只读原文，正常原稿不受影响', (t) => {
+  const empty = (source) => ({ status: 'raw-only', states: [], transitions: [], outcomes: [], issues: [], sectionLine: 1, source });
+  assert.deepEqual(project(t, '## Business Flow\n只有说明').businessFlow, empty('只有说明'));
+  const other = project(t, '## Business Flow\n```mermaid\nflowchart TB\na --> b: 说明\n```');
+  assert.deepEqual(other.businessFlow, empty('```mermaid\nflowchart TB\na --> b: 说明\n```'));
+  assert.deepEqual(other.transitions, ['说明']);
+  const broken = project(t, m5.replaceAll('-->', '->')).businessFlow;
+  assert.equal(broken.status, 'raw-only');
+  assert.deepEqual(broken.transitions, []);
+  assert.deepEqual(broken.issues.filter((issue) => issue.kind === 'unparsed'),
+    m5Rows.map(({ line, raw }) => ({ kind: 'unparsed', line, raw: raw.replace('-->', '->') })));
+  assert.equal(project(t, m5).businessFlow.status, 'projected');
+});
+
+test('DD-855 S9 自环与联合审阅草稿只新增 businessFlow', (t) => {
+  const loops = 'stateDiagram-v2\n  active --> active: T1 用户切换设置并完成保存\n  active --> active: T2 上游更新后自动同步所有设置 [更新成功]';
+  for (const [rawMarkdown, problem, businessFlowMermaid, transitions, rules] of [
+    ['## Business Flow\n```mermaid\n' + loops + '\n```', '', loops, ['T1 用户切换设置并完成保存', 'T2 上游更新后自动同步所有设置 [更新成功]'], []],
+    ['## Business Flow\n```mermaid\u00a0\n\nstateDiagram\na-->b: T1 事件: 说明\n```', '', 'stateDiagram\na-->b: T1 事件: 说明', ['T1 事件: 说明'], []],
+    ['## Business Flow\nT1\n', '', null, [], []],
+    ['## Business Flow\nT1\n- R1：新增规则\n', '', null, [], ['R1：新增规则']],
+    ['## Problem Statement\n无 UI\n## Business Flow\nN/A\n', '无 UI', null, [], []],
+    ['## Problem Statement\n必须人工确认\n## Business Flow\nN/A\n', '必须人工确认', null, [], []],
+  ]) {
+    const { businessFlow, ...legacy } = project(t, rawMarkdown);
+    assert.deepEqual(legacy, {
+      available: true, rawMarkdown, problem, solution: '', businessFlowMermaid, transitions, rules,
+      scenarios: [], dependencies: [],
+    });
+    assert.deepEqual(businessFlow.transitions.map((edge) => edge.label), transitions);
+  }
+});
+
+test('DD-855 S11 退出码只取同句规则中明确对应的状态', (t) => {
+  const raw = '只有「本批通过」让入口以 0 退出；「本批失败」以 1 退出，「本批无效」以 2 退出。';
+  const outcomes = (draft) => project(t, draft).businessFlow.outcomes;
+  assert.deepEqual(outcomes(m5), [
+    { state: 'passed', exitCode: 0, rule: 'R2', raw },
+    { state: 'failed', exitCode: 1, rule: 'R2', raw },
+    { state: 'invalid', exitCode: 2, rule: 'R2', raw },
+  ]);
+  assert.deepEqual(outcomes(m5.replace(/^- R2：.*$/m, '')), []);
+  const renamed = raw.replace('本批失败', '未知状态');
+  assert.deepEqual(outcomes(m5.replace(raw, renamed)), [
+    { state: 'passed', exitCode: 0, rule: 'R2', raw: renamed },
+    { state: 'invalid', exitCode: 2, rule: 'R2', raw: renamed },
+  ]);
+  assert.deepEqual(outcomes(m5.replace(raw, '「本批通过」不代表结束。入口以 9 退出。')), []);
+  const direct = '本批无效以 17 退出。';
+  assert.deepEqual(outcomes(m5.replace(raw, direct)), [{ state: 'invalid', exitCode: 17, rule: 'R2', raw: direct }]);
+  const sameSentence = '进入「本批通过」时，入口以 0 退出。';
+  assert.deepEqual(outcomes(m5.replace(raw, sameSentence)), [{ state: 'passed', exitCode: 0, rule: 'R2', raw: sameSentence }]);
+  const insideDiagram = m5.replace(/^- R2：.*$/m, '').replace('stateDiagram-v2', 'stateDiagram-v2\n- R9：「本批失败」以 3 退出。');
+  assert.deepEqual(outcomes(insideDiagram), []);
+});
+
+test('DD-855 S12 plan 仅改展示文字，孤儿编号告警', (t) => {
+  const original = project(t, m5, m5Plan).businessFlow.transitions[4];
+  assert.deepEqual(original.display, { title: '至少一项检查断言失败', note: '其余作业跑完、无无效项', source: 'raw' });
+  const specDisplay = {
+    T3: { title: '执行' },
+    T5: { title: '有断言失败，作业均有效', note: '等其余作业跑完' },
+    T99: { title: '不应生效' },
+  };
+  const flow = project(t, m5, { ...m5Plan, specDisplay }).businessFlow;
+  assert.deepEqual(flow.transitions[2].display, { title: '执行', note: '执行位 ≥ 1', source: 'plan' });
+  assert.deepEqual(flow.transitions[4], { ...original, display: { ...specDisplay.T5, source: 'plan' } });
+  assert.deepEqual(flow.issues.map((issue) => issue.kind), ['display-orphan']);
+  assert.match(flow.issues[0].raw, /T99/);
+});
+
+test('DD-853 退出码只绑紧邻分句里的状态，否定句不绑定', (t) => {
+  const raw = '只有「本批通过」让入口以 0 退出；「本批失败」以 1 退出，「本批无效」以 2 退出。';
+  const outcomes = (text) => project(t, m5.replace(raw, text)).businessFlow.outcomes.map(({ state, exitCode }) => [state, exitCode]);
+  assert.deepEqual(outcomes('与「本批通过」不同，本批失败以 1 退出。'), [['failed', 1]]);
+  assert.deepEqual(outcomes('只有本批通过让入口以 0 退出'), [['passed', 0]]);
+  assert.deepEqual(outcomes('「本批通过」禁止以 1 退出。'), []);
+});
+
+test('DD-853 退出码证据精确匹配：否定、跨分号、未知状态名与「非」都不绑定', (t) => {
+  const raw = '只有「本批通过」让入口以 0 退出；「本批失败」以 1 退出，「本批无效」以 2 退出。';
+  const outcomes = (text) => project(t, m5.replace(raw, text)).businessFlow.outcomes.map(({ state, exitCode }) => state + '=' + exitCode);
+  assert.deepEqual(outcomes(raw), ['passed=0', 'failed=1', 'invalid=2']);
+  assert.deepEqual(outcomes('进入「本批通过」时，入口以 0 退出。'), ['passed=0']);
+  for (const word of ['不允许', '禁止', '不得', '不能', '不可', '不以', '不应', '无需']) {
+    assert.deepEqual(outcomes(`「本批通过」${word}以 1 退出。`), [], word);
+  }
+  assert.deepEqual(outcomes('「本批通过」记录日志；其他状态以 1 退出。'), []);
+  assert.deepEqual(outcomes('「本批通过」记录日志;其他状态以 1 退出。'), []);
+  assert.deepEqual(outcomes('「本批失败待复核」以 1 退出。'), []);
+  assert.deepEqual(outcomes('“本批失败待复核”以 1 退出。'), []);
+  assert.deepEqual(outcomes('非本批失败以 1 退出。'), []);
+});
+
+test('DD-853 显式声明的同名状态也能绑定退出码', (t) => {
+  const draft = ['## Business Flow', '```mermaid', 'stateDiagram-v2', 'state "done" as done', '[*] --> done: T1 完成', '```', '- R1：「done」以 0 退出。'].join('\n');
+  assert.deepEqual(project(t, draft).businessFlow.outcomes.map(({ state, exitCode }) => [state, exitCode]), [['done', 0]]);
+  const implicit = draft.replace('state "done" as done\n', '');
+  assert.deepEqual(project(t, implicit).businessFlow.outcomes, []);
+});
+
+test('DD-853 独立读取历史草稿只用同版 plan，不碰当前 plan.json', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'smyw-archive-draft-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'spec-draft-v1.md'), m5);
+  writeFileSync(join(dir, 'plan.json'), '{');
+  const plain = projectSpecDraft(dir, 'spec-draft-v1.md').businessFlow.transitions.find(({ key }) => key === 'T1');
+  assert.equal(plain.display.source, 'raw');
+  writeFileSync(join(dir, 'plan.json'), JSON.stringify({ ...m5Plan, specDisplay: { T1: { title: '当前版标题' } } }));
+  assert.equal(projectSpecDraft(dir, 'spec-draft-v1.md').businessFlow.transitions.find(({ key }) => key === 'T1').display.source, 'raw');
+  writeFileSync(join(dir, 'plan-v1.json'), JSON.stringify({ ...m5Plan, version: 1, specDisplay: { T1: { title: '首版标题' } } }));
+  assert.equal(projectSpecDraft(dir, 'spec-draft-v1.md').businessFlow.transitions.find(({ key }) => key === 'T1').display.title, '首版标题');
+  writeFileSync(join(dir, 'spec-draft.md'), m5);
+  assert.equal(projectSpecDraft(dir).businessFlow.transitions.find(({ key }) => key === 'T1').display.title, '当前版标题');
+});
+
+test('DD-853 旧 rules 保留含 U+2028 的规则原文', (t) => {
+  const { rules } = project(t, '## Business Flow\n- R1：通过后 必须签字\n');
+  assert.deepEqual(rules, ['R1：通过后 必须签字']);
 });

@@ -1,3 +1,5 @@
+import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
+
 (() => {
   'use strict';
 
@@ -167,6 +169,7 @@
     palette: [],
     paletteQuery: '',
     pickedTarget: null,
+    specPick: null,
     cmtDraft: { category: '位置/布局', severity: '建议', text: '' },
     comments: loadComments(sameSavedVer && Array.isArray(saved.comments) ? saved.comments : []),
     answers: saved.answers && typeof saved.answers === 'object' ? saved.answers : {},
@@ -3088,6 +3091,8 @@
         return secs;
       }
       if (state.tab === 'spec') {
+        const picked = specPickDetail();
+        if (picked) secs.push(picked);
         secs.push(h('div', { class: 'p-sec' },
           h('div', { class: 'p-sec-h' }, h('span', null, 'Spec 合同状态')),
           h('div', { class: 'f-row', style: 'cursor:default' },
@@ -5069,310 +5074,67 @@
     return frag;
   }
 
-  function parseMermaidStateDiagram(src) {
-    const states = new Map();
-    const edges = [];
-    let initial = null;
-    const ensure = (id) => {
-      if (!states.has(id)) states.set(id, { id, label: id });
-      return states.get(id);
-    };
-    for (const raw of String(src || '').split(/\r?\n/)) {
-      const line = raw.trim();
-      if (!line || line.startsWith('%%') || /^stateDiagram/.test(line)) continue;
-      const sm = /^state\s+"([^"]+)"\s+as\s+([^\s{]+)/.exec(line);
-      if (sm) {
-        states.set(sm[2], { id: sm[2], label: sm[1] });
-        continue;
-      }
-      const am = /^([^\s:]+)\s*-->\s*([^\s:]+)(?:\s*:\s*(.+))?$/.exec(line);
-      if (!am) continue;
-      const [, from, to, rawLbl = ''] = am;
-      if (from === '[*]') { initial = to; ensure(to); continue; }
-      if (to === '[*]') { ensure(from); edges.push({ from, to: '[*]', id: '', label: rawLbl.trim(), cond: '' }); continue; }
-      ensure(from);
-      ensure(to);
-      const condM = /^(.*?)\s*\[([^\]]+)\]\s*$/.exec(rawLbl.trim());
-      const head = (condM ? condM[1] : rawLbl).trim();
-      const cond = condM ? condM[2].trim() : '';
-      const tm = /^(T\d+)\s*(.*)$/.exec(head);
-      edges.push({ from, to, id: tm ? tm[1] : '', label: tm ? tm[2].trim() : head, cond });
+  function specPickDetail() {
+    const flow = SPEC.businessFlow;
+    const pick = state.specPick;
+    if (!flow || !pick || !resolveTarget(flow, pick)) return null;
+    const label = (id) => id === null ? '开始' : (flow.states.find((st) => st.id === id) || { label: id }).label;
+    const row = (k, v, attrs) => h('div', { class: 'spec-pick-row', ...attrs }, h('div', { class: 'spec-pick-k' }, k), h('div', { class: 'spec-pick-v' }, v));
+    const body = [];
+    let title = '';
+    if (pick.kind === 'transition') {
+      const edge = flow.transitions.find((t) => t.key === pick.key && t.line === pick.line);
+      title = `${edge.id || edge.key}　${edge.event}`;
+      body.push(
+        row('起止状态', `${label(edge.from)}　→　${edge.to === null ? '结束' : label(edge.to)}`, { 'data-pick': 'trace' }),
+        row('触发事件', edge.event, { 'data-pick': 'event' }),
+        row('转移条件', edge.condition || '原文未写条件', { 'data-pick': 'condition' }),
+        row(`完整原文 · 第 ${edge.line} 行`, h('code', null, edge.raw), { 'data-pick': 'raw' })
+      );
+      if (edge.display && edge.display.source === 'plan') body.push(row('图上短句 · plan.json specDisplay', [edge.display.title, edge.display.note].filter(Boolean).join(' · ')));
+    } else if (pick.kind === 'state') {
+      const st = flow.states.find((x) => x.id === pick.key);
+      const outcome = flow.outcomes.find((o) => o.state === pick.key);
+      title = `${st.label}　${st.id}`;
+      body.push(
+        row('状态 ID', h('code', null, st.id), { 'data-pick': 'id' }),
+        row(`原文 · 第 ${st.line} 行`, h('code', null, st.raw), { 'data-pick': 'raw' })
+      );
+      if (outcome) body.push(row(`退出码 · ${outcome.rule}`, `退出 ${outcome.exitCode}：${outcome.raw}`));
+    } else {
+      title = pick.kind === 'flow' ? '整张业务流程图' : pick.kind === 'entry' ? '入口' : '结束';
+      body.push(row('原文行', `第 ${pick.line} 行`, { 'data-pick': 'raw' }));
+      if (pick.kind === 'flow' && flow.status === 'raw-only') body.push(row('本节原文', h('code', null, flow.source), { 'data-pick': 'source' }));
     }
-    return { states: [...states.values()], edges, initial };
+    return h('div', { class: 'p-sec', 'data-spec-pick': pick.kind },
+      h('div', { class: 'p-sec-h' }, h('span', null, '选中目标')),
+      h('div', { class: 'spec-pick-title' }, title),
+      ...body
+    );
   }
 
-  function svgEl(tag, attrs = {}, text) {
-    const el = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-    if (text !== undefined) el.textContent = String(text);
-    return el;
-  }
-
-  function renderStateFlowSvg(graph) {
-    const nodes = graph.states;
-    if (!nodes.length) return null;
-    const nw = 148, nh = 50, gap = 64, padX = 28, nodeY = 74;
-    const pos = new Map();
-    nodes.forEach((n, i) => pos.set(n.id, { x: padX + i * (nw + gap), y: nodeY, idx: i }));
-    const loopsByState = new Map();
-    for (const edge of graph.edges) {
-      if (edge.from !== edge.to) continue;
-      if (!loopsByState.has(edge.from)) loopsByState.set(edge.from, []);
-      loopsByState.get(edge.from).push(edge);
-    }
-    const loopLabelY = nodeY + nh + 44;
-    const loopLabelStep = 16;
-    const loopRows = Math.max(1, ...Array.from(loopsByState.values(), (edges) => edges.length));
-    const lastLoopLabelY = loopLabelY + (loopRows - 1) * loopLabelStep;
-    const width = Math.max(680, padX * 2 + nodes.length * nw + Math.max(0, nodes.length - 1) * gap);
-    let height = Math.max(224, lastLoopLabelY + 12);
-    const svg = svgEl('svg', { width, role: 'img', 'aria-label': '业务流程图' });
-
-    const defs = svgEl('defs');
-    const mk = (id, color) => {
-      const m = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
-      m.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
-      return m;
-    };
-    defs.appendChild(mk('sf-arr', '#7A7A7A'));
-    defs.appendChild(mk('sf-arr-ok', '#14AE5C'));
-    defs.appendChild(mk('sf-arr-warn', '#E08A00'));
-    defs.appendChild(mk('sf-arr-del', '#F24822'));
-    svg.appendChild(defs);
-
-    const palette = (id, idx) => {
-      if (/invalid|fail|err|reject|cancel/i.test(id)) return { fill: '#FDE8E3', stroke: '#F24822', fg: '#C23111' };
-      if (/lock|done|paid|ok|approv/i.test(id)) return { fill: '#E3F6EC', stroke: '#14AE5C', fg: '#0B7A41' };
-      if (idx === 1 || /review|active|run/i.test(id)) return { fill: '#E5F4FF', stroke: '#0D99FF', fg: '#0B6BCB' };
-      return { fill: '#FFFFFF', stroke: '#D4D4D4', fg: 'rgba(0,0,0,.9)' };
-    };
-    const shortLabel = (e) => (e.id ? e.id + ' ' : '') + (e.label.length > 9 ? e.label.slice(0, 8) + '…' : e.label);
-    const fullLabel = (e) => `${e.id ? e.id + ' ' : ''}${e.label}${e.cond ? ' [' + e.cond + ']' : ''}`;
-    const bottomPortX = (id, node) => node.x + (loopsByState.has(id) ? nw - 7 : nw / 2);
-
-    // Draw edges
-    let topArc = 0;
-    let botArc = 0;
-    for (const e of graph.edges) {
-      if (e.from === e.to) continue;
-      const a = pos.get(e.from);
-      const b = pos.get(e.to);
-      if (!a || !b) continue;
-      const shortLbl = shortLabel(e);
-      const g = svgEl('g');
-      g.appendChild(svgEl('title', {}, fullLabel(e)));
-
-      if (b.idx === a.idx + 1) {
-        // Adjacent forward arrow
-        const x1 = a.x + nw;
-        const x2 = b.x - 2;
-        const ym = a.y + nh / 2;
-        const isDanger = /invalid|fail|err/i.test(e.to);
-        const isOk = /lock|done|ok|approv/i.test(e.to);
-        const color = isDanger ? '#F24822' : (isOk ? '#14AE5C' : '#7A7A7A');
-        const marker = isDanger ? 'url(#sf-arr-del)' : (isOk ? 'url(#sf-arr-ok)' : 'url(#sf-arr)');
-        g.appendChild(svgEl('path', { d: `M ${x1} ${ym} H ${x2}`, fill: 'none', stroke: color, 'stroke-width': 1.6, 'marker-end': marker }));
-        g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: ym - 8, 'text-anchor': 'middle', 'font-size': 10, fill: color }, e.id || shortLbl));
-      } else if (b.idx < a.idx) {
-        // Return arc (alternating top / bottom)
-        const useTop = topArc <= botArc;
-        const x1 = useTop ? a.x + nw / 2 : bottomPortX(e.from, a);
-        const x2 = useTop ? b.x + nw / 2 : bottomPortX(e.to, b);
-        if (useTop) {
-          topArc++;
-          const ry = Math.max(18, a.y - 24 - (topArc - 1) * 18);
-          g.appendChild(svgEl('path', {
-            d: `M ${x1} ${a.y} V ${ry} H ${x2} V ${b.y - 2}`,
-            fill: 'none', stroke: '#7A7A7A', 'stroke-width': 1.3, 'stroke-dasharray': '4 3', 'marker-end': 'url(#sf-arr)'
-          }));
-          g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: ry - 5, 'text-anchor': 'middle', 'font-size': 10, fill: 'rgba(0,0,0,.6)' }, shortLbl));
-        } else {
-          botArc++;
-          const ry = lastLoopLabelY + 12 + (botArc - 1) * 18;
-          height = Math.max(height, ry + 25);
-          g.appendChild(svgEl('path', {
-            d: `M ${x1} ${a.y + nh} V ${ry} H ${x2} V ${b.y + nh + 2}`,
-            fill: 'none', stroke: '#7A7A7A', 'stroke-width': 1.3, 'stroke-dasharray': '4 3', 'marker-end': 'url(#sf-arr)'
-          }));
-          g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: ry + 13, 'text-anchor': 'middle', 'font-size': 10, fill: 'rgba(0,0,0,.6)' }, shortLbl));
-        }
-      } else {
-        // Non-adjacent forward jump
-        topArc++;
-        const x1 = a.x + nw / 2, x2 = b.x + nw / 2;
-        const ry = Math.max(18, a.y - 24 - (topArc - 1) * 18);
-        g.appendChild(svgEl('path', {
-          d: `M ${x1} ${a.y} V ${ry} H ${x2} V ${b.y - 2}`,
-          fill: 'none', stroke: '#0D99FF', 'stroke-width': 1.3, 'marker-end': 'url(#sf-arr)'
-        }));
-        g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: ry - 5, 'text-anchor': 'middle', 'font-size': 10, fill: '#0B6BCB' }, shortLbl));
-      }
-      svg.appendChild(g);
-    }
-
-    for (const [id, edges] of loopsByState) {
-      const cx = pos.get(id).x + nw / 2;
-      const y0 = nodeY + nh;
-      const path = svgEl('path', {
-        d: `M ${cx - 18} ${y0} C ${cx - 30} ${y0 + 34}, ${cx + 30} ${y0 + 34}, ${cx + 18} ${y0 + 2}`,
-        fill: 'none', stroke: '#E08A00', 'stroke-width': 1.4, 'stroke-dasharray': '4 3', 'marker-end': 'url(#sf-arr-warn)'
-      });
-      path.appendChild(svgEl('title', {}, edges.map(fullLabel).join('\n')));
-      svg.appendChild(path);
-      edges.forEach((edge, row) => {
-        const label = svgEl('g');
-        label.appendChild(svgEl('title', {}, fullLabel(edge)));
-        label.appendChild(svgEl('text', {
-          x: cx, y: loopLabelY + row * loopLabelStep, 'text-anchor': 'middle', 'font-size': 10, fill: '#A66000'
-        }, shortLabel(edge)));
-        svg.appendChild(label);
-      });
-    }
-
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('height', height);
-
-    // Draw nodes
-    nodes.forEach((n, i) => {
-      const p = pos.get(n.id);
-      const pal = palette(n.id, i);
-      const g = svgEl('g');
-      if (graph.initial === n.id) {
-        g.appendChild(svgEl('circle', { cx: p.x - 14, cy: p.y + nh / 2, r: 4, fill: '#1E1E1E' }));
-        g.appendChild(svgEl('path', { d: `M ${p.x - 10} ${p.y + nh / 2} H ${p.x - 2}`, stroke: '#1E1E1E', 'stroke-width': 1.4, 'marker-end': 'url(#sf-arr)' }));
-      }
-      g.appendChild(svgEl('rect', { x: p.x, y: p.y, width: nw, height: nh, rx: 8, fill: pal.fill, stroke: pal.stroke, 'stroke-width': 1.5 }));
-      g.appendChild(svgEl('text', { x: p.x + nw / 2, y: p.y + 21, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600, fill: pal.fg }, n.label));
-      g.appendChild(svgEl('text', { x: p.x + nw / 2, y: p.y + 38, 'text-anchor': 'middle', 'font-size': 10.5, 'font-family': 'monospace', fill: 'rgba(0,0,0,.45)' }, n.id));
-      svg.appendChild(g);
+  function renderSpecFlow() {
+    const flow = SPEC.businessFlow;
+    if (!flow) return null;
+    return renderVerticalFlow(flow, {
+      source: flow.status === 'raw-only' ? flow.source : SPEC.businessFlowMermaid || '',
+      selected: state.specPick,
+      onSelect: (picked) => { state.specPick = picked; renderRightPanel(); },
+      onReject: (picked) => showToast(`已拒绝选择：${picked.key} 与第 ${picked.line} 行原文对不上`),
     });
-    return svg;
-  }
-
-  function renderStateTree(graph) {
-    if (!graph.states.length) return h('div', { class: 'card-empty' }, '暂无状态分支。');
-    const byFrom = new Map();
-    const labelOf = new Map(graph.states.map((s) => [s.id, s.label]));
-    for (const e of graph.edges) {
-      if (!byFrom.has(e.from)) byFrom.set(e.from, []);
-      byFrom.get(e.from).push(e);
-    }
-
-    // Build spanning tree from initial state (cycles become terminal ↻ / ↩ ref leaves)
-    const rootId = graph.initial || graph.states[0].id;
-    const expanded = new Set();
-    function buildNode(stateId, edge, kind) {
-      const node = { stateId, label: labelOf.get(stateId) || stateId, edge, kind, children: [] };
-      if (kind !== 'node') return node;
-      expanded.add(stateId);
-      for (const e of byFrom.get(stateId) || []) {
-        if (e.to === stateId) {
-          node.children.push(buildNode(e.to, e, 'self'));
-        } else if (expanded.has(e.to)) {
-          node.children.push(buildNode(e.to, e, 'back'));
-        } else {
-          node.children.push(buildNode(e.to, e, 'node'));
-        }
-      }
-      return node;
-    }
-    const root = buildNode(rootId, null, 'node');
-
-    // Compute tidy top-to-bottom vertical tree layout (no horizontal scroll)
-    const nodeW = 148, nodeH = 44, colGap = 28, rowGap = 62, padX = 20, padY = 18;
-    let leafCursor = 0;
-    let maxDepth = 0;
-    function layout(node, depth) {
-      maxDepth = Math.max(maxDepth, depth);
-      node.depth = depth;
-      node.y = padY + depth * (nodeH + rowGap);
-      if (!node.children.length) {
-        node.x = padX + leafCursor * (nodeW + colGap);
-        leafCursor++;
-        return node.x;
-      }
-      const xs = node.children.map((ch) => layout(ch, depth + 1));
-      node.x = (xs[0] + xs[xs.length - 1]) / 2;
-      return node.x;
-    }
-    layout(root, 0);
-
-    const width = Math.max(560, padX * 2 + Math.max(1, leafCursor) * nodeW + Math.max(0, leafCursor - 1) * colGap);
-    const height = Math.max(140, padY * 2 + (maxDepth + 1) * nodeH + maxDepth * rowGap);
-    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, width: String(width), height: String(height), style: 'max-width:100%;height:auto', role: 'img', 'aria-label': '状态分支树状图' });
-
-    const nodePalette = (n) => {
-      if (n.kind === 'self') return { fill: '#FFF7E8', stroke: '#FFA629', fg: '#A66000', dash: '4 3' };
-      if (n.kind === 'back') return { fill: '#FDE8E3', stroke: '#F24822', fg: '#C23111', dash: '4 3' };
-      if (/invalid|fail|err/i.test(n.stateId)) return { fill: '#FDE8E3', stroke: '#F24822', fg: '#C23111' };
-      if (/lock|done|ok|approv/i.test(n.stateId)) return { fill: '#E3F6EC', stroke: '#14AE5C', fg: '#0B7A41' };
-      if (n.depth === 0) return { fill: '#FFFFFF', stroke: '#1E1E1E', fg: 'rgba(0,0,0,.9)' };
-      return { fill: '#E5F4FF', stroke: '#0D99FF', fg: '#0B6BCB' };
-    };
-
-    function draw(node) {
-      const x1 = node.x + nodeW / 2;
-      const y1 = node.y + nodeH;
-      for (const ch of node.children) {
-        const x2 = ch.x + nodeW / 2;
-        const y2 = ch.y;
-        const my = (y1 + y2) / 2;
-        const stroke = ch.kind === 'self' ? '#E08A00' : ch.kind === 'back' ? '#F24822' : '#94A3B8';
-        const gEdge = svgEl('g');
-        const e = ch.edge;
-        if (e) {
-          gEdge.appendChild(svgEl('title', {}, `${e.id ? e.id + ' ' : ''}${e.label}${e.cond ? ' [' + e.cond + ']' : ''}`));
-        }
-        gEdge.appendChild(svgEl('path', {
-          d: `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`,
-          fill: 'none', stroke, 'stroke-width': 1.5,
-          ...(ch.kind !== 'node' ? { 'stroke-dasharray': '4 3' } : {})
-        }));
-        if (e) {
-          const short = (e.id ? e.id + ' ' : '') + (e.label.length > 9 ? e.label.slice(0, 8) + '…' : e.label);
-          const lx = x2;
-          const ly = y2 - 14;
-          const pillW = Math.min(nodeW + 12, Math.max(54, short.length * 10 + 12));
-          gEdge.appendChild(svgEl('rect', { x: lx - pillW / 2, y: ly - 11, width: pillW, height: 16, rx: 4, fill: '#FFFFFF' }));
-          gEdge.appendChild(svgEl('text', { x: lx, y: ly + 1, 'text-anchor': 'middle', 'font-size': 10, fill: ch.kind === 'node' ? 'rgba(0,0,0,.68)' : stroke }, short));
-        }
-        svg.appendChild(gEdge);
-        draw(ch);
-      }
-
-      const pal = nodePalette(node);
-      const gNode = svgEl('g');
-      gNode.appendChild(svgEl('rect', {
-        x: node.x, y: node.y, width: nodeW, height: nodeH, rx: 8,
-        fill: pal.fill, stroke: pal.stroke, 'stroke-width': 1.4,
-        ...(pal.dash ? { 'stroke-dasharray': pal.dash } : {})
-      }));
-      const titleTxt = node.kind === 'self' ? `↻ 停留 ${node.label}` : node.kind === 'back' ? `↩ 回到 ${node.label}` : node.label;
-      gNode.appendChild(svgEl('text', {
-        x: node.x + nodeW / 2, y: node.y + (node.kind === 'node' ? 18 : 25),
-        'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 600, fill: pal.fg
-      }, titleTxt));
-      if (node.kind === 'node') {
-        gNode.appendChild(svgEl('text', {
-          x: node.x + nodeW / 2, y: node.y + 33,
-          'text-anchor': 'middle', 'font-size': 10, 'font-family': 'monospace', fill: 'rgba(0,0,0,.45)'
-        }, node.stateId));
-      }
-      svg.appendChild(gNode);
-    }
-    draw(root);
-    return h('div', { class: 'spec-svg-wrap' }, svg);
   }
 
   function renderSpecTab() {
     const inner = h('div', { class: 'doc-inner' });
+    const flowView = SPEC.available ? renderSpecFlow() : null;
+    const flow = SPEC.businessFlow;
+    const unparsed = flow ? flow.issues.filter((issue) => issue.kind === 'unparsed').length : 0;
+    const sourceCount = flow ? flow.transitions.length + unparsed : 0;
+    const gaps = flowView ? flowView.flowCoverage.missing.length + unparsed : 0;
     const hero = h('div', { class: 'doc-hero' },
-      h('div', null,
-        h('h2', null, 'Spec 合同'),
-        h('p', null, '正文只读。请在「反馈与决策」中提交意见或确认方案。')
-      ),
+      h('div', null, h('h2', null, 'Spec 合同')),
       SPEC.available ? h('div', { class: 'stat' },
-        h('span', null, `${(SPEC.transitions || []).length} 转移`), '·',
+        h('span', { class: gaps ? 'gap' : null, 'data-spec-count': 'transitions' }, gaps ? `${sourceCount - gaps}/${sourceCount} 转移 · 缺 ${gaps}` : `${sourceCount} 转移`), '·',
         h('span', null, `${(SPEC.rules || []).length} 规则`), '·',
         h('span', null, `${(SPEC.scenarios || []).length} 场景`)
       ) : null
@@ -5404,37 +5166,15 @@
     hero.appendChild(h('button', {
       class: 'btn sm', onclick: () => source.scrollIntoView({ block: 'start' })
     }, '查看完整原文'));
-    for (const [title, text] of [['Problem Statement', SPEC.problem], ['Solution', SPEC.solution]]) {
-      if (!text) continue;
-      inner.appendChild(h('section', { class: 'card' },
-        h('div', { class: 'card-h' }, h('span', { class: 't' }, title)),
-        h('div', { class: 'spec-prose' }, renderInlineCode(text))
-      ));
-    }
 
-    if (SPEC.businessFlowMermaid || (SPEC.rules && SPEC.rules.length)) {
-      const graph = SPEC.businessFlowMermaid ? parseMermaidStateDiagram(SPEC.businessFlowMermaid) : null;
+    if (flowView || (SPEC.rules && SPEC.rules.length)) {
       const flowCard = h('section', { class: 'card', 'data-spec-card': 'flow' },
-        h('div', { class: 'card-h' },
-          h('span', { class: 't' }, 'Business Flow'),
-          h('span', { class: 'chip' }, '业务流程图 + 树状图'),
-          h('span', { class: 'n' }, `${(SPEC.transitions || []).length} 条转移 · ${(SPEC.rules || []).length} 条不变量`)
-        )
+        h('div', { class: 'card-h' }, h('span', { class: 't' }, '业务流程'))
       );
-      if (graph && graph.states.length) {
-        const svg = renderStateFlowSvg(graph);
-        if (svg) {
-          flowCard.appendChild(h('div', { class: 'spec-viz-sec' },
-            h('div', { class: 'spec-viz-hdr' }, h('span', null, '业务流程图（悬停箭头查看完整条件）'), h('span', { class: 'r-num' }, `${graph.states.length} 状态`)),
-            h('div', { class: 'spec-svg-wrap' }, svg)
-          ));
-        }
-        flowCard.appendChild(h('div', { class: 'spec-viz-sec white' },
-          h('div', { class: 'spec-viz-hdr' }, h('span', null, '状态分支树状图'), h('span', { class: 'r-num' }, `${graph.edges.length} 分支`)),
-          renderStateTree(graph)
-        ));
-      } else if (SPEC.businessFlowMermaid) {
-        flowCard.appendChild(h('pre', { class: 'spec-pre' }, SPEC.businessFlowMermaid));
+      if (flowView) {
+        flowCard.firstChild.appendChild(flowView.querySelector('.vf-head'));
+        flowCard.appendChild(flowView);
+        flowCard.appendChild(h('div', { class: 'spec-foot' }, '只读投影自 spec-draft.md（单一真相源）。点选入口、状态或转移，在右栏核对原文；在「反馈与决策」点一次「确认方案」签发双锁。'))
       }
       for (const rule of SPEC.rules || []) {
         const m = /^(R\d+)\s*[:：]?\s*(.*)$/.exec(rule);
@@ -5443,7 +5183,15 @@
           h('div', { class: 'spec-rule-txt' }, renderInlineCode(m ? m[2] : rule))
         ));
       }
-      inner.appendChild(flowCard);
+      inner.insertBefore(flowCard, hero.nextSibling);
+    }
+
+    for (const [title, text] of [['Problem Statement', SPEC.problem], ['Solution', SPEC.solution]]) {
+      if (!text) continue;
+      inner.appendChild(h('section', { class: 'card' },
+        h('div', { class: 'card-h' }, h('span', { class: 't' }, title)),
+        h('div', { class: 'spec-prose' }, renderInlineCode(text))
+      ));
     }
 
     const scCard = h('section', { class: 'card', 'data-spec-card': 'scenarios' },

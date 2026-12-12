@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import fs, { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -11,10 +11,10 @@ import { fileURLToPath } from 'node:url';
 import * as kb from '../scripts/kb.mjs';
 import { loadGraph, saveGraph } from '../scripts/lib.mjs';
 import { startServer } from '../scripts/serve.mjs';
+import { epochFixture } from './epoch-fixture.mjs';
 
 const initialRoot = process.env.TOC_KB_ROOT;
 const cli = fileURLToPath(new URL('../scripts/cli.mjs', import.meta.url));
-const example = new URL('../examples/overseas-video-selection/graph.json', import.meta.url);
 const A = { outcome: 'unresolved', evidence: '首次观察 A', note: '第一期' };
 const B = { outcome: 'resolved', evidence: '二次观察 B', note: '' };
 const first = 'epoch-001';
@@ -34,8 +34,7 @@ function contents(root) {
 function fixture(t, { freeze = true, question = false, project = 'overseas', versionless = false } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'toc-epoch-'));
   const root = join(home, 'kb');
-  const source = join(home, 'case.json');
-  copyFileSync(example, source);
+  const source = epochFixture(home);
   if (versionless) {
     const { version, ...graph } = json(source);
     put(source, graph);
@@ -359,6 +358,21 @@ for (const variant of ['原稿', '缺版本', '关系补录']) test('S7 旧版�
   assert.equal(json(f.draft).title, '补录标题');
 });
 
+test('F2 旧版多卡点解除共用验真编号，核对旧稿仍可续写', t => {
+  const f = fixture(t, { freeze: false });
+  f.ok('node', 'edit', f.draft, 'n2', '--kind', 'core_problem');
+  f.lock();
+  f.verify(B);
+  const { record } = asLegacy(f);
+  const draft = json(f.draft);
+  for (const { id } of record.constraints) {
+    draft.nodes.find(n => n.id === id).evidence.at(-1).id = 'ev-verify-epoch-001';
+  }
+  put(f.draft, draft);
+  f.verify(A);
+  checkCommit(f, first, [B, A]);
+});
+
 test('S8 非法输入或未冻结项目拒绝写入，非法查询不能伪装空历史', t => {
   const f = fixture(t, { freeze: false });
   f.reject(/freeze/, 'kb', 'verify', f.project, ...args(A));
@@ -405,6 +419,23 @@ function interruptAfterIndex(f, project = f.project) {
   assert.equal(run.status, 86, run.stderr);
   assert.match(run.stderr.trim(), /renameSync .*\/index\.json$/);
 }
+
+test('F3 验真重发与中断恢复也核对冻结依据，损坏时不发布下一步', t => {
+  const f = fixture(t);
+  f.verify(A);
+  const record = json(f.record(first));
+  record.assessment.pains[0].evidenceIds = ['gone'];
+  put(f.record(first), record);
+  f.reject(/冲突|损坏/, 'kb', 'verify', f.project, ...args(A));
+
+  const other = fixture(t, { project: 'retry' });
+  interruptAfterIndex(other);
+  const path = join(other.epoch(first), 'graph.json');
+  const graph = json(path);
+  graph.nodes.find(n => n.id === 'n4').label = '另一项痛点';
+  put(path, graph);
+  other.reject(/冲突|损坏/, 'kb', 'verify', other.project, ...args(A));
+});
 
 test('S9 外侧空白不改变项目身份，冻结后可按原参数恢复', t => {
   const f = fixture(t, { project: 'P', freeze: false });

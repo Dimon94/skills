@@ -2,7 +2,7 @@ import { closeSync, existsSync, openSync, readFileSync, unlinkSync } from 'node:
 import { request as httpRequest } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
-import { loadGraph, validateGraph } from './lib.mjs';
+import { canvasErrors, loadGraph } from './lib.mjs';
 
 const PROBE_TIMEOUT_MS = 1500;
 const START_TIMEOUT_MS = 8000;
@@ -57,7 +57,7 @@ function openBrowser(url) {
 
 export async function startDaemon({ serveScript, graphPath, port = 0, open = false }) {
   const { abs, dir, graph } = loadGraph(graphPath);
-  const errs = validateGraph(graph);
+  const errs = canvasErrors(graph);
   if (errs.length) {
     throw new Error(`图谱校验未通过，无法启动画布：\n${errs.map((e) => '  - ' + e).join('\n')}`);
   }

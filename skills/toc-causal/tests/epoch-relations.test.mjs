@@ -5,16 +5,16 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { epochFixture } from './epoch-fixture.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/cli.mjs', import.meta.url));
-const GOLDEN = fileURLToPath(new URL('../examples/overseas-video-selection/graph.json', import.meta.url));
 
 function createProject(t) {
   const home = mkdtempSync(join(tmpdir(), 'toc-epoch-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const env = { HOME: home, TOC_KB_ROOT: join(home, 'kb') };
+  const env = { HOME: home, TMPDIR: home, TOC_KB_ROOT: join(home, 'kb') };
   const cli = (...args) => execFileSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8' }).trim();
-  cli('kb', 'init', 'selection', '--from', GOLDEN);
+  cli('kb', 'init', 'selection', '--from', epochFixture(home));
   const draft = cli('kb', 'draft-path', 'selection');
   const frozen = join(env.TOC_KB_ROOT, 'projects', 'selection', 'epochs', 'epoch-001', 'graph.json');
   const freeze = () => cli('kb', 'freeze', 'selection', '--solution', '隔离快测', '--criteria', '模拟验真', '--no-snapshot');

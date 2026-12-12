@@ -11,8 +11,8 @@ import {
   KIND_LABEL_ZH,
   STATUS_LABEL_ZH,
   analyzeRelations,
-  computeUdeCoverage,
-  computeWarnings,
+  assessGraph,
+  formatBasis,
   loadGraph,
   projectCollapsedGraph,
   saveGraph,
@@ -20,7 +20,8 @@ import {
 } from './lib.mjs';
 import { buildMermaid, exportMarkdown } from './export-md.mjs';
 import { computeSugiyamaLayout } from './layout.mjs';
-import { readProjectEpochs } from './kb.mjs';
+import { readGraphView, readProjectEpochs } from './kb.mjs';
+import { assertWritableOutput } from './project-files.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const APP_HTML = join(__dirname, '..', 'assets', 'app.html');
@@ -56,11 +57,11 @@ function readCanvasGraph(absGraph, epochs) {
   if (epoch && !project?.view) {
     return { status: 404, error: `找不到历史纪元 ${epoch}，请检查项目的冻结记录。` };
   }
-  const { graph, record = null } = project ? project.view : loadGraph(absGraph);
+  const { graph, record = null } = project ? project.view : readGraphView(absGraph);
   return { graph, record, project };
 }
 
-export async function startServer({ graphPath, port = 0, writeLiveFile = true }) {
+export async function startServer({ graphPath, port = 0, writeLiveFile = true, snapshotEpoch }) {
   const absGraph = resolve(graphPath);
   const graphDir = dirname(absGraph);
   const liveFile = join(graphDir, '.toc-live.json');
@@ -88,25 +89,27 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
 
       if (req.method === 'GET' && url.pathname === '/api/state') {
         try {
-          const view = readCanvasGraph(absGraph, url.searchParams.getAll('epoch'));
+          const view = readCanvasGraph(absGraph, snapshotEpoch ? [snapshotEpoch] : url.searchParams.getAll('epoch'));
           if (view.error) return sendJson(res, view.status, { error: view.error });
           const { graph, record: epochRecord, project: epInfo } = view;
-          const relations = analyzeRelations(graph);
+          const { relations, ...draft } = epochRecord ? { relations: analyzeRelations(graph) } : assessGraph(graph);
+          const assessment = epochRecord ? epochRecord.assessment : draft;
           // toggleGroup 只表达本次查看与冻结时折叠状态的差异。原图和导出保持冻结状态。
           const toggled = new Set(url.searchParams.getAll('toggleGroup'));
           const groups = epochRecord && toggled.size
             ? graph.groups.map((g) => toggled.has(g.id) ? { ...g, collapsed: !g.collapsed } : g)
             : graph.groups;
           const projected = projectCollapsedGraph({ ...graph, groups }, relations);
-          const udeCoverage = computeUdeCoverage(graph, relations);
           const autoLayout = computeSugiyamaLayout(projected);
           sendJson(res, 200, {
             graph,
             projected,
             autoLayout,
-            errors: validateGraph(graph),
-            warnings: computeWarnings(graph, relations, udeCoverage),
-            udeCoverage,
+            errors: assessment?.errors || [],
+            warnings: assessment ? [...assessment.warnings, assessment.coverageGap].filter(Boolean) : [],
+            udeCoverage: assessment?.udeCoverage ?? null,
+            assessment,
+            basis: formatBasis(graph, assessment, { freeze: epochRecord }),
             constraintTypeLabels: CONSTRAINT_TYPE_LABEL_ZH,
             clrPrompts: CLR_PROMPTS,
             kindLabels: KIND_LABEL_ZH,
@@ -291,13 +294,14 @@ export async function startServer({ graphPath, port = 0, writeLiveFile = true })
           const view = readCanvasGraph(absGraph, epochs);
           if (view.error) return sendJson(res, view.status, { error: view.error });
           const { graph, record } = view;
-          const errs = validateGraph(graph);
+          const errs = record ? [] : validateGraph(graph);
           if (errs.length) {
             sendJson(res, 400, { error: 'Validation failed', details: errs });
             return;
           }
           const md = exportMarkdown(graph);
           const outPath = join(graphDir, record ? `${graph.id}.${record.id}.md` : `${graph.id}.md`);
+          assertWritableOutput(outPath);
           writeFileSync(outPath, md, 'utf8');
           sendJson(res, 200, { ok: true, path: outPath, markdown: md });
         } catch (err) {

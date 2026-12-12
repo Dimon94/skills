@@ -17,16 +17,20 @@ import {
   NODE_STATUSES,
   STATUS_LABEL_ZH,
   analyzeRelations,
-  computeUdeCoverage,
-  computeWarnings,
+  addEvidence,
+  assessGraph,
+  describeEvidence,
+  formatBasis,
   createEmptyGraph,
   formatRelation,
   formatStatusSummary,
   loadGraph,
+  percent,
   saveGraph,
   validateGraph
 } from './lib.mjs';
 import { exportMarkdown } from './export-md.mjs';
+import { assertWritableOutput } from './project-files.mjs';
 import { startDaemon, stopDaemon } from './daemon.mjs';
 import {
   CONFIG_FILE,
@@ -37,6 +41,7 @@ import {
   kbVerify,
   listVerifications,
   loadProjectIndex,
+  readGraphView,
   requireKbRoot,
   resolveKbRoot,
   setKbRoot
@@ -102,6 +107,7 @@ function printHelp() {
   node cli.mjs inspect <file> <nodeId|edgeId>
   node cli.mjs check <file>
   node cli.mjs export <file> [--out <mdFile>]
+    冻结图只读。补证请用 kb draft-path 找到草稿，导出历史请用 --out 指定纪元目录外的文件。
 
   node cli.mjs node add <file> --id <id> --kind <${NODE_KINDS.join('|')}> --label <白话标题> [--status <${NODE_STATUSES.join('|')}>] [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>] [--detail <说明>] [--source <来源> --evidence <摘要>]
   node cli.mjs node edit <file> <id> [--label <白话标题>] [--detail <说明>] [--kind <${NODE_KINDS.join('|')}>] [--constraint-type <${CONSTRAINT_TYPES.join('|')}>] [--subordinate <停做动作>]
@@ -116,7 +122,7 @@ function printHelp() {
   node cli.mjs group expand <file> <id>
   node cli.mjs group rm <file> <id>
 
-  node cli.mjs evidence add <file> <nodeId> --source <来源> --summary <事实摘要> [--author <agent|human>]
+  node cli.mjs evidence add <file> <nodeId> --source <来源> --summary <事实摘要> [--author <agent|human>] [--supports-edge <指向该节点的边号>]
 
   node cli.mjs cloud set <file> --goal <A> --need-b <B> --need-c <C> --action-d <D> --action-d-prime <D'>
   node cli.mjs cloud add-assumption <file> --id <id> --edge <${CLOUD_EDGES.join('|')}> --text <假设> [--status <${NODE_STATUSES.join('|')}>] [--injection <破局动作>]
@@ -140,6 +146,7 @@ function printHelp() {
   node cli.mjs kb list <project> [--epoch <id>]  指定纪元可查看历次验真
   node cli.mjs kb draft-path <project>
   node cli.mjs kb freeze <project> --solution <锁定方案> --criteria <验收标准> [--force-reason <例外原因>] [--no-snapshot]
+    至少记录一项痛点。结构覆盖低于 70% 才可说明独立问题例外。证据缺口随基线保存。
   node cli.mjs kb verify <project> --outcome <resolved|unresolved> --evidence <真实结果> [--epoch <id>] [--note <说明>]
     只写当前纪元。原参数重试只记一次，新一轮同文观察请在备注中注明观察期。`);
 }
@@ -238,15 +245,15 @@ async function main() {
   if (cmd === 'status') {
     const { pos } = parseFlags(argv.slice(1));
     if (!pos[0]) fail('缺少图谱文件路径：<file>');
-    const { graph } = loadGraph(pos[0]);
-    console.log(formatStatusSummary(graph));
+    const { graph, record } = readGraphView(pos[0]);
+    console.log(formatStatusSummary(graph, record));
     return;
   }
 
   if (cmd === 'inspect') {
     const { pos } = parseFlags(argv.slice(1));
     if (!pos[0] || !pos[1]) fail('用法：inspect <file> <nodeId|edgeId>');
-    const { graph } = loadGraph(pos[0]);
+    const { graph } = readGraphView(pos[0]);
     const targetId = pos[1];
     const relations = analyzeRelations(graph);
     const describe = (edge) => `${edge.id}（${formatRelation(graph, edge, relations)}）`;
@@ -261,7 +268,7 @@ async function main() {
       console.log(`入边：${inc.length ? inc.join('；') : '无'}`);
       console.log(`出边：${out.length ? out.join('；') : '无'}`);
       console.log(`证据(${(node.evidence || []).length})：`);
-      for (const ev of node.evidence || []) console.log(`  - [${ev.id}] ${ev.source}：${ev.summary}`);
+      for (const ev of node.evidence || []) console.log('  - ' + describeEvidence(graph, ev));
       if (anns.length) {
         console.log(`未读批注(${anns.length})：`);
         for (const a of anns) console.log(`  - [${a.id}] (${a.kind}) ${a.text}`);
@@ -272,6 +279,10 @@ async function main() {
     if (edge) {
       const anns = graph.annotations.filter((a) => a.targetId === targetId && a.status === 'open');
       console.log(`[edge:${edge.id}] ${formatRelation(graph, edge, relations)}（${edge.gate}）`);
+      const target = graph.nodes.find(n => n.id === edge.to);
+      const bound = (target.evidence || []).filter(ev => ev.supportsEdge?.id === edge.id);
+      for (const ev of bound) console.log('  - ' + describeEvidence(graph, ev));
+      if (!bound.length) console.log('因果依据未标明，支持范围 Unknown。');
       if (edge.note) console.log(`说明：${edge.note}`);
       if (anns.length) {
         console.log(`未读批注(${anns.length})：`);
@@ -290,32 +301,33 @@ async function main() {
   if (cmd === 'check') {
     const { pos } = parseFlags(argv.slice(1));
     if (!pos[0]) fail('缺少图谱文件路径：<file>');
-    const { graph } = loadGraph(pos[0]);
-    const errs = validateGraph(graph);
-    if (errs.length) {
-      console.error(`FAIL (${errs.length} 项错误):`);
-      for (const e of errs) console.error(`  - ${e}`);
-      process.exit(1);
+    const { graph, record } = readGraphView(pos[0]);
+    if (record) {
+      const basis = formatBasis(graph, record.assessment, { freeze: record });
+      console.log([`${record.id} 只读`, basis.summary, ...basis.lines].join('\n'));
+      return;
     }
-    const relations = analyzeRelations(graph);
-    const cov = computeUdeCoverage(graph, relations);
-    const warnings = computeWarnings(graph, relations, cov);
-    const covStr = cov.totalUdes > 0 ? `, udeCoverage ${cov.coveredUdes}/${cov.totalUdes} (${Math.round(cov.ratio * 100)}%)` : '';
+    const assessment = assessGraph(graph);
+    const { errors, udeCoverage: cov } = assessment;
+    const { summary, lines } = formatBasis(graph, assessment, { warningPrefix: 'WARN: ' });
+    if (errors.length) fail(['FAIL', summary, ...lines].join('\n'));
+    const covStr = cov.totalUdes ? `, udeCoverage ${cov.coveredUdes}/${cov.totalUdes} (${percent(cov.ratio)}%)` : '';
     console.log(`PASS [${graph.id}] v${graph.version} (${graph.nodes.length} nodes, ${graph.edges.length} edges${covStr})`);
-    for (const w of warnings) console.log(`WARN: ${w}`);
+    console.log([summary, ...lines].join('\n'));
     return;
   }
 
   if (cmd === 'export') {
     const { pos, flags } = parseFlags(argv.slice(1));
     if (!pos[0]) fail('缺少图谱文件路径：<file>');
-    const { abs, dir, graph } = loadGraph(pos[0]);
-    const errs = validateGraph(graph);
+    const { abs, dir, graph, record } = readGraphView(pos[0]);
+    const errs = record ? [] : validateGraph(graph);
     if (errs.length) {
       fail(`导出前校验未通过，请先修复：\n${errs.map((e) => '  - ' + e).join('\n')}`);
     }
     const md = exportMarkdown(graph);
     const outPath = flags.out && flags.out !== true ? resolve(String(flags.out)) : join(dir, `${graph.id}.md`);
+    assertWritableOutput(outPath);
     mkdirSync(dirname(outPath), { recursive: true });
     writeFileSync(outPath, md, 'utf8');
     console.log(`OK export ${outPath} (from ${abs} v${graph.version})`);
@@ -332,17 +344,13 @@ async function main() {
       const kind = requireFlag(flags, 'kind', NODE_KINDS.join('|'));
       const label = requireFlag(flags, 'label', '一句话白话标题');
       const status = flags.status && flags.status !== true ? String(flags.status) : 'assumption';
-      const evidence = [];
-      if (flags.source && flags.evidence) {
-        evidence.push({ id: `ev-${id}-1`, source: String(flags.source), summary: String(flags.evidence), author: 'agent' });
-      }
       const nodeObj = {
         id,
         kind,
         label,
         detail: flags.detail && flags.detail !== true ? String(flags.detail) : '',
         status,
-        evidence,
+        evidence: [],
         archived: Boolean(flags.archive)
       };
       if (flags['constraint-type'] && flags['constraint-type'] !== true) {
@@ -352,6 +360,7 @@ async function main() {
         nodeObj.subordinate = String(flags.subordinate);
       }
       graph.nodes.push(nodeObj);
+      if (flags.source && flags.evidence) addEvidence(graph, id, { source: flags.source, summary: flags.evidence });
       assertWriteValid(graph);
       saveGraph(pos[0], graph, `新增节点 ${id}（${label}）`, { resetLayout: true });
       console.log(`OK node add ${id} (v${graph.version})`);
@@ -405,15 +414,7 @@ async function main() {
         node.subordinate = String(flags.subordinate);
       }
       if (flags.archive) node.archived = true;
-      if (flags.source && flags.evidence) {
-        node.evidence = node.evidence || [];
-        node.evidence.push({
-          id: `ev-${node.id}-${node.evidence.length + 1}`,
-          source: String(flags.source),
-          summary: String(flags.evidence),
-          author: 'agent'
-        });
-      }
+      if (flags.source && flags.evidence) addEvidence(graph, node.id, { source: flags.source, summary: flags.evidence });
       assertWriteValid(graph);
       saveGraph(pos[0], graph, `更新节点 ${node.id} 状态为 ${node.status}`);
       console.log(`OK node set-status ${node.id} -> ${node.status} (v${graph.version})`);
@@ -515,19 +516,13 @@ async function main() {
     const { pos, flags } = parseFlags(argv.slice(2));
     if (sub !== 'add' || !pos[0] || !pos[1]) fail('用法：evidence add <file> <nodeId> --source <来源> --summary <摘要>');
     const { graph } = loadGraph(pos[0]);
-    const node = graph.nodes.find((n) => n.id === pos[1]);
-    if (!node) fail(`找不到节点：${pos[1]}`);
-    node.evidence = node.evidence || [];
-    const evId = `ev-${node.id}-${node.evidence.length + 1}`;
-    node.evidence.push({
-      id: evId,
-      source: requireFlag(flags, 'source', '证据来源'),
-      summary: requireFlag(flags, 'summary', '事实摘要'),
-      author: flags.author && flags.author !== true ? String(flags.author) : 'agent'
+    const ev = addEvidence(graph, pos[1], {
+      source: flags.source, summary: flags.summary, supportsEdge: flags['supports-edge'],
+      author: typeof flags.author === 'string' ? flags.author : 'agent'
     });
     assertWriteValid(graph);
-    saveGraph(pos[0], graph, `为 ${node.id} 补充证据 ${evId}`);
-    console.log(`OK evidence add ${evId} -> ${node.id} (v${graph.version})`);
+    saveGraph(pos[0], graph, `为 ${pos[1]} 补充证据 ${ev.id}`);
+    console.log(`OK evidence add ${ev.id} -> ${pos[1]} (v${graph.version})`);
     return;
   }
 
@@ -707,6 +702,7 @@ async function main() {
     const outPath = flags.out && flags.out !== true
       ? resolve(String(flags.out))
       : join(dir, `${graph.id}-v${graph.version}.png`);
+    assertWritableOutput(outPath);
     mkdirSync(dirname(outPath), { recursive: true });
     const { startServer } = await import('./serve.mjs');
     const srv = await startServer({ graphPath: abs, port: 0, writeLiveFile: false });
@@ -777,10 +773,8 @@ async function main() {
     }
     if (sub === 'freeze') {
       if (!pos[0]) fail('用法：kb freeze <project> --solution <方案> --criteria <验收标准>');
-      const solution = requireFlag(flags, 'solution', '锁定的解决方案');
-      const criteria = requireFlag(flags, 'criteria', '事后判定约束是否解除的验收标准');
-      const forceReason = flags['force-reason'] && flags['force-reason'] !== true ? String(flags['force-reason']) : '';
-      const res = kbFreeze({ project: pos[0], solution, criteria, forceReason });
+      const res = kbFreeze({ project: pos[0], solution: flags.solution, criteria: flags.criteria, forceReason: flags['force-reason'] });
+      console.log([res.basis.summary, ...res.basis.lines].join('\n'));
       if (!flags['no-snapshot']) {
         const chromePaths = [
           '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -790,7 +784,7 @@ async function main() {
         if (chromeBin) {
           const pngPath = join(res.epochDir, 'snapshot.png');
           const { startServer } = await import('./serve.mjs');
-          const srv = await startServer({ graphPath: join(res.epochDir, 'graph.json'), port: 0, writeLiveFile: false });
+          const srv = await startServer({ graphPath: draftGraphPath(pos[0]), snapshotEpoch: res.epochId, writeLiveFile: false });
           try {
             await capturePng(chromeBin, srv.url, pngPath);
           } catch {} finally {

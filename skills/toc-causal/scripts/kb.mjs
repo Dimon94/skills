@@ -4,12 +4,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
-  META_CHANGE, activeNodes, computeUdeCoverage, createEmptyGraph, draftProject,
-  loadGraph, recordChange, saveGraph, validateGraph
+  META_CHANGE, activeNodes, assessGraph, assessFreeze, assertDistinctPremises, createEmptyGraph, draftProject,
+  formatBasis, loadGraph, lockedNodes, matchesFrozenAssessment, nextEvidenceId, recordChange, saveGraph
 } from './lib.mjs';
-import { encodeJson, withProjectLock, writeJsonAtomic } from './project-files.mjs';
+import { encodeJson, frozenEpoch, withProjectLock, writeJsonAtomic } from './project-files.mjs';
 import { exportMarkdown } from './export-md.mjs';
 
 export const CONFIG_FILE = join(homedir(), '.config', 'toc-causal', 'config.json');
@@ -136,8 +136,8 @@ export function kbInit({ project: input, title, goal, fromGraph }) {
     graph = createEmptyGraph({ id: project, title, goal });
   }
 
-  mkdirSync(join(pDir, 'epochs'), { recursive: true });
   saveGraph(dPath, graph);
+  mkdirSync(join(pDir, 'epochs'), { recursive: true });
   const index = {
     project,
     title: graph.title,
@@ -160,39 +160,16 @@ export function kbFreeze(options) {
 
 const constraintLabels = constraints => constraints.map(n => `${n.id}:${n.label}`);
 
-function lockedNodes(graph) {
-  const active = activeNodes(graph);
-  return {
-    constraints: active.filter(n => n.kind === 'core_problem').map(n => ({
-      id: n.id, label: n.label, status: n.status, constraintType: n.constraintType || null
-    })),
-    injections: active.filter(n => n.kind === 'injection').map(n => ({
-      id: n.id, label: n.label, status: n.status, subordinate: n.subordinate || ''
-    }))
-  };
-}
-
-function freeze({ solution, criteria, forceReason = '' }, { pDir, idxPath, index }, replace) {
-  const dPath = join(pDir, 'draft', 'graph.json');
-  const { graph } = loadGraph(dPath);
-
-  const errs = validateGraph(graph);
-  const { constraints, injections } = lockedNodes(graph);
-  const cov = computeUdeCoverage(graph);
-
-  if (constraints.length === 0) errs.push('冻结门禁失败：至少需要 1 个活跃的核心卡点（core_problem）。');
-  if (injections.length === 0) errs.push('冻结门禁失败：至少需要 1 个活跃的破局动作（injection）。');
-  if (!solution || !String(solution).trim()) errs.push('冻结门禁失败：缺少必填 --solution（锁定的解决方案）。');
-  if (!criteria || !String(criteria).trim()) errs.push('冻结门禁失败：缺少必填 --criteria（事后判定约束是否解除的验收标准）。');
-  if (cov.totalUdes > 0 && cov.coreCount > 0 && cov.ratio < 0.7 && !String(forceReason || '').trim()) {
-    const pct = Math.round(cov.ratio * 100);
-    errs.push(
-      `冻结门禁失败：核心卡点仅覆盖 ${cov.coveredUdes}/${cov.totalUdes}（${pct}%）项表层痛点（要求 ≥70%，未覆盖：${cov.uncoveredIds.join(', ')}）；请继续深挖共同根因，或传 --force-reason 留痕例外。`
-    );
+// 在项目写锁内重读工作稿。所有拒绝均先于纪元目录、截图和索引发布。
+function freeze(options, { pDir, idxPath, index }, replace) {
+  const { graph } = loadGraph(join(pDir, 'draft', 'graph.json'));
+  const { relations, ...assessment } = assessGraph(graph);
+  const gate = assessFreeze(assessment, options);
+  const basis = formatBasis(graph, assessment, { freeze: gate });
+  if (gate.decision !== 'ready') {
+    throw new Error([`项目 ${index.project} 无法冻结现状基线`, basis.summary, ...basis.lines].join('\n'));
   }
-  if (errs.length) {
-    throw new Error(`无法冻结现状基线：\n${errs.map((e) => '  - ' + e).join('\n')}`);
-  }
+  const { constraints, injections, udeCoverage, ...judgment } = assessment;
 
   const nextNum = index.epochs.length + 1;
   const epochId = `epoch-${String(nextNum).padStart(3, '0')}`;
@@ -210,12 +187,13 @@ function freeze({ solution, criteria, forceReason = '' }, { pDir, idxPath, index
     frozenAt: now,
     supersedes,
     graphVersion: graph.version,
-    udeCoverage: cov,
-    forceReason: String(forceReason || '').trim() || null,
+    udeCoverage,
+    assessment: judgment,
+    forceReason: gate.forceReason,
     constraints,
     injections,
-    solution: String(solution).trim(),
-    criteria: String(criteria).trim(),
+    solution: gate.solution,
+    criteria: gate.criteria,
     verifications: [],
     verification: null
   };
@@ -230,7 +208,7 @@ function freeze({ solution, criteria, forceReason = '' }, { pDir, idxPath, index
     `> **验收标准（PDCA）**：${record.criteria}`,
     ''
   ].join('\n');
-  writeFileSync(join(epochDir, 'summary.md'), header + '\n' + exportMarkdown(graph), 'utf8');
+  writeFileSync(join(epochDir, 'summary.md'), header + '\n' + exportMarkdown(graph, relations), 'utf8');
 
   index.title = graph.title;
   index.goal = graph.goal;
@@ -249,7 +227,7 @@ function freeze({ solution, criteria, forceReason = '' }, { pDir, idxPath, index
     outcome: null
   });
   replace(idxPath, index);
-  return { epochId, epochDir, record, index };
+  return { epochId, epochDir, record, index, basis };
 }
 
 /** @typedef {{verifiedAt:string, outcome:'resolved'|'unresolved', evidence:string, note:string}} Verification */
@@ -318,7 +296,7 @@ export function listVerifications({ project, epochId }) {
   return consistentRead(projectDir(project), state => readHistory(state, findEpoch(state.index, epochId)).history);
 }
 
-function deriveDraft(frozenGraph, draft, record, verification) {
+function deriveDraft(frozenGraph, draft, record, verification, { replayLegacy = false } = {}) {
   const { id: targetId } = record;
   const { outcome, verifiedAt: now } = verification;
   const nextDraft = structuredClone(frozenGraph);
@@ -338,7 +316,7 @@ function deriveDraft(frozenGraph, draft, record, verification) {
         n.archived = true;
         n.evidence = n.evidence || [];
         n.evidence.push({
-          id: `ev-verify-${targetId}`,
+          id: replayLegacy ? `ev-verify-${targetId}` : nextEvidenceId(nextDraft, `ev-verify-${targetId}`),
           source: `${targetId} 验真(resolved)`,
           summary: verification.evidence,
           author: 'agent'
@@ -393,7 +371,7 @@ function readFrozenGraph(pDir, record) {
   if (!Array.isArray(graph?.nodes) || !Array.isArray(graph.edges) || graph.version !== record.graphVersion) throw invalid();
   const { constraints, injections } = lockedNodes(graph);
   if (!constraints.length || !injections.length || !isDeepStrictEqual(constraints, record.constraints) ||
-      !isDeepStrictEqual(injections, record.injections)) throw invalid();
+      !isDeepStrictEqual(injections, record.injections) || !matchesFrozenAssessment(graph, record)) throw invalid();
   return graph;
 }
 
@@ -401,7 +379,7 @@ function readFrozenGraph(pDir, record) {
 function legacyFingerprint(frozen, draft, record, verification) {
   const at = draft.history[frozen.history.length]?.at;
   if (!validTime(at)) throw draftConflict(record.project);
-  const original = deriveDraft(frozen, frozen, record, verification);
+  const original = deriveDraft(frozen, frozen, record, verification, { replayLegacy: true });
   original.history.at(-1).at = at;
   if (verification.outcome === 'resolved' && !isDeepStrictEqual(original.edges, draft.edges)) {
     const archived = new Set(record.constraints.map(n => n.id));
@@ -468,11 +446,12 @@ function appendVerification(state, meta, observation, replace) {
   const { pDir, index } = state;
   const epoch = readHistory(state, meta);
   const { paths, record, history, raw } = epoch;
+  const frozen = readFrozenGraph(pDir, record);
   const key = observationKey(observation);
   const prior = history.find(v => observationKey(v) === key);
   if (prior) return prior;
 
-  const frozen = readFrozenGraph(pDir, record);
+  assertDistinctPremises(frozen);
   const draftText = optional(paths.draft);
   const draft = parse(draftText, paths.draft);
   checkDraft(index, draft, frozen, epoch);
@@ -513,10 +492,12 @@ export function kbVerify({ project, epochId, outcome, evidence, note = '' }) {
     if (existsSync(pending)) {
       const { plan, hash } = parse(read(pending), pending) ?? {};
       if (!plan || hash !== sha256(JSON.stringify(plan)) || plan.epochId !== targetId ||
-          !sameProject(plan.next?.index?.project, pDir) || plan.next.index.currentEpoch !== targetId) {
+          !sameProject(plan.next?.index?.project, pDir) || plan.next.index.currentEpoch !== targetId ||
+          plan.next.record?.id !== targetId) {
         throw new Error(`项目 ${project} 提交凭据冲突，请核对 ${pending}。`);
       }
       if (observationKey(plan.next.receipt) !== observationKey(observation)) throw pendingError(project);
+      assertDistinctPremises(readFrozenGraph(pDir, plan.next.record));
       publish(pDir, plan, replace, true);
       verification = plan.next.receipt;
       index = plan.next.index;
@@ -532,7 +513,10 @@ function snapshot(pDir, index, epochId) {
   const meta = findEpoch(index, epochId);
   const { record, history } = readHistory({ pDir, index }, meta);
   const { verifications, ...summary } = record;
-  return { graph: readFrozenGraph(pDir, record), record: { ...summary, verification: history.at(-1) ?? null } };
+  // 沿用原记录里的约束、动作和覆盖，缺失的历史判断不可用当前规则补算。
+  const { constraints, injections, udeCoverage } = record;
+  const assessment = record.assessment ? { ...record.assessment, constraints, injections, udeCoverage } : null;
+  return { graph: readFrozenGraph(pDir, record), record: { ...summary, assessment, verification: history.at(-1) ?? null } };
 }
 
 export function readProjectEpochs(graphPath, epochId) {
@@ -545,6 +529,16 @@ export function readProjectEpochs(graphPath, epochId) {
 
 export function loadEpochSnapshot(pDir, epochId) {
   return consistentRead(pDir, ({ index }) => snapshot(pDir, index, epochId));
+}
+
+// 直接打开冻结图与从草稿切换到历史共用同一份判断，包括未记录的旧纪元。
+export function readGraphView(path) {
+  const abs = resolve(path);
+  const epoch = frozenEpoch(abs);
+  if (!epoch || basename(epoch.file) !== 'graph.json') return loadGraph(abs);
+  const view = loadEpochSnapshot(epoch.pDir, epoch.epochId);
+  if (!view) throw new Error(`未登记的纪元 ${epoch.epochId}，请核对 ${epoch.pDir} 的项目索引。`);
+  return { abs, dir: dirname(abs), ...view };
 }
 
 export function formatKbStatus(project) {

@@ -34,7 +34,7 @@ export function buildMermaid(graph, relations = analyzeRelations(graph)) {
   }
 
   for (const { edge: e, state } of relations.values()) {
-    if (state === 'review') continue;
+    if (state !== 'single' && state !== 'joint') continue;
     const targetNode = active.find((n) => n.id === e.to);
     const isRisk = targetNode && targetNode.kind === 'nbr';
     if (state === 'joint') {

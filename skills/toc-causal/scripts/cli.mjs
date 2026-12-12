@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 const execFileAsync = promisify(execFile);
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,22 @@ import {
 } from './kb.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+async function capturePng(chromeBin, url, outPath) {
+  // With an empty HOME, Chrome otherwise prompts to create a macOS login keychain.
+  const profile = mkdtempSync(join(tmpdir(), 'toc-snapshot-'));
+  try {
+    await execFileAsync(chromeBin, [
+      '--headless=new', '--disable-gpu', '--hide-scrollbars',
+      '--window-size=1440,900', '--virtual-time-budget=2000',
+      `--user-data-dir=${profile}`,
+      ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
+      `--screenshot=${outPath}`, `${url}/?snapshot=1`
+    ], { timeout: 15000 });
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
 
 function parseFlags(args) {
   const pos = [];
@@ -665,15 +682,7 @@ async function main() {
     const { startServer } = await import('./serve.mjs');
     const srv = await startServer({ graphPath: abs, port: 0, writeLiveFile: false });
     try {
-      await execFileAsync(chromeBin, [
-        '--headless=new',
-        '--disable-gpu',
-        '--hide-scrollbars',
-        '--window-size=1440,900',
-        '--virtual-time-budget=2000',
-        `--screenshot=${outPath}`,
-        `${srv.url}/?snapshot=1`
-      ], { timeout: 15000 });
+      await capturePng(chromeBin, srv.url, outPath);
     } finally {
       await new Promise((r) => srv.server.close(r));
     }
@@ -746,11 +755,7 @@ async function main() {
           const { startServer } = await import('./serve.mjs');
           const srv = await startServer({ graphPath: join(res.epochDir, 'graph.json'), port: 0, writeLiveFile: false });
           try {
-            await execFileAsync(chromeBin, [
-              '--headless=new', '--disable-gpu', '--hide-scrollbars',
-              '--window-size=1440,900', '--virtual-time-budget=2000',
-              `--screenshot=${pngPath}`, `${srv.url}/?snapshot=1`
-            ], { timeout: 15000 });
+            await capturePng(chromeBin, srv.url, pngPath);
           } catch {} finally {
             await new Promise((r) => srv.server.close(r));
           }

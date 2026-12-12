@@ -539,22 +539,43 @@ function indexTransitions({ transitions, issues }, specDisplay) {
   }
 }
 
-const NEGATION = /禁止|不得|不能|不可|不应|不会|不准|不要|不以|无法|并非|勿/;
+const NEGATION = /不允许|禁止|不得|不能|不可|不应|不会|不准|不要|不以|无需|无法|并非|勿/;
+const QUOTED = /「([^」]*)」|“([^”]*)”|"([^"]*)"/g;
 
-// 退出码从「以 N 退出」向前逐个分句找第一个点名状态的分句：唯一已声明状态才绑定；
+// 分句点名的状态：带引号时引号内全文必须精确等于某个已声明状态名，否则整句不绑定；
+// 不带引号时按名字子串找，被更长的已声明名字覆盖的短名不算，出现「非<名字>」视同否定。
+// 返回 undefined 表示本分句没点名，继续向前找；null 表示点了名但不能绑定。
+function clauseState(clause, labels) {
+  const quoted = [...clause.matchAll(QUOTED)].map((m) => m[1] ?? m[2] ?? m[3]);
+  if (quoted.length) {
+    const ids = new Set(quoted.flatMap((name) => [...(labels.get(name) ?? [undefined])]));
+    return ids.size === 1 && !ids.has(undefined) ? [...ids][0] : null;
+  }
+  const spans = [];
+  for (const [label, ids] of labels) {
+    for (let at = clause.indexOf(label); at >= 0; at = clause.indexOf(label, at + 1)) spans.push({ at, end: at + label.length, label, ids });
+  }
+  const own = spans.filter((s) => !spans.some((o) => o !== s && o.label.length > s.label.length && o.at <= s.at && o.end >= s.end));
+  if (!own.length) return undefined;
+  if (own.some(({ at }) => clause[at - 1] === '非')) return null;
+  const ids = new Set(own.flatMap(({ ids }) => [...ids]));
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
+// 退出码从「以 N 退出」向前逐个分句找第一个点名状态的分句，不越过分号；唯一已声明状态才绑定；
 // 途经否定、点到未声明名字或多个状态时不绑定。
-function ruleOutcomes(rule, text, names) {
+function ruleOutcomes(rule, text, labels) {
   const outcomes = [];
   for (const [raw] of text.matchAll(/[^。！？.!?]+[。！？.!?]?/g)) {
     let start = 0;
     for (const exit of raw.matchAll(/以\s*(\d+)\s*退出/g)) {
-      const clauses = raw.slice(start, exit.index).split(/[；;，,]/).reverse();
+      const clauses = raw.slice(start, exit.index).split(/[；;]/).pop().split(/[，,]/).reverse();
       start = exit.index + exit[0].length;
       for (const clause of clauses) {
         if (NEGATION.test(clause)) break;
-        const hits = new Set(names.filter(([label]) => clause.includes(label)).map(([, id]) => id));
-        if (hits.size === 1) outcomes.push({ state: [...hits][0], exitCode: Number(exit[1]), rule, raw });
-        if (hits.size || /[「“"]/.test(clause)) break;
+        const state = clauseState(clause, labels);
+        if (state) outcomes.push({ state, exitCode: Number(exit[1]), rule, raw });
+        if (state !== undefined) break;
       }
     }
   }
@@ -589,7 +610,11 @@ function projectBusinessFlow(section, specDisplay) {
   for (const { id, line, raw } of flow.states) {
     if (!reached.has(id)) flow.issues.push({ kind: 'unreachable', line, raw });
   }
-  const names = flow.states.filter(({ id, label }) => label !== id).map(({ id, label }) => [label, id]);
+  const labels = new Map();
+  // 只有 state "名字" as id 显式声明过的状态名参与匹配（raw 是声明行），名字与 id 相同也算。
+  for (const { id, label, raw } of flow.states) {
+    if (/^state\s+"/.test(raw)) labels.set(label, (labels.get(label) ?? new Set()).add(id));
+  }
   const rules = [];
   const outcomes = [];
   let inCode = false;
@@ -600,21 +625,24 @@ function projectBusinessFlow(section, specDisplay) {
     const raw = line.replace(/^[-*]\s*/, '');
     rules.push(raw);
     const [, id, body] = /^(R\d+)\b\s*[:：]?\s*([\s\S]*)$/.exec(raw);
-    if (!inCode) outcomes.push(...ruleOutcomes(id, body, names));
+    if (!inCode) outcomes.push(...ruleOutcomes(id, body, labels));
   }
   flow.outcomes = agreedOutcomes(outcomes);
   return { businessFlowMermaid, transitions, businessFlow: flow, rules };
 }
 
-// IN: 服务传当前已加载的 plan，独立调用读取同目录 plan.json。specDisplay 只覆盖展示文字。
+// IN: 服务传当前已加载的 plan。独立调用时默认草稿读同目录 plan.json，归档草稿 spec-draft-vN.md
+// 只读同版本 plan-vN.json（没有就不带 specDisplay），绝不读当前 plan.json。specDisplay 只覆盖展示文字。
 // OUT: transitions 保留首个 Mermaid 块的标签。businessFlow 的行号从草稿第 1 行算，孤立的 plan 编号用 0；
 // sectionLine 是 Business Flow 标题行，source 是本节原文，states[].raw 是状态首次出现的原文行。
 // TEST: repo://skills/smyw/tests/wireflow-spec.test.mjs
 export function projectSpecDraft(planDir, specFileOrPlan = 'spec-draft.md', plan = null) {
   const specFile = typeof specFileOrPlan === 'string' ? specFileOrPlan : 'spec-draft.md';
   let activePlan = typeof specFileOrPlan === 'object' ? specFileOrPlan : plan;
-  if (!activePlan && planDir && existsSync(join(planDir, 'plan.json'))) {
-    activePlan = readPlanJson(join(planDir, 'plan.json')).plan;
+  const archived = /^spec-draft-(v[1-9]\d*)\.md$/.exec(specFile);
+  const planFile = archived ? `plan-${archived[1]}.json` : specFile === 'spec-draft.md' ? 'plan.json' : null;
+  if (!activePlan && planDir && planFile && existsSync(join(planDir, planFile))) {
+    activePlan = readPlanJson(join(planDir, planFile)).plan;
   }
   const path = planDir && join(planDir, specFile);
   return projectMarkdown(path && existsSync(path) ? readFileSync(path, 'utf8') : '', activePlan?.specDisplay);

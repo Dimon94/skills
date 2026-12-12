@@ -388,6 +388,43 @@ test('DD-853 退出码只绑紧邻分句里的状态，否定句不绑定', (t) 
   assert.deepEqual(outcomes('「本批通过」禁止以 1 退出。'), []);
 });
 
+test('DD-853 退出码证据精确匹配：否定、跨分号、未知状态名与「非」都不绑定', (t) => {
+  const raw = '只有「本批通过」让入口以 0 退出；「本批失败」以 1 退出，「本批无效」以 2 退出。';
+  const outcomes = (text) => project(t, m5.replace(raw, text)).businessFlow.outcomes.map(({ state, exitCode }) => state + '=' + exitCode);
+  assert.deepEqual(outcomes(raw), ['passed=0', 'failed=1', 'invalid=2']);
+  assert.deepEqual(outcomes('进入「本批通过」时，入口以 0 退出。'), ['passed=0']);
+  for (const word of ['不允许', '禁止', '不得', '不能', '不可', '不以', '不应', '无需']) {
+    assert.deepEqual(outcomes(`「本批通过」${word}以 1 退出。`), [], word);
+  }
+  assert.deepEqual(outcomes('「本批通过」记录日志；其他状态以 1 退出。'), []);
+  assert.deepEqual(outcomes('「本批通过」记录日志;其他状态以 1 退出。'), []);
+  assert.deepEqual(outcomes('「本批失败待复核」以 1 退出。'), []);
+  assert.deepEqual(outcomes('“本批失败待复核”以 1 退出。'), []);
+  assert.deepEqual(outcomes('非本批失败以 1 退出。'), []);
+});
+
+test('DD-853 显式声明的同名状态也能绑定退出码', (t) => {
+  const draft = ['## Business Flow', '```mermaid', 'stateDiagram-v2', 'state "done" as done', '[*] --> done: T1 完成', '```', '- R1：「done」以 0 退出。'].join('\n');
+  assert.deepEqual(project(t, draft).businessFlow.outcomes.map(({ state, exitCode }) => [state, exitCode]), [['done', 0]]);
+  const implicit = draft.replace('state "done" as done\n', '');
+  assert.deepEqual(project(t, implicit).businessFlow.outcomes, []);
+});
+
+test('DD-853 独立读取历史草稿只用同版 plan，不碰当前 plan.json', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'smyw-archive-draft-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'spec-draft-v1.md'), m5);
+  writeFileSync(join(dir, 'plan.json'), '{');
+  const plain = projectSpecDraft(dir, 'spec-draft-v1.md').businessFlow.transitions.find(({ key }) => key === 'T1');
+  assert.equal(plain.display.source, 'raw');
+  writeFileSync(join(dir, 'plan.json'), JSON.stringify({ ...m5Plan, specDisplay: { T1: { title: '当前版标题' } } }));
+  assert.equal(projectSpecDraft(dir, 'spec-draft-v1.md').businessFlow.transitions.find(({ key }) => key === 'T1').display.source, 'raw');
+  writeFileSync(join(dir, 'plan-v1.json'), JSON.stringify({ ...m5Plan, version: 1, specDisplay: { T1: { title: '首版标题' } } }));
+  assert.equal(projectSpecDraft(dir, 'spec-draft-v1.md').businessFlow.transitions.find(({ key }) => key === 'T1').display.title, '首版标题');
+  writeFileSync(join(dir, 'spec-draft.md'), m5);
+  assert.equal(projectSpecDraft(dir).businessFlow.transitions.find(({ key }) => key === 'T1').display.title, '当前版标题');
+});
+
 test('DD-853 旧 rules 保留含 U+2028 的规则原文', (t) => {
   const { rules } = project(t, '## Business Flow\n- R1：通过后 必须签字\n');
   assert.deepEqual(rules, ['R1：通过后 必须签字']);

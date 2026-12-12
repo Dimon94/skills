@@ -915,6 +915,9 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
   min-width: min(140px, 100%); box-sizing: border-box; max-width: 100%; padding: 9px 16px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--panel); color: var(--text); font: 600 13px/18px var(--font); text-align: center;
 }
+/* 窄列里的长标识与中文名在盒内换行，不顶出列宽；同层终态盒拉到同一底线。 */
+.vflow .vf-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.vf-dest > .vf-state { flex-grow: 1; }
 .vflow .vf-state.hub { background: #EAF3FF; border-color: #9CC7F5; color: #0B6BCB; }
 .vflow .vf-state.out-ok { background: #EAF8F0; border-color: #8FD5AE; color: #0B7A41; }
 .vflow .vf-state.out-bad { background: #FDEEEB; border-color: #F2A595; color: #C23111; }

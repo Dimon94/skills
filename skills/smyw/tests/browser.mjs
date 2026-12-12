@@ -616,7 +616,7 @@ try {
     await send('Page.navigate', { url });
     await waitFor(`!!window.smyw && document.readyState === 'complete'`);
     await evalJs(`(async () => { await document.fonts.ready; window.smyw.setTab('spec'); })()`);
-    await waitFor(`!!document.querySelector('.vflow [data-spec-target="entry"], .vflow[data-flow-status="raw-only"]')`);
+    await waitFor(`!!document.querySelector('.vflow .vf-entry, .vflow[data-flow-status="raw-only"]')`);
   };
   const serveSpec = async (name, draft, plan) => {
     const dir = join(work, name);
@@ -761,7 +761,9 @@ try {
         if (!near(t.c, centres[i])) fail.push('分叉 ' + f + ' 第 ' + (i + 1) + ' 列刻度 ' + t.c.toFixed(2) + ' 偏离列心 ' + centres[i].toFixed(2));
         if (!near(t.b, R(cells[i]).y, 1)) fail.push('分叉 ' + f + ' 第 ' + (i + 1) + ' 列刻度未接到列顶');
       });
+      const spanStyle = span && getComputedStyle(span);
       if (!span) fail.push('分叉 ' + f + ' 缺横梁');
+      else if (spanStyle.borderTopStyle === 'none' || !(parseFloat(spanStyle.borderTopWidth) > 0)) fail.push('分叉 ' + f + ' 横梁不可见');
       else if (ticks.length) {
         const s = R(span);
         entry.span = [s.x, s.r];
@@ -904,6 +906,12 @@ try {
       await evalJs(`document.querySelectorAll('.vflow .vf-span').forEach((el) => el.remove())`);
       const { fail } = await evalJs(judgeLines);
       assert.ok(fail.some((f) => f.includes('缺横梁')), JSON.stringify(fail));
+      await openSpec(spec.url, 1639, 884);
+      await evalJs(`document.querySelectorAll('.vflow .vf-span').forEach((el) => { el.style.borderTopStyle = 'none'; })`);
+      assert.ok((await evalJs(judgeLines)).fail.some((f) => f.includes('横梁不可见')));
+      await openSpec(spec.url, 1639, 884);
+      await evalJs(`document.querySelectorAll('.vflow .vf-span').forEach((el) => { el.style.borderTopWidth = '0px'; })`);
+      assert.ok((await evalJs(judgeLines)).fail.some((f) => f.includes('横梁不可见')));
     } finally {
       await closeSpec(spec);
     }
@@ -970,6 +978,52 @@ try {
       }
     } finally {
       await closeSpec(spec);
+    }
+  });
+
+  // 六列入口落在两侧栏展开后的窄中栏：名字盒不互相压住、不顶出横向滚动，同层终态底线一致。
+  const judgeSixColumns = `(() => {
+    const flow = document.querySelector('.vflow');
+    const all = (sel) => [...flow.querySelectorAll(sel)].map((el) => el.getBoundingClientRect());
+    const names = all('.vf-name');
+    const bottoms = all('.vf-state').map((r) => r.bottom);
+    const sidebars = ['.f-panel.f-left', '.f-panel.f-right'].map((s) => document.querySelector(s)).map((p) => p && !p.classList.contains('collapsed') ? Math.round(p.getBoundingClientRect().width) : 0);
+    return {
+      count: names.length,
+      sidebars,
+      overlap: Math.max(0, ...names.slice(1).map((r, i) => names[i].right - r.left)),
+      overflow: flow.scrollWidth - flow.clientWidth,
+      spread: Math.max(...bottoms) - Math.min(...bottoms),
+    };
+  })()`;
+
+  await test('DD-853 六列长英文标识与多行中文状态名：不重叠、不溢出、终态底线对齐', async () => {
+    const six = (states, decl = []) => ['## Business Flow', '```mermaid', 'stateDiagram-v2', ...decl,
+      ...states.map((id, i) => `[*] --> ${id}: T${i + 1} 入口${i + 1}`), '```'].join('\n');
+    const cn = ['已发布', '等待审核', '待执行', '待确认', '已关闭', '等待负责人确认结果'];
+    const cases = [
+      ['camel', six([1, 2, 3, 4, 5, 6].map((i) => 'awaitingConfirmation' + i))],
+      ['snake', six([0, 1, 2, 3, 4, 5].map((i) => `stage_${i}_pending_review`))],
+      ['cn', six(cn.map((_, i) => 'a' + i), cn.map((label, i) => `state "${label}" as a${i}`))],
+    ];
+    for (const [name, draft] of cases) {
+      const { spec } = await serveSpec('spec-six-' + name, draft, { id: 'spec-six-' + name, title: '六列', version: 1, pages: [] });
+      try {
+        await openSpec(spec.url, 1280, 800);
+        const geo = await evalJs(judgeSixColumns);
+        assert.equal(geo.count, 6);
+        assert.ok(geo.sidebars.every((w) => w >= 200), '侧栏未展开 ' + geo.sidebars);
+        assert.equal(geo.overlap, 0, name + ' 名字重叠 ' + JSON.stringify(geo));
+        assert.equal(geo.overflow, 0, name + ' 横向溢出 ' + JSON.stringify(geo));
+        assert.ok(geo.spread <= 2, name + ' 终态底边差 ' + JSON.stringify(geo));
+        const boxes = await evalJs(judgeBoxes);
+        assert.deepEqual(boxes.fail, [], JSON.stringify(boxes.nodes));
+        const lines = await evalJs(judgeLines);
+        assert.deepEqual(lines.fail, []);
+        await shoot(`six-long-${name}-1280x800`, { viewport: [1280, 800], geo, lines: lines.lines, ...boxes });
+      } finally {
+        await closeSpec(spec);
+      }
     }
   });
 

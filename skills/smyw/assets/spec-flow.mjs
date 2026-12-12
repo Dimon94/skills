@@ -71,7 +71,7 @@ function flowLine(flow) {
   return lines.length ? Math.min(...lines) : flow.sectionLine > 0 ? flow.sectionLine : 0;
 }
 
-// 目标的 key 与 line 必须指向同一行原文；对不上就拒绝，不猜。有起始转移时入口只认这些行。
+// 目标的 key 与 line 必须指向同一行原文；对不上就拒绝，不猜。入口只认起始转移行，没有起始转移就不可选。
 export function resolveTarget(flow, { kind, key, line }) {
   if (!(line > 0)) return false;
   const at = (edges) => edges.some((edge) => edge.line === line);
@@ -79,14 +79,14 @@ export function resolveTarget(flow, { kind, key, line }) {
   if (kind === 'flow') return key === 'flow' && line === flowLine(flow);
   if (kind === 'transition') return flow.transitions.some((edge) => edge.key === key && edge.line === line);
   if (kind === 'state') return flow.states.some((state) => state.id === key && state.line === line);
-  if (kind === 'entry') return key === '[*]' && (starts.length ? at(starts) : line === flowLine(flow));
+  if (kind === 'entry') return key === '[*]' && at(starts);
   if (kind === 'end') return key === '[*]' && at(flow.transitions.filter((edge) => edge.to === null));
   return false;
 }
 
 const outcomeTone = (code) => (code === 0 ? 'ok' : code === 1 ? 'bad' : 'warn');
 
-export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected, source = '', doc = globalThis.document } = {}) {
+export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected, source = flow?.source ?? '', doc = globalThis.document } = {}) {
   const targets = [];
   const drawn = [];
 
@@ -245,7 +245,9 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
 
   const starts = flow.transitions.filter((edge) => edge.from === null);
   const figure = h('div', { class: 'vf-fig' },
-    h('div', { class: 'vf-node' }, target('entry', '[*]', starts[0]?.line ?? flowLine(flow), { class: 'vf-entry' }, '开始')),
+    h('div', { class: 'vf-node' }, starts.length
+      ? target('entry', '[*]', starts[0].line, { class: 'vf-entry' }, '开始')
+      : h('span', { class: 'vf-entry', 'data-entry': 'none', title: '没有起始转移' }, '开始')),
     fork(null, null)
   );
   const unreachable = plan.unreachable.length

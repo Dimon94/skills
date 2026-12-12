@@ -262,3 +262,20 @@ test('DD-853 入口与整图目标只认真实行号', (t) => {
   targets('flow')[0].click();
   assert.equal(picks[0].line, text.sectionLine);
 });
+
+test('DD-853 没有起始转移时入口不可选，也不错绑到首条转移行', () => {
+  const flow = { status: 'projected', states: [{ id: 'a', label: 'a', line: 4 }], transitions: [{ from: 'a', to: 'a', key: 'T1', id: 'T1', event: '自检', line: 4, kind: 'self', raw: 'a --> a: T1 自检' }], outcomes: [], issues: [], sectionLine: 1 };
+  assert.equal(resolveTarget(flow, { kind: 'entry', key: '[*]', line: 4 }), false);
+  assert.equal(resolveTarget(flow, { kind: 'entry', key: '[*]', line: 1 }), false);
+  const { view, targets } = draw(flow);
+  assert.equal(targets('entry').length, 0);
+  assert.equal(view.cls('vf-entry').length, 1);
+  assert.deepEqual(targets('transition').map((n) => n.getAttribute('data-spec-key')), ['T1']);
+});
+
+test('DD-853 直接渲染 raw-only 投影也保留本节原文', (t) => {
+  const text = project(t, m5.replace(/## Business Flow[\s\S]*?(?=\n- R1)/, '## Business Flow\n仅人工复核，不自动放行。\n')).businessFlow;
+  const view = renderVerticalFlow(text, { doc });
+  assert.equal(view.cls('vf-source')[0]?.textContent, text.source);
+  assert.match(text.source, /仅人工复核，不自动放行。/);
+});

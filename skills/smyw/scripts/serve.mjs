@@ -10,10 +10,10 @@ import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { loadPlan, projectSpecDraft, stableKey } from './lib.mjs';
+import { loadPlan, stableKey } from './lib.mjs';
 import { startDaemon } from './daemon.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -87,16 +87,17 @@ function openBrowser(url) {
 }
 
 export async function startLiveServer(opts = {}) {
-  const loaded = loadPlan(opts.planPath);
+  const readReview = () => loadPlan(opts.planPath, { readLegacy: true });
+  const loaded = readReview();
   if (loaded.errors.length) {
     const err = new Error('plan.json 校验失败：\n' + loaded.errors.map((e) => '  ✖ ' + e).join('\n'));
     err.code = 'INVALID_PLAN';
     throw err;
   }
 
-  let currentPlan = loaded.plan;
-  const planPath = loaded.planPath;
-  const planDir = loaded.planDir;
+  let { plan: currentPlan, spec } = loaded;
+  const { planPath, planDir, specFile } = loaded;
+  const review = () => ({ plan: currentPlan, spec, rev });
   const planKey = stableKey(currentPlan.id || planPath);
   const liveFile = join(planDir, '.live.json');
   const inboxDir = join(planDir, '.live-inbox');
@@ -174,7 +175,7 @@ export async function startLiveServer(opts = {}) {
     activeBaseVersion = lastVersion;
     // A disk write can precede both pickup and the debounced watcher.
     try {
-      const next = loadPlan(planPath);
+      const next = readReview();
       if (!next.errors.length) activeBaseVersion = Number(next.plan.version) || lastVersion;
     } catch {}
     activeEditIds = new Set(item.editIds || []);
@@ -384,7 +385,6 @@ export async function startLiveServer(opts = {}) {
     return false;
   }
 
-  // Watch ONLY plan.json and referenced patch/css/html files (never target app/node_modules)
   const watchedMap = new Map();
   let watchDebounce = null;
   function scheduleReload(reason) {
@@ -394,7 +394,7 @@ export async function startLiveServer(opts = {}) {
     }, 140);
   }
   function syncWatchers() {
-    const wanted = new Set([planPath]);
+    const wanted = new Set([planDir]);
     for (const pg of Array.isArray(currentPlan.pages) ? currentPlan.pages : []) {
       if (pg && pg.patch) wanted.add(resolve(planDir, pg.patch));
       if (pg && pg.css) wanted.add(resolve(planDir, pg.css));
@@ -406,7 +406,11 @@ export async function startLiveServer(opts = {}) {
     for (const f of wanted) {
       if (watchedMap.has(f) || !existsSync(f)) continue;
       try {
-        const w = watch(f, (eventType) => {
+        const w = watch(f, (eventType, filename) => {
+          if (f === planDir) {
+            if (!filename || filename === basename(planPath) || filename === specFile) scheduleReload('file:' + (filename || f));
+            return;
+          }
           if (eventType === 'rename') {
             w.close();
             watchedMap.delete(f);
@@ -421,7 +425,7 @@ export async function startLiveServer(opts = {}) {
 
   function reloadFromDisk(reason = 'watch', beforeUpdate) {
     let next;
-    try { next = loadPlan(planPath); } catch (e) {
+    try { next = readReview(); } catch (e) {
       broadcast('plan_error', { errors: [e.message] });
       return { ok: false, changed: false, version: lastVersion, errors: [e.message] };
     }
@@ -432,11 +436,12 @@ export async function startLiveServer(opts = {}) {
     const nextVer = Number(next.plan.version) || lastVersion;
     beforeUpdate?.(nextVer);
     currentPlan = next.plan;
+    spec = next.spec;
     lastVersion = nextVer;
     rev++;
     syncWatchers();
     broadcast('plan_updated', {
-      plan: currentPlan, rev, version: nextVer, reason, approved: isApproved(),
+      ...review(), version: nextVer, reason, approved: isApproved(),
       inflightEditIds: busy ? [...activeEditIds] : []
     });
     return { ok: true, changed: true, version: nextVer, rev, errors: [] };
@@ -557,7 +562,7 @@ export async function startLiveServer(opts = {}) {
       // 1. smyw Review Shell & Internal Assets (/__smyw/*)
       if (p === '/__smyw' || p === '/__smyw/') {
         const tpl = readFileSync(join(assetsDir, 'shell.html'), 'utf8');
-        const boot = { plan: currentPlan, spec: projectSpecDraft(planDir), rev, token, key: planKey, savedEdits: loadSavedEdits(), driver };
+        const boot = { ...review(), token, key: planKey, savedEdits: loadSavedEdits(), driver };
         const html = tpl
           .replace('__TITLE__', () => escapeHtml((currentPlan.title || 'smyw') + ' · 变更预览'))
           .replace('__BOOT__', () => escJson(boot));
@@ -607,7 +612,7 @@ export async function startLiveServer(opts = {}) {
             version: lastVersion,
             rev,
             pendingCount: pendingInbox.length,
-            spec: projectSpecDraft(planDir),
+            spec,
             messages
           });
         }

@@ -78,7 +78,7 @@ function stripDaemonFlags(rawArgs) {
 }
 
 export async function startDaemon({ scriptPath, planPath, target, port, driver, rawArgs }) {
-  const loaded = loadPlan(planPath);
+  const loaded = loadPlan(planPath, { readLegacy: true });
   if (loaded.errors.length) {
     throw new Error('plan.json 校验失败：\n' + loaded.errors.map((e) => '  ✖ ' + e).join('\n'));
   }

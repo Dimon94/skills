@@ -61,7 +61,13 @@ function subThread(parent, gid, title, extra = {}) {
   return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: parent, worktreePath: '/wt/sub', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, providerInstanceId: 'codex', model: 'gpt-6.2-sol', ...extra };
 }
 
-function deliverUnsplit(h, mmf, issue = 'DD-778', thread = 'mmf-2') {
+function approveSpecSignoff(h, laneId = 'm2') {
+  h.run('escalate', '--id', laneId, '--kind', 'spec_signoff', '--preview', 'http://127.0.0.1:4321', '--no-proxy-decisions', '--reason', 'Spec 已对齐 Epic');
+  h.run('resolve', '--id', laneId);
+}
+
+function deliverUnsplit(h, mmf, issue = 'DD-778', thread = 'mmf-2', laneId = 'm2') {
+  approveSpecSignoff(h, laneId);
   h.runAs(thread, 'dispatch', '--spec', issue, '--waves', JSON.stringify([[issue]]));
   const args = ['--stage', 'dev', '--issue', issue, '--epic', 'DD-725'];
   const plan = h.runAs(thread, 'plan', ...args, '--task', 'backend', '--label', '整票开发').output;
@@ -289,7 +295,7 @@ test('MMF 待合入时继续巡检并可派合入子任务，独立 Fix 继续�
 test('set-stage done 先回收工作树再关 Issue；回收失败进 escalated 且 Issue 不前进', () => {
   const h = harness();
   deliverUnsplit(h, planAndRegisterMmf(h));
-  deliverUnsplit(h, planAndRegisterMmf(h, { id: 'm3', issue: 'DD-799', threadId: 'mmf-3', seq: '3', readOnly: true }), 'DD-799', 'mmf-3');
+  deliverUnsplit(h, planAndRegisterMmf(h, { id: 'm3', issue: 'DD-799', threadId: 'mmf-3', seq: '3', readOnly: true }), 'DD-799', 'mmf-3', 'm3');
   h.run('set-stage', '--id', 'm2', '--stage', 'done');
   h.run('set-stage', '--id', 'm3', '--stage', 'done');
   assert.deepEqual(h.calls.retire, ['/wt/a']);
@@ -312,7 +318,7 @@ test('连续自动回复第 4 次熔断，别的总控线程的 lane 只计数�
   assert.equal(tripped.output.reason, 'circuit_breaker');
 
   assert.equal(h.runAs('other', 'poll').output.other_threads, 1);
-  assert.throws(() => h.runAs('other', 'escalate', '--id', 'm2', '--reason', 'x'), /不归本线程/);
+  assert.throws(() => h.runAs('other', 'escalate', '--id', 'm2', '--kind', 'irreversible', '--reason', 'x'), /不归本线程/);
 
   h.runAs('new-owner', 'adopt', '--id', 'm2', '--from', EPIC_OWNER);
   assert.equal(h.runAs('new-owner', 'plan', '--stage', 'mmf', '--seq', '3', '--issue', 'DD-800', '--epic', 'DD-725', '--label', '后续切片').output.group.owner_thread, 'new-owner');
@@ -429,6 +435,8 @@ test('MMF 按真实子票核对开发派发，漏派、只读审查和其他 MMF
   h.deps.childIssues = () => ['DD-785', 'DD-786'];
   assert.equal(h.run('poll').output.needs_attention[0].dispatch_needed, true);
   const wave = (...waves) => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify(waves));
+  assert.throws(() => wave(['DD-785'], ['DD-786']), /spec_signoff/);
+  approveSpecSignoff(h, 'm2');
   const close = (stage) => h.run('set-stage', '--id', 'm2', '--stage', stage);
   assert.throws(() => close('awaiting_merge'), /dispatch/);
   assert.throws(() => wave(['DD-785']), /DD-786/);
@@ -502,4 +510,82 @@ test('补登记用首轮的提示与选定模型，后续切换模型仍保留�
   } finally {
     db.close();
   }
+});
+
+test('Escalation Policy 强制 --kind 分类；spec_signoff 要求预览地址与代决摘要，且阻断未放行的 dispatch', () => {
+  const h = harness();
+  planAndRegisterMmf(h);
+
+  assert.throws(() => h.run('escalate', '--id', 'm2', '--reason', '选哪个字段名'), /--kind/);
+  assert.throws(() => h.run('escalate', '--id', 'm2', '--kind', 'reversible', '--reason', '可逆细节'), /--kind/);
+
+  assert.throws(
+    () => h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--reason', '对齐完成'),
+    /--preview/,
+  );
+  assert.throws(
+    () => h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--preview', 'http://127.0.0.1:4321', '--reason', '对齐完成'),
+    /代决摘要/,
+  );
+
+  const r1 = h.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v1', '--decision', '采用深 Module 收敛状态', '--note', '补齐 R1');
+  assert.equal(r1.exitCode, 0);
+  assert.equal(r1.output.proxy_decisions_count, 1);
+
+  const esc = h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--preview', 'http://127.0.0.1:4321', '--reason', 'Spec 已对齐 Epic');
+  assert.equal(esc.exitCode, 0);
+  assert.equal(esc.output.escalated_kind, 'spec_signoff');
+  assert.deepEqual(esc.output.spec_signoff.decisions, ['采用深 Module 收敛状态']);
+
+  const polled = h.run('poll', '--full').output;
+  assert.equal(polled.escalated[0].kind, 'spec_signoff');
+  assert.equal(polled.escalated[0].preview, 'http://127.0.0.1:4321');
+  assert.deepEqual(polled.escalated[0].decisions, ['采用深 Module 收敛状态']);
+
+  assert.throws(() => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']])), /spec_signoff/);
+
+  h.run('resolve', '--id', 'm2');
+  const dispatched = h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']]));
+  assert.equal(dispatched.exitCode, 0);
+  assert.deepEqual(dispatched.output.missing_dev, ['DD-778']);
+});
+
+test('Spec 对齐循环支持 6 轮有进展迭代不误熔断，第 7 轮或连续 2 轮无进展触发 circuit_breaker', () => {
+  const h = harness();
+  planAndRegisterMmf(h);
+
+  for (let i = 1; i <= 6; i += 1) {
+    const res = h.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', `v${i}`, '--note', `对齐第 ${i} 轮`);
+    assert.equal(res.exitCode, 0);
+    assert.equal(res.output.spec_align_replies, i);
+  }
+  const overLimit = h.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v7', '--note', '第 7 轮');
+  assert.equal(overLimit.exitCode, 2);
+  assert.equal(overLimit.output.reason, 'circuit_breaker');
+  assert.equal(overLimit.output.escalated_kind, 'circuit_breaker');
+
+  const h2 = harness();
+  planAndRegisterMmf(h2);
+  assert.equal(h2.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v1', '--note', '首轮').exitCode, 0);
+  assert.equal(h2.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v1', '--note', '无变化1').exitCode, 0);
+  const stalled = h2.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v1', '--note', '无变化2');
+  assert.equal(stalled.exitCode, 2);
+  assert.equal(stalled.output.reason, 'circuit_breaker');
+  assert.equal(stalled.output.stall_count, 2);
+});
+
+test('旧格式 ledger.json（无 spec_signoff / spec_align 字段）保持向后兼容', () => {
+  const h = harness();
+  planAndRegisterMmf(h);
+  const raw = JSON.parse(fs.readFileSync(h.ledger, 'utf8'));
+  delete raw.lanes.m2.spec_signoff;
+  delete raw.lanes.m2.spec_align;
+  delete raw.lanes.m2.proxy_decisions;
+  delete raw.lanes.m2.escalated_kind;
+  fs.writeFileSync(h.ledger, JSON.stringify(raw, null, 2));
+
+  assert.equal(h.run('poll', '--full').exitCode, 0);
+  const dispatched = h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']]));
+  assert.equal(dispatched.exitCode, 0);
+  assert.deepEqual(dispatched.output.missing_dev, ['DD-778']);
 });

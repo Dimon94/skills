@@ -2108,6 +2108,7 @@
       const versionChanged = d.plan && (Number(d.plan.version) || 1) !== (Number(PLAN.version) || 1);
       if (versionChanged) persistComments();
       if (d.plan) PLAN = d.plan;
+      if (d.spec) SPEC = d.spec;
       if (versionChanged) {
         state.comments = loadComments();
         state.cmtDraft.text = '';
@@ -3091,14 +3092,14 @@
           h('div', { class: 'p-sec-h' }, h('span', null, 'Spec 合同状态')),
           h('div', { class: 'f-row', style: 'cursor:default' },
             h('span', { class: 's-dot ' + (SPEC.available ? 'done' : 'prototype') }),
-            h('span', { class: 'r-txt' }, SPEC.available ? '已从 spec-draft.md 只读投影' : '未找到 spec-draft.md')
+            h('span', { class: 'r-txt' }, SPEC.available ? '已载入 Spec 原文' : '未找到 Spec 原文')
           ),
           SPEC.available ? h('div', { class: 'f-row', style: 'cursor:default' },
             h('span', { class: 'r-txt' }, `${(SPEC.transitions || []).length} 转移 · ${(SPEC.rules || []).length} 规则 · ${(SPEC.scenarios || []).length} 场景`)
           ) : null
         ));
         secs.push(h('div', { class: 'p-sec', style: 'color:var(--text-3);font-size:11px;line-height:1.6' },
-          'spec-draft.md 是 Spec 唯一文本源，此视图只读不写回。审阅无误后请前往「反馈与决策」点击「确认方案」一次签发双锁。'
+          '此视图只读。请在「反馈与决策」中提交意见或确认方案。'
         ));
         return secs;
       }
@@ -5365,24 +5366,50 @@
 
   function renderSpecTab() {
     const inner = h('div', { class: 'doc-inner' });
-    inner.appendChild(h('div', { class: 'doc-hero' },
+    const hero = h('div', { class: 'doc-hero' },
       h('div', null,
         h('h2', null, 'Spec 合同'),
-        h('p', null, '只读投影自 spec-draft.md（单一真相源），与界面方案同屏审阅，在「反馈与决策」点一次「确认方案」签发双锁。')
+        h('p', null, '正文只读。请在「反馈与决策」中提交意见或确认方案。')
       ),
       SPEC.available ? h('div', { class: 'stat' },
         h('span', null, `${(SPEC.transitions || []).length} 转移`), '·',
         h('span', null, `${(SPEC.rules || []).length} 规则`), '·',
         h('span', null, `${(SPEC.scenarios || []).length} 场景`)
       ) : null
-    ));
+    );
+    inner.appendChild(hero);
 
+    if (SPEC.confirmedQuestions?.length) {
+      inner.appendChild(h('section', { class: 'card' },
+        h('div', { class: 'card-h' }, h('span', { class: 't' }, '确认版问题'), h('span', { class: 'chip' }, '只读')),
+        ...SPEC.confirmedQuestions.map(q => h('div', { class: 'spec-prose' },
+          h('strong', null, q.q), (q.options || []).map(option => h('div', null, option))
+        ))
+      ));
+    }
     if (!SPEC.available) {
       inner.appendChild(h('section', { class: 'card' },
         h('div', { class: 'card-h' }, h('span', { class: 't' }, '未找到 Spec 文本源'), h('span', { class: 'chg-tag removed' }, 'MissingEvidence')),
-        h('div', { class: 'card-empty' }, '当前预览目录缺少 spec-draft.md。请由 to-spec 写入草稿并执行 spec-preview build 后刷新。')
+        h('div', { class: 'card-empty' }, PLAN.stage === 'done'
+          ? '这份对比未附 Spec 原文。请回到对应的 Spec 查看正文。'
+          : '请将草稿保存为 spec-draft.md，执行 spec-preview build 后刷新。')
       ));
       return h('div', { class: 'doc-view', id: 'smyw-doc-scroll' }, inner);
+    }
+
+    const source = h('section', { class: 'card', 'data-spec-card': 'source' },
+      h('div', { class: 'card-h' }, h('span', { class: 't' }, 'Spec 原文')),
+      h('pre', { class: 'spec-pre' }, SPEC.rawMarkdown)
+    );
+    hero.appendChild(h('button', {
+      class: 'btn sm', onclick: () => source.scrollIntoView({ block: 'start' })
+    }, '查看完整原文'));
+    for (const [title, text] of [['Problem Statement', SPEC.problem], ['Solution', SPEC.solution]]) {
+      if (!text) continue;
+      inner.appendChild(h('section', { class: 'card' },
+        h('div', { class: 'card-h' }, h('span', { class: 't' }, title)),
+        h('div', { class: 'spec-prose' }, renderInlineCode(text))
+      ));
     }
 
     if (SPEC.businessFlowMermaid || (SPEC.rules && SPEC.rules.length)) {
@@ -5458,6 +5485,7 @@
       inner.appendChild(depCard);
     }
 
+    inner.appendChild(source);
     return h('div', { class: 'doc-view', id: 'smyw-doc-scroll' }, inner);
   }
 

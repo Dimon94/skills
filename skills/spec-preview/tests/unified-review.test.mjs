@@ -21,6 +21,31 @@ function runChanges(cwd, env, repo, issue, lock, input) {
     { cwd, env, input, encoding: 'utf8', timeout: 15_000 });
 }
 
+test('DD-849 旧版问题只有字符串时 build 拒绝双归档，修正后才发布', t => {
+  const root = mkdtempSync(join(tmpdir(), 'review-content-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const env = { ...process.env, XDG_CACHE_HOME: root, SMYW_DIR: realSmyw };
+  const run = cmd => runCli(root, env, cmd, 'my-skills', 'DD-849');
+  const dir = run('init').stdout.trim();
+  const draft = '## Problem Statement\n检查未运行。';
+  writeFileSync(join(dir, 'spec-draft.md'), draft);
+  const plan = { title: '独立验证', version: 1, pages: [], questions: ['继续吗？'] };
+  const build = () => {
+    writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
+    return run('build');
+  };
+  const bad = build();
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /questions\[0\]/);
+  assert.equal(existsSync(join(dir, 'plan-v1.json')), false);
+  assert.equal(existsSync(join(dir, 'spec-draft-v1.md')), false);
+  plan.questions = [{ id: 'q1', q: '继续吗？', options: ['继续', '暂停'] }];
+  const ok = build();
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(readFileSync(join(dir, 'plan-v1.json'), 'utf8'), JSON.stringify(plan));
+  assert.equal(readFileSync(join(dir, 'spec-draft-v1.md'), 'utf8'), draft);
+});
+
 test('S3 DESIGN.md 初始化零悬空引用，悬空引用报 DesignBaselineError 阻断归档（含 Monorepo 指针）', (t) => {
   const work = mkdtempSync(join(tmpdir(), 'design-baseline-'));
   t.after(() => rmSync(work, { recursive: true, force: true }));

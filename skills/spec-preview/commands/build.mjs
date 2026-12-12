@@ -2,13 +2,14 @@
 // L4: 校验文案、DESIGN.md 零悬空引用、spec-draft.md 与 smyw Wireflow 结构后，
 //     原子归档 plan-v<N>.json 与 spec-draft-v<N>.md，成功返回 plan.json 绝对路径。
 // L5: smyw 校验进程最多运行 10 秒。任一校验失败均退出 1，不写归档。
-// L6: 核验源路径 → 校验版本、spec-draft.md、DESIGN.md 与文案 → smyw --check → 归档双文件。
+// L6: 核验源路径 → 校验版本、spec-draft.md、DESIGN.md 与文案 → smyw --check → 核对改动项 id 唯一性 → 归档双文件。
 // ==========================================================================
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertPreviewCopy } from '../copy-lint.mjs';
 import { checkDesignBaseline } from '../design-baseline.mjs';
 import { requirePlanVersion } from '../feedback.mjs';
+import { changeItems } from '../lib/change-items.cjs';
 import { assertPreviewTarget, previewDirectory } from '../preview-dir.mjs';
 import { PreviewError } from '../preview-error.mjs';
 import { checkPreview } from '../render.mjs';
@@ -51,6 +52,7 @@ export function build(ref) {
   checkDesignBaseline(process.cwd());
   assertPreviewCopy(plan);
   checkPreview(source);
+  changeItems(plan);
   writeFileSync(archive, bytes);
   writeFileSync(specArchive, specBytes);
   assertPreviewTarget(archive, directory);

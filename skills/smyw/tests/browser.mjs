@@ -554,6 +554,62 @@ try {
     }
   });
 
+  await test('Spec 合同默认可读全文，换版和单改正文后不残留旧稿', async () => {
+    const dir = join(work, 'spec-review');
+    mkdirSync(dir);
+    const planPath = join(dir, 'plan.json');
+    const draft = join(dir, 'spec-draft.md');
+    const writePlan = version => writeFileSync(planPath, JSON.stringify({
+      version, title: '独立验证', pages: [], questions: version === 1
+        ? ['整批耗时上限？', '已有失败怎么办？'] : [{ id: 'q1', q: '是否继续？', options: ['继续', '暂停'] }],
+    }));
+    const original = [
+      '## Problem Statement', '检查容易漏跑。', '## Solution', '冻结清单。',
+      '## Implementation Decisions', '保留 <sample> & 原文。', '## Testing Decisions',
+      '| id | covers | given | when | then | source | seam |', '|---|---|---|---|---|---|---|',
+      '| S1 | T1 | 有两项 | 执行 | 均通过 | 已确认清单 | CLI |',
+      '## Further Notes', '保留末段。'
+    ].join('\n');
+    writePlan(1);
+    writeFileSync(draft, original);
+    const live = await startLiveServer({ planPath, port: 0 });
+    try {
+      await send('Page.navigate', { url: live.url });
+      await waitFor(`location.href === ${JSON.stringify(live.url)} && !!document.querySelector('#smyw-doc-scroll')`);
+      const text = `document.querySelector('#smyw-doc-scroll').innerText`;
+      assert.ok((await evalJs(text)).includes(original), '首屏 Spec 合同漏了原文');
+      await evalJs(`window.smyw.setTab('feedback')`);
+      assert.deepEqual(await evalJs(`[...document.querySelectorAll('.dq-q')].map(e => e.innerText)`),
+        ['整批耗时上限？', '已有失败怎么办？']);
+      for (const reply of ['九成', '交回确认']) {
+        await evalJs(`document.querySelector('.dq-more').click()`);
+        await evalJs(`{
+          const input = [...document.querySelectorAll('.dq-custom input')].at(-1);
+          input.value = ${JSON.stringify(reply)};
+          input.dispatchEvent(new Event('input'));
+        }`);
+      }
+      const feedback = await evalJs(`document.getElementById('smyw-fb-out').value`);
+      assert.ok(feedback.includes('**整批耗时上限？** → 九成'));
+      assert.ok(feedback.includes('**已有失败怎么办？** → 交回确认'));
+      await evalJs(`window.smyw.setTab('spec')`);
+      writeFileSync(draft, '## Solution\n分批验证。');
+      writePlan(2);
+      await waitFor('window.smyw.plan.version === 2');
+      assert.match(await evalJs(text), /分批验证/);
+      assert.doesNotMatch(await evalJs(text), /保留末段/);
+      writeFileSync(draft, '## Solution\n取消整批。');
+      await waitFor(`${text}.includes('取消整批。')`);
+      assert.doesNotMatch(await evalJs(text), /分批验证/);
+      await evalJs(`window.smyw.setTab('feedback')`);
+      assert.equal(await evalJs(`document.querySelector('.dq-q').innerText`), '是否继续？');
+      assert.deepEqual(await evalJs(`[...document.querySelectorAll('.dq-opts button')].map(e => e.innerText)`), ['继续', '暂停']);
+    } finally {
+      live.server.closeAllConnections();
+      await live.close();
+    }
+  });
+
   await test('Spec Business Flow separates self-loop labels and preserves their full hover text', async () => {
     const dir = join(work, 'spec-flow');
     mkdirSync(dir);
@@ -596,4 +652,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log(`\nPassed ${passed}/8 browser E2E regression tests.`);
+console.log(`\nPassed ${passed}/9 browser E2E regression tests.`);

@@ -141,7 +141,7 @@ function setStage(ledger, flags, env, deps, checkpoint) {
     if (stage === 'done') finish(lane, flags, deps, checkpoint, keepsSpec);
     else if (!keepsSpec) lane.issue_sync = deps.syncIssue(lane.dispatch?.spec || lane.issue, 'review');
   } catch (err) {
-    herdrLedger.escalateLane(ledger, lane.id, `set-stage ${stage} 失败：${err.message}`);
+    lanes.escalateLanePolicy(ledger, lane.id, { kind: 'irreversible', reason: `set-stage ${stage} 失败：${err.message}` });
     checkpoint();
     throw err;
   }
@@ -234,9 +234,9 @@ const COMMANDS = {
   watch,
   'set-stage': setStage,
   heartbeat,
-  'record-reply': (ledger, flags, env) => herdrLedger.recordReply(ledger, owned(ledger, flags, env).lane.id, flags.note),
-  escalate: (ledger, flags, env) => herdrLedger.escalateLane(ledger, owned(ledger, flags, env).lane.id, flags.reason),
-  resolve: (ledger, flags, env) => herdrLedger.resolveLane(ledger, owned(ledger, flags, env).lane.id),
+  'record-reply': (ledger, flags, env) => lanes.recordLaneReply(ledger, owned(ledger, flags, env).lane.id, flags),
+  escalate: (ledger, flags, env) => lanes.escalateLanePolicy(ledger, owned(ledger, flags, env).lane.id, flags),
+  resolve: (ledger, flags, env) => lanes.resolveLanePolicy(ledger, owned(ledger, flags, env).lane.id),
   adopt: (ledger, flags, env) => lanes.adoptLaneWithGroup(ledger, flags.id, flags.from, herdrLedger.callerThread(flags, env)),
 };
 

@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkSpec } from '../../to-spec/scripts/check-spec.js';
 import { checkTickets } from '../../to-tickets/scripts/check-tickets.js';
+import { startLiveServer } from '../../smyw/scripts/serve.mjs';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const cli = fileURLToPath(new URL('../spec-preview.mjs', import.meta.url));
@@ -430,7 +431,8 @@ function compareAttachments(t, previousCompare = false) {
     const hash = createHash('sha256').update(fixture).digest('hex');
     stdoutOf(run('compare', {}, '1', hash, asBuilt, verdicts));
   }
-  const frozen = JSON.stringify({ ...JSON.parse(fixture), version: 2, summary: '确认版' });
+  const frozen = JSON.stringify({ ...JSON.parse(fixture), version: 2, summary: '确认版',
+    questions: [{ id: 'q1', q: '是否保存？', options: ['保存', '取消'] }] });
   writeFileSync(join(directory, 'plan-v2.json'), frozen);
   writeFileSync(join(directory, 'plan.json'), frozen);
   writeFileSync(join(directory, 'spec-draft.md'), specFixture);
@@ -462,6 +464,28 @@ test('S8 附件读回后才删除本地预览', (t) => {
   assert.equal(stdoutOf(archive(files)), directory);
   assert.equal(existsSync(directory), false);
   assert.equal(gitStatus(), before);
+});
+
+test('实现对比及附件恢复都展示确认版 Spec，当前草稿不能替换它', async t => {
+  const { directory, run, planPath, files, archive } = compareAttachments(t);
+  writeFileSync(join(directory, 'spec-draft.md'), '## Solution\n未确认草稿');
+  const check = async path => {
+    const live = await startLiveServer({ planPath: path });
+    try {
+      const res = await fetch(live.url);
+      const boot = JSON.parse(/id="smyw-boot" type="application\/json">([\s\S]*?)<\/script>/.exec(await res.text())[1]);
+      assert.equal(boot.spec.rawMarkdown, specFixture.toString());
+      assert.deepEqual(boot.spec.confirmedQuestions, [{ id: 'q1', q: '是否保存？', options: ['保存', '取消'] }]);
+      assert.equal(boot.plan.questions, undefined);
+    } finally {
+      await live.close();
+    }
+  };
+  await check(planPath);
+  writeFileSync(join(directory, 'compare', 'spec-draft.md'), '## Solution\n错放在对比目录的草稿');
+  await check(planPath);
+  stdoutOf(archive(files));
+  await check(stdoutOf(run('restore', {}, JSON.stringify(files))));
 });
 
 test('S9 归档附件重建相同的对比方案', (t) => {
@@ -568,7 +592,7 @@ test('R9 在所有可见文案检查术语，允许词汇表正文使用过的�
 
   const valid = JSON.parse(fixture);
   valid.summary = '确认当前阶段';
-  valid.questions = [{ q: '是否确认 v6？' }];
+  valid.questions = [{ id: 'q1', q: '是否确认 v6？' }];
   writeFileSync(source, JSON.stringify(valid));
   assert.equal(stdoutOf(run('build')), source);
 });

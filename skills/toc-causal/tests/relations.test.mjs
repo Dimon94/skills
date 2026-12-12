@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { analyzeRelations, computeUdeCoverage, loadGraph, projectCollapsedGraph } from '../scripts/lib.mjs';
 import { buildMermaid, exportMarkdown } from '../scripts/export-md.mjs';
 import { startServer } from '../scripts/serve.mjs';
+import { epochFixture } from './epoch-fixture.mjs';
 
 const cliPath = fileURLToPath(new URL('../scripts/cli.mjs', import.meta.url));
 const v19 = new URL('../examples/overseas-video-selection/graph.json', import.meta.url);
@@ -60,7 +61,7 @@ test('v19 导出随前提失效、补证和恢复重算，保留原说明和独�
 
 test('画布刷新和历史切换按原图解释，不写入复核状态或问答', async (t) => {
   const { cli, file } = fixture(t);
-  cli('kb', 'init', 'history', '--from', file);
+  cli('kb', 'init', 'history', '--from', epochFixture(dirname(file)));
   const draft = cli('kb', 'draft-path', 'history').trim();
   cli('group', 'add', draft, '--id', 'g', '--label', '共同前提', '--nodes', 'n1,n2', '--collapsed');
   cli('kb', 'freeze', 'history', '--solution', '测试', '--criteria', '测试', '--no-snapshot');
@@ -96,7 +97,7 @@ test('画布刷新和历史切换按原图解释，不写入复核状态或问�
 
 test('历史导出与冻结图一致，草稿另存，拒绝非法或未登记纪元', async (t) => {
   const { cli, file, out } = fixture(t);
-  cli('kb', 'init', 'export', '--from', file);
+  cli('kb', 'init', 'export', '--from', epochFixture(dirname(file)));
   const draft = cli('kb', 'draft-path', 'export').trim();
   const project = dirname(dirname(draft));
   const index = join(project, 'index.json');

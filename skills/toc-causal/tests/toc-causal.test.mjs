@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEmptyGraph, loadGraph, projectCollapsedGraph, validateGraph } from '../scripts/lib.mjs';
 import { computeSugiyamaLayout, measureLayoutQuality } from '../scripts/layout.mjs';
+import { epochFixture } from './epoch-fixture.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLI = join(__dirname, '..', 'scripts', 'cli.mjs');
@@ -327,7 +328,7 @@ test('POOGI out-of-repo KB: first-run config, freeze gates, immutable epochs, ve
     assert.match(badFreeze, /injection/);
 
     // 4. Seed from golden case -> freeze immutable epoch-001
-    runCli(['kb', 'init', 'overseas-test', '--from', GOLDEN], false, envClean);
+    runCli(['kb', 'init', 'overseas-test', '--from', epochFixture(fakeHome)], false, envClean);
     const osDraft = runCli(['kb', 'draft-path', 'overseas-test'], false, envClean).trim();
     const hasChrome = process.platform === 'darwin' &&
       existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');

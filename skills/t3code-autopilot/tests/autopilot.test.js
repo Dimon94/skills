@@ -97,7 +97,8 @@ function harness(threads = {}, owner = EPIC_OWNER) {
   };
   const runAs = (asOwner, ...argv) => runCli([...argv, '--ledger', ledger], { XDG_CACHE_HOME: path.dirname(ledger), T3CODE_THREAD_ID: asOwner, T3CODE_CLI_PATH: '/bin/sh' }, deps);
   const run = (...argv) => runAs(owner, ...argv);
-  return { run, runAs, calls, deps, threads, ledger, setSentinelAlive: (v) => { sentinelAlive = v; } };
+  const writes = () => calls.sync.filter(([, target]) => target !== 'started');
+  return { run, runAs, calls, deps, threads, ledger, writes, setSentinelAlive: (v) => { sentinelAlive = v; } };
 }
 
 function topThread(gid, title, extra = {}) {
@@ -593,7 +594,6 @@ function startMmf() {
     h.runAs('mmf-2', 'register', ...args, '--read-only', '--id', id, '--task-id', id, '--child', id, '--plan-id', plan.plan_id);
     return () => h.runAs('mmf-2', 'set-stage', '--id', id, '--stage', 'done');
   };
-  h.writes = () => h.calls.sync.filter(([, target]) => target !== 'started');
   return h;
 }
 
@@ -762,6 +762,76 @@ test('S8 只在目标包含送审提交后关闭，重放零写入', () => {
   assert.ok(e.close().delivery.closedAt);
   assert.equal(e.close().noop, true);
   assert.deepEqual(h.calls.retire, ['/wt/a']);
+  assert.deepEqual(h.writes(), [['DD-850', 'review'], ['DD-850', 'done']]);
+});
+
+test('S8 MMF 关闭保留项分别控制 issue 与树，delivery 读回理由且重放零写入', () => {
+  const reason = '保留验收现场';
+  for (const [flags, trees, issueWrites] of [
+    [['--keep-issue-open'], ['/wt/a'], []],
+    [['--keep-tree'], [], [['DD-850', 'done']]],
+    [['--keep-issue-open', '--keep-tree'], [], []],
+  ]) {
+    const h = startMmf();
+    const e = evidence(h);
+    e.submit(); e.approve(); e.confirm();
+    const keep = { issue: flags.includes('--keep-issue-open') ? reason : null, tree: flags.includes('--keep-tree') ? reason : null };
+    blocked(() => h.stage('done', ...flags), 'landed', 'mmf', /reason/);
+    const done = h.stage('done', ...flags, '--reason', reason).output;
+    assert.equal(done.stage, 'done');
+    assert.ok(done.delivery.closedAt);
+    assert.deepEqual(h.lane().delivery.kept, keep);
+    assert.deepEqual(done.kept, keep);
+    assert.equal(e.close().noop, true);
+    assert.deepEqual(h.calls.retire, trees);
+    assert.deepEqual(h.writes(), [['DD-850', 'review'], ...issueWrites]);
+  }
+});
+
+test('S8 done 一次列出缺合入确认与缺落地证据', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  e.submit();
+  h.deps.landed = () => false;
+  assert.throws(e.close, error => {
+    assert.deepEqual(error.blocks.map(b => b.gate), ['merge-confirmed', 'landed']);
+    return true;
+  });
+  assert.deepEqual(h.writes(), [['DD-850', 'review']]);
+  assert.deepEqual(h.calls.retire, []);
+});
+
+test('S9 工作树提交变化时先阻止关闭，修复后原确认可重放', t => {
+  const { h, submit, approve, confirm, close, git, repo, head } = stopTurn(t);
+  submit(); approve(); confirm();
+  git('branch', 'main', head);
+  h.deps.landed = defaultDeps().landed;
+  fs.writeFileSync(path.join(repo, 'after-review'), 'new commit');
+  git('add', 'after-review');
+  git('commit', '-qm', 'change after confirmation');
+  const before = readText(h.ledger);
+  blocked(close, 'landed', 'mmf', /任务分支已变化/);
+  assert.equal(readText(h.ledger), before);
+  assert.deepEqual(h.writes(), [['DD-850', 'review']]);
+  assert.deepEqual(h.calls.retire, []);
+  git('reset', '--hard', head);
+  assert.equal(close().stage, 'done');
+  assert.deepEqual(h.writes(), [['DD-850', 'review'], ['DD-850', 'done']]);
+});
+
+test('S9 写 done 后中断，重放保留原 keep-tree 决定', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  e.submit(); e.approve(); e.confirm();
+  const sync = h.deps.syncIssue;
+  h.deps.syncIssue = (issue, target) => {
+    sync(issue, target);
+    throw new Error('写出后中断');
+  };
+  assert.throws(() => h.stage('done', '--keep-tree', '--reason', '留树'), /写出后中断/);
+  h.deps.syncIssue = sync;
+  assert.deepEqual(e.close().delivery.kept, { tree: '留树', issue: null });
+  assert.deepEqual(h.calls.retire, []);
   assert.deepEqual(h.writes(), [['DD-850', 'review'], ['DD-850', 'done']]);
 });
 
@@ -984,7 +1054,7 @@ function stopTurn(t) {
   plan.record.gates[3] = { name: 'Standards', base: head, status: 'n/a', detail: 'code-review 未涉及权限和外部合同' };
   write(e.files.standards, { ...read(e.files.standards), outcome: 'skipped', reason: '未涉及权限和外部合同' });
   write(e.plan, plan);
-  return { ...e, h, head, issues, cache, git };
+  return { ...e, h, head, issues, cache, git, repo };
 }
 
 test('S4 停止回合实跑 implement 两次，同键只送审一次，登记对比页摘要', t => {

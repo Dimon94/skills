@@ -615,11 +615,15 @@ function decide(lane, target, facts) {
   if (target === 'done') {
     if (!previous?.reviewedAt || !previous.key?.head || !previous.compare || !lane.dispatch || !lane.tree) {
       add('verdict', '缺送审记录，请重新送审', 'mmf', submit);
-    } else if (!previous.approval || lane.stage !== 'merge_confirmed') {
-      add('merge-confirmed', '缺合入确认', 'human', `ap set-stage --id ${lane.id} --stage merge_confirmed`);
-    } else if (!facts.landedIn(previous.key.head)) {
-      add('landed', `${lane.tree.target} 尚未包含送审提交 ${previous.key.head}`, 'mmf', `ap set-stage --id ${lane.id} --stage done`);
     }
+    if (!previous?.approval || lane.stage !== 'merge_confirmed') {
+      add('merge-confirmed', '缺合入确认', 'human', `ap set-stage --id ${lane.id} --stage merge_confirmed`);
+    }
+    const close = `ap set-stage --id ${lane.id} --stage done`;
+    if (previous?.key?.head && lane.tree && !facts.landedIn()) {
+      add('landed', `${lane.tree.target} 尚未包含送审提交 ${previous.key.head}`, 'mmf', close);
+    }
+    if (facts.closeError) add('landed', facts.closeError, 'mmf', close);
     return blocks.length ? blocked() : advance({ ...previous, landed: { target: lane.tree.target, readAt: facts.now } });
   }
   if (target === 'dispatch' && previous) {

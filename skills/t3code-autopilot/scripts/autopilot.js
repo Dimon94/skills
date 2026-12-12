@@ -233,15 +233,34 @@ function readApproval(compare) {
   }
 }
 
+function collectCloseFacts(lane, flags, deps, facts) {
+  const delivery = lane.delivery;
+  if (delivery?.closedAt) return facts;
+  const head = delivery?.key?.head;
+  const contained = head && lane.tree && deps.landed(lane.tree, head);
+  facts.landedIn = () => contained === true;
+  const pending = delivery?.pending?.target === 'done' ? delivery.pending : null;
+  try {
+    const requested = { tree: keepReason(flags, 'keep-tree'), issue: keepReason(flags, 'keep-issue-open') };
+    const kept = requested.tree || requested.issue ? requested : null;
+    if (pending && kept && (kept.tree !== pending.kept?.tree || kept.issue !== pending.kept?.issue)) {
+      throw new Error('关闭已开始，请用原保留选项或省略保留选项重试');
+    }
+    facts.kept = pending ? pending.kept : kept;
+    if (contained && delivery.approval && lane.stage === 'merge_confirmed' && !facts.kept?.tree &&
+        (!pending || fs.existsSync(lane.tree.path)) && deps.gitHead(lane.tree).head !== head) {
+      throw new Error('任务分支已变化，请恢复送审提交再回收');
+    }
+  } catch (error) {
+    facts.closeError = error.message;
+  }
+  return facts;
+}
+
 function collectFacts(ledger, lane, target, flags, env, deps) {
   const facts = { now: new Date().toISOString() };
-  if (target === 'done' || lane.delivery?.closedAt) {
-    const head = lane.delivery?.key?.head;
-    const contained = target === 'done' && !lane.delivery?.closedAt && lane.delivery?.approval && head &&
-      lane.tree && deps.landed(lane.tree, head);
-    facts.landedIn = value => value === head && contained === true;
-    return facts;
-  }
+  if (target === 'done') return collectCloseFacts(lane, flags, deps, facts);
+  if (lane.delivery?.closedAt) return facts;
   let binding = lane.dispatch;
   if (target === 'dispatch') {
     try { binding = dispatch.parseDispatch(ledger, lane, flags, deps.childIssues); }
@@ -340,9 +359,12 @@ function applyStage(ledger, lane, target, decision, deps, checkpoint) {
     const issue = lane.dispatch.spec;
     const pending = lane.delivery?.pending;
     const resume = pending?.target === target && lanes.sameKey(pending.key, delivery.key);
-    const synced = resume && deps.issueState(issue) === state;
+    const kept = closing && facts.kept;
+    const synced = !kept?.issue && resume && deps.issueState(issue) === state;
     if (!closing) lane.dispatch.planFile = facts.planFile;
-    lane.delivery = { ...lane.delivery, pending: { target, key: delivery.key, startedAt: resume ? pending.startedAt : facts.now } };
+    lane.delivery = { ...lane.delivery, pending: {
+      target, key: delivery.key, startedAt: resume ? pending.startedAt : facts.now, ...(kept && { kept }),
+    } };
     checkpoint();
     if (facts.compare?.bytes) {
       const { file, bytes } = facts.compare;
@@ -350,14 +372,15 @@ function applyStage(ledger, lane, target, decision, deps, checkpoint) {
       fs.writeFileSync(tmp, bytes, { flag: 'wx' });
       fs.renameSync(tmp, file);
     }
-    if (!synced) {
+    if (!kept?.issue && !synced) {
       lane.issue_sync = deps.syncIssue(issue, state);
       if (deps.issueState(issue) !== state) throw new Error(`${issue} 回读未到 ${state}，重跑 set-stage`);
     }
     if (closing) {
-      if (!resume || fs.existsSync(lane.tree.path)) {
+      if (!kept?.tree && (!resume || fs.existsSync(lane.tree.path))) {
         deps.retireTree({ ...lane.tree, tip: delivery.key.head }, checkpoint);
       }
+      if (kept) lane.kept = delivery.kept = kept;
       delivery.closedAt = new Date().toISOString();
     } else delivery.reviewedAt = new Date().toISOString();
   }

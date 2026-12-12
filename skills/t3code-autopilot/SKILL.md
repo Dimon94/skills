@@ -103,7 +103,7 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
 
 1. **MMF 自清理**：PR/MR 的关闭关系只指向直接 Spec issue。合入后，MMF 会话在本地主干跟进远端，清理本 MMF 的工作树与本地分支，关闭直接 Spec issue（`ap set-stage --id <lane_id> --stage done`），然后用 `t3_thread_send` 回复所属 `[Epic]` 总控线程报告「已合入 + 已清理 + 请求归档」。
 2. **Epic / Map 总控归档与续推**：收到下属顶层会话（Epic / MMF / Grill / Proto）的回报或哨兵唤醒后，核对账本与 issue 状态，归档已收口顶层会话（`t3_thread_organize({ action: "archive", threadId })`），随即派出下一个解锁的 MMF 或 `frontier` 票。当前 Epic 全部 MMF 落地后执行 [Epic 收口](#epic-收口)。
-3. **保留例外**：需暂缓关 issue 或留树作证据时，分别加 `--keep-issue-open --reason "<原因>"` 或 `--keep-tree --reason "<原因>"`。
+3. **保留例外**。暂缓关 issue 加 `--keep-issue-open`，留树加 `--keep-tree`，两者可同时指定，均须附 `--reason "<原因>"`。MMF 关闭仍核对合入确认和目标分支。保留项写入 `delivery.kept`，中断后用原选项重试或省略选项沿用账本决定。
 
 完成条件：已合入的工作树/分支已回收，已收口会话已归档，已派出解锁工作或完成 Epic 收口。
 

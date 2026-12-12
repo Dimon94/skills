@@ -190,11 +190,11 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
     const columns = columnsOf(state);
     if (!columns.length) return [];
     const n = columns.length;
-    const span = n === 2 ? 0.84 : 1;
-    const centre = (i) => ((1 - span) / 2 + span * (i + 0.5) / n) * 100;
+    // 列宽、间距和列心只在 shell.css 的 --vf-* 里算一次，刻度、横梁和汇合线按列号 --i 取同一列心。
+    const shape = { class: `n${Math.min(n, 4)}`, style: `--n:${n}` };
     const joins = new Map();
     const stubs = [];
-    const grid = h('div', { class: `vf-fork n${Math.min(n, 4)}`, style: `--n:${n}` });
+    const grid = h('div', { class: `vf-fork ${shape.class}`, style: shape.style });
     columns.forEach((branch, i) => {
       const own = n > 1 ? (to) => { if (!joins.has(to)) joins.set(to, []); joins.get(to).push(i); } : hoist;
       const cell = (role, ...kids) => h('div', { class: 'vf-' + role, style: `grid-column:${i + 1}` }, ...kids);
@@ -214,9 +214,9 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
         grid.append(labels, cell('dest', h('span', { class: 'vf-arrow' }), destination(branch)), cell('cont'));
       }
     });
-    const ticks = columns.map((_, i) => h('span', { class: 'vf-tick', style: `left:${centre(i)}%` }));
-    const bar = h('div', { class: 'vf-bar' + (n > 1 ? ' split' : '') },
-      n > 1 ? h('span', { class: 'vf-span', style: `left:${centre(0)}%;right:${100 - centre(n - 1)}%` }) : null, ticks);
+    const ticks = columns.map((_, i) => h('span', { class: 'vf-tick', style: `--i:${i}` }));
+    const bar = h('div', { class: `vf-bar ${shape.class}` + (n > 1 ? ' split' : ''), style: shape.style },
+      n > 1 ? h('span', { class: 'vf-span' }) : null, ticks);
     const hoisted = new Set(n > 1 ? joins.keys() : []);
     for (const { branch, own, dest, cont } of stubs) {
       if (hoisted.has(branch.to)) {
@@ -229,14 +229,11 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
     }
     const out = [bar, grid];
     for (const [to, sources] of n > 1 ? joins : []) {
-      const lines = sources.flatMap((i) => {
-        const x = centre(i);
-        return [
-          h('span', { class: 'vf-j-up', style: `left:${x}%` }),
-          h('span', { class: 'vf-j-across', style: `left:${Math.min(x, 50)}%;right:${100 - Math.max(x, 50)}%` }),
-        ];
-      });
-      out.push(h('div', { class: 'vf-join', 'data-sources': sources.length }, lines, h('span', { class: 'vf-j-in' })), ...block(to, hoist));
+      const lines = sources.flatMap((i) => [
+        h('span', { class: 'vf-j-up', style: `--i:${i}` }),
+        h('span', { class: 'vf-j-across', style: `--i:${i}` }),
+      ]);
+      out.push(h('div', { class: `vf-join ${shape.class}`, style: shape.style, 'data-sources': sources.length }, lines, h('span', { class: 'vf-j-in' })), ...block(to, hoist));
     }
     return out;
   }

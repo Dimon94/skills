@@ -921,14 +921,23 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
 .vf-rule { font: 500 10.5px/14px var(--mono); opacity: .7; }
 .vf-ref { font: 400 11px/16px var(--font); color: var(--text-3); }
 .vflow .vf-end { min-width: 64px; border-radius: 999px; font-weight: 500; color: var(--text-2); }
+/* 分叉网格与它上方的刻度、下方的汇合线同宽同源：--vf-x 是第 --i 列的实际中心（含 column-gap）。
+   1px 竖线左移半像素，与列内居中的竖线落在同一像素列。 */
+.vf-bar, .vf-fork, .vf-join {
+  --vf-span: 1; --vf-gap: 12px;
+  --vf-col: calc((var(--vf-span) * 100% - (var(--n) - 1) * var(--vf-gap)) / var(--n));
+}
+.vf-bar.n2, .vf-fork.n2, .vf-join.n2 { --vf-span: .84; --vf-gap: 16px; }
+.vf-span, .vf-tick, .vf-j-up, .vf-j-across {
+  --vf-x: calc((1 - var(--vf-span)) * 50% + var(--vf-col) / 2 + var(--i, 0) * (var(--vf-col) + var(--vf-gap)));
+}
 .vf-bar { position: relative; height: 12px; }
-.vf-bar::before { content: ''; position: absolute; left: 50%; top: 0; height: 6px; border-left: 1px solid #BDBDBD; }
+.vf-bar::before { content: ''; position: absolute; left: calc(50% - .5px); top: 0; height: 6px; border-left: 1px solid #BDBDBD; }
 .vf-bar:not(.split)::before { height: 12px; }
-.vf-span { position: absolute; top: 6px; border-top: 1px solid #BDBDBD; }
-.vf-tick { position: absolute; top: 6px; bottom: 0; border-left: 1px solid #BDBDBD; }
+.vf-span { position: absolute; top: 6px; left: calc(var(--vf-x) - .5px); right: calc(var(--vf-x) - .5px); border-top: 1px solid #BDBDBD; }
+.vf-tick { position: absolute; top: 6px; bottom: 0; left: calc(var(--vf-x) - .5px); border-left: 1px solid #BDBDBD; }
 .vf-bar:not(.split) .vf-tick { display: none; }
-.vf-fork { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); column-gap: 12px; margin: 0 auto; width: 100%; }
-.vf-fork.n2 { width: 84%; column-gap: 16px; }
+.vf-fork { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); column-gap: var(--vf-gap); margin: 0 auto; width: calc(var(--vf-span) * 100%); }
 .vf-labels, .vf-dest, .vf-cont { display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .vf-labels { grid-row: 1; gap: 2px; }
 .vf-dest { grid-row: 2; }
@@ -949,9 +958,9 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
 .vf-back { font-size: 11px; line-height: 16px; color: #C23111; }
 .vf-loops { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .vf-join { position: relative; height: 16px; }
-.vf-j-up { position: absolute; top: 0; height: 6px; border-left: 1px solid #BDBDBD; }
-.vf-j-across { position: absolute; top: 6px; border-top: 1px solid #BDBDBD; }
-.vf-j-in { position: absolute; left: 50%; top: 6px; bottom: 4px; border-left: 1px solid #BDBDBD; }
+.vf-j-up { position: absolute; top: 0; height: 6px; left: calc(var(--vf-x) - .5px); border-left: 1px solid #BDBDBD; }
+.vf-j-across { position: absolute; top: 6px; left: calc(min(var(--vf-x), 50%) - .5px); right: calc(100% - max(var(--vf-x), 50%) - .5px); border-top: 1px solid #BDBDBD; }
+.vf-j-in { position: absolute; left: calc(50% - .5px); top: 6px; bottom: 4px; border-left: 1px solid #BDBDBD; }
 .vf-j-in::after { content: ''; position: absolute; left: -4px; bottom: -4px; border: 3.5px solid transparent; border-top: 4px solid #9E9E9E; }
 .vf-join + .vf-node { margin-top: 4px; }
 .vf-unreach { margin-top: 18px; padding-top: 12px; border-top: 1px dashed var(--border); }

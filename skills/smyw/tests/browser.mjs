@@ -169,6 +169,7 @@ try {
   await send('Runtime.enable');
   await send('Page.navigate', { url: srv.url });
   await sleep(2000);
+  await waitFor(`[...document.querySelectorAll('#smyw-canvas-layer iframe[data-smyw-frame="after"][data-smyw-panel]')].every((f) => f.contentDocument?.querySelector('[data-smyw-panel-keep="target"]'))`).catch(() => {});
 
   await test('Default edit mode mounts all secondary panel iframes without swallowing clicks', async () => {
     const res = await evalJs(`(() => {
@@ -737,6 +738,58 @@ try {
     return { fail, geo };
   })()`;
 
+  // 页面内的连线连续性判定：分叉刻度要落在实际列心上，汇合线要从该列竖线末端接起、经横线接到汇入竖线。
+  // 只比较相邻线段的边界，不锁坐标、字号或颜色；容差 0.5 CSS px。
+  const judgeLines = `(() => {
+    const fail = [];
+    const T = 0.5;
+    const R = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom, c: r.x + r.width / 2 }; };
+    const near = (a, b, t = T) => Math.abs(a - b) <= t;
+    const forks = [...document.querySelectorAll('.vflow .vf-fork')].filter((f) => Number(f.style.getPropertyValue('--n')) > 1);
+    const lines = { forks: [], joins: [] };
+    forks.forEach((fork, f) => {
+      const n = Number(fork.style.getPropertyValue('--n'));
+      const cells = [...fork.querySelectorAll(':scope > .vf-labels')].sort((a, b) => parseInt(a.style.gridColumnStart) - parseInt(b.style.gridColumnStart));
+      const centres = cells.map((c) => R(c).c);
+      const bar = fork.previousElementSibling;
+      const ticks = bar ? [...bar.querySelectorAll(':scope > .vf-tick')].map(R) : [];
+      const span = bar?.querySelector(':scope > .vf-span');
+      const entry = { n, centres, ticks: ticks.map((t) => t.c) };
+      lines.forks.push(entry);
+      if (ticks.length !== n) fail.push('分叉 ' + f + ' 刻度数 ' + ticks.length + ' ≠ ' + n);
+      ticks.forEach((t, i) => {
+        if (!near(t.c, centres[i])) fail.push('分叉 ' + f + ' 第 ' + (i + 1) + ' 列刻度 ' + t.c.toFixed(2) + ' 偏离列心 ' + centres[i].toFixed(2));
+        if (!near(t.b, R(cells[i]).y, 1)) fail.push('分叉 ' + f + ' 第 ' + (i + 1) + ' 列刻度未接到列顶');
+      });
+      if (span && ticks.length) {
+        const s = R(span);
+        entry.span = [s.x, s.r];
+        if (s.x > ticks[0].x + T || s.r < ticks.at(-1).r - T) fail.push('分叉 ' + f + ' 横梁 [' + s.x.toFixed(2) + ',' + s.r.toFixed(2) + '] 未覆盖首末刻度');
+        if (!near(s.y, ticks[0].y, 1)) fail.push('分叉 ' + f + ' 横梁未接刻度上端');
+      }
+      const stubs = [...fork.querySelectorAll('.vf-stub')].map(R);
+      for (let join = fork.nextElementSibling; join && join.classList.contains('vf-join'); join = join.nextElementSibling?.nextElementSibling) {
+        const into = R(join.querySelector(':scope > .vf-j-in'));
+        const ups = [...join.querySelectorAll(':scope > .vf-j-up')].map(R);
+        const acrosses = [...join.querySelectorAll(':scope > .vf-j-across')].map(R);
+        const j = { fork: f, into: into.c, ups: [] };
+        lines.joins.push(j);
+        ups.forEach((up, k) => {
+          const across = acrosses[k];
+          const above = stubs.filter((s) => near(s.c, up.c, 2)).sort((a, b) => b.b - a.b)[0];
+          j.ups.push({ x: up.c, stub: above ? above.c : null, gapX: above ? up.c - above.c : null, gapY: above ? up.y - above.b : null });
+          if (!above || !near(above.c, up.c)) fail.push('汇合线 ' + k + ' 竖线 ' + up.c.toFixed(2) + ' 未对齐上方列线 ' + (above ? above.c.toFixed(2) : '无'));
+          else if (!near(above.b, up.y, 1)) fail.push('汇合线 ' + k + ' 竖线与上方列线纵向断开 ' + (up.y - above.b).toFixed(2));
+          if (!near(up.b, across.y, 1)) fail.push('汇合线 ' + k + ' 竖线未接到转角横线');
+          const lo = Math.min(up.c, into.c), hi = Math.max(up.c, into.c);
+          if (across.x > lo - 0.5 + T || across.r < hi + 0.5 - T) fail.push('汇合线 ' + k + ' 转角横线 [' + across.x.toFixed(2) + ',' + across.r.toFixed(2) + '] 未接到竖线 ' + lo.toFixed(2) + '/' + hi.toFixed(2));
+          if (!near(into.y, across.y, 1)) fail.push('汇合线 ' + k + ' 汇入竖线未接转角横线');
+        });
+      }
+    });
+    return { fail, lines };
+  })()`;
+
   for (const [variant, plan] of [['raw', m5Plan], ['specDisplay', { ...m5Plan, specDisplay }]]) {
     for (const [width, height] of [[1639, 884], [1280, 800]]) {
       await test(`S3/S10 A 纵向视图 · ${variant} plan · ${width}×${height} · 选中 T7`, async () => {
@@ -756,8 +809,12 @@ try {
           await evalJs(`document.querySelector('.vflow [data-spec-target="transition"][data-spec-key="T7"][data-spec-line="${t7.line}"]').click()`);
           await waitFor(`!!document.querySelector('[data-spec-pick="transition"]')`);
           const { fail, geo } = await evalJs(judgeA(expected));
+          const joined = await evalJs(judgeLines);
+          fail.push(...joined.fail);
+          geo.lines = joined.lines;
           if (evidenceDir) {
             mkdirSync(evidenceDir, { recursive: true });
+            await waitFor(`[...document.querySelectorAll('.stage-layer.fade-in')].every((el) => getComputedStyle(el).opacity === '1')`);
             const shot = await send('Page.captureScreenshot', { format: 'png' });
             writeFileSync(join(evidenceDir, `s10-${variant}-${width}x${height}.png`), Buffer.from(shot.data, 'base64'));
             writeFileSync(join(evidenceDir, `s10-${variant}-${width}x${height}.json`), JSON.stringify({ variant, viewport: [width, height], fail, ...geo }, null, 2));
@@ -769,6 +826,29 @@ try {
       });
     }
   }
+
+  await test('S10 连线连续：2/3/4 列分叉的刻度、横梁与汇合转角共用实际列心', async () => {
+    const draft = ['## Business Flow', '```mermaid', 'stateDiagram-v2',
+      '  [*] --> a: T1 进入 a', '  [*] --> b: T2 进入 b', '  [*] --> hub: T3 直达 hub', '  [*] --> d: T4 进入 d',
+      '  a --> hub: T5 a 汇入',
+      '  hub --> e: T6 进入 e', '  hub --> hub2: T7 直达 hub2', '  hub --> g: T8 进入 g',
+      '  e --> hub2: T9 e 汇入',
+      '  hub2 --> p: T10 进入 p', '  hub2 --> hub3: T11 直达 hub3',
+      '  p --> hub3: T12 p 汇入',
+      '  hub3 --> ok: T13 通过', '  hub3 --> [*]: T14 放弃', '```'].join('\n');
+    const { spec } = await serveSpec('spec-lines', draft, { id: 'spec-lines', title: '连线', version: 1, pages: [] });
+    try {
+      for (const [width, height] of [[1639, 884], [1280, 800]]) {
+        await openSpec(spec.url, width, height);
+        const { fail, lines } = await evalJs(judgeLines);
+        assert.equal(lines.forks.map((f) => f.n).join(), '4,3,2,2', '样本应含 4、3、2 列分叉');
+        assert.deepEqual(lines.joins.map((j) => j.ups.length), [2, 2, 2], '样本应含三组双源汇合线');
+        assert.deepEqual(fail, [], `${width}×${height} ` + JSON.stringify(lines));
+      }
+    } finally {
+      await closeSpec(spec);
+    }
+  });
 
   await test('S10 反例：八条都在的时间轴卡片版式被同一结构判定拒绝', async () => {
     const { dir, spec } = await serveSpec('spec-a-timeline', m5Draft, m5Plan);

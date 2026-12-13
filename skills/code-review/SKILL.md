@@ -47,4 +47,4 @@ description: "Two-axis diff review (Spec + conditional Standards) since a fixed 
 - **P3**：局部清晰度或一致性问题，当前不破坏行为（仅留报告，不阻断）。
 
 - **基线规则**：fixed point 已存在的问题记为 P2 并标「基线已有，原级 P0/P1」；若本次 diff 复制了它或让新入口走到它，按原级处理；无法核对时按本次引入处理。
-- **整段一轮，修复只审增量**：审查单位为整个 MMF，每轴首轮审整段并一次报全。修复后只做增量复审：审上轮 head 到新 head 的差异，核对上轮反例及同类是否关闭（见 ADR 0025）；同一 head 不重复审。反例改不绿时停止交付，运行 `postmortem` 与 `retro`。
+- **整段一轮，修复只审增量**：审查单位为整个 MMF，每轴首轮审整段并一次报全。修复后只做增量复审：审上轮 head 到新 head 的差异，核对上轮反例及同类是否关闭（见 ADR 0025）；同一 head 不重复审。处置审查意见与自动化评论时，按 [bugbot-triage.md](../dimon-mode/references/bugbot-triage.md) 分流为 `fix`（合并一波 push）、`dismiss`（附源码/实测反证关闭）或 `ask`（高风险/歧义升级人类）。反例改不绿时停止交付，运行 `postmortem` 与 `retro`。

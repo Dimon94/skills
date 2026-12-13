@@ -285,6 +285,28 @@
           "treeSha256": "393785d239bc7ff6b65f62172ce460c14158f6bc7fdfefef0e0eeefafb2299ce"
         }
       ]
+    },
+    {
+      "id": "cursor-pstack-tools",
+      "repository": "https://github.com/cursor/plugins.git",
+      "ref": "main",
+      "commit": "67f6abcbeaa4b549c30f7fd7074424b3f747dcab",
+      "license": "MIT (pstack, Lauren Tan)",
+      "skills": [
+        {
+          "name": "ketchup",
+          "sourcePath": "pstack/skills/ketchup",
+          "treeSha256": "db3c52396100cae768660706cdcf1cf0d4a92f2aa5db582834fcab3e068ad5c9",
+          "knownBrokenLinks": [
+            "../bro/SKILL.md"
+          ]
+        },
+        {
+          "name": "typescript-best-practices",
+          "sourcePath": "pstack/skills/typescript-best-practices",
+          "treeSha256": "78298dd2f0b88c77af7563b1570afa24aed7089abb8108e0073ba693776b93ad"
+        }
+      ]
     }
   ]
 }

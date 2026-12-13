@@ -163,6 +163,15 @@ disable-model-invocation: true
 | 活进程性能或故障取证（只诊断不修） | 按 `playbooks/runtime-forensics.md` |
 | 已有 profile、堆快照或 trace 取证（只诊断不修） | 按 `playbooks/trace-forensics.md` |
 | 写代码前定类型、签名和 Module 边界 | `architect` |
+| 复杂架构/实现分歧需多模型同题竞技并嫁接最优方案 | `arena`（用户调用） |
+| 对抗式多视角审查（只保留真实运行证明的反例） | `interrogate`（用户调用） |
+| 无现成窄剧本的大型迁移或长程可审计任务 | `figure-it-out`（用户调用） |
+| 纯重构（行为不变、特征测试钉合同、先减后加） | 按 `playbooks/refactoring.md` |
+| 像素级视觉对拍（先冻基线、图像 diff、反作弊） | 按 `playbooks/visual-parity.md` |
+| 盲评与消融实验（防泄题、去位置偏差） | 按 `playbooks/eval.md` |
+| 审计并压缩 agent 散文提示词（能下沉代码的下沉） | `no-prose`（用户调用） |
+| 离开一段时间后快速汇总本会话进展与待拍板项 | `ketchup`（用户调用） |
+| TypeScript / TSX 专项最佳实践 | `typescript-best-practices` |
 | 能靠运行判定的设计分歧（行为、时序、状态模型、界面结构） | `prototype`（开放 UI 先出 moodboard，再做并排变体） |
 | 零仪式视觉与决策审阅（UI 原型、`/statechart`、`decisions.tsv` 晨间审计、或旧 `plan.json`） | `smyw`（`--adapter prototype\|statechart\|audit\|plan`） |
 | 检查状态流转规则、画状态图、把 bug 显示成状态路径 | `statechart`（用户调用） |

@@ -37,6 +37,7 @@
 - [Review 每个 MMF 一轮，阻断 finding 带可跑反例](0022-one-review-per-mmf.md)（第 2 条已被 0025 取代）
 - [OCR 作为 code-review 的专项，复用 Review 模型](0023-ocr-review-specialty.md)
 - [修复后只派增量复审，同轴各轮逐轮相连](0025-incremental-re-review-chain.md)
+- [控制面与执行面分离，按三层门禁与视觉审阅壳收口交付](0026-control-execution-plane-and-gates.md)
 
 ## 命名
 

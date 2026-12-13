@@ -77,10 +77,10 @@ function stripDaemonFlags(rawArgs) {
   return rawArgs.filter((a) => a !== '--daemon' && a !== '-d' && a !== '--open');
 }
 
-export async function startDaemon({ scriptPath, planPath, target, port, driver, rawArgs }) {
-  const loaded = loadPlan(planPath, { readLegacy: true });
+export async function startDaemon({ scriptPath, planPath, adapter, target, port, driver, rawArgs }) {
+  const loaded = loadPlan(planPath, { readLegacy: true, adapter });
   if (loaded.errors.length) {
-    throw new Error('plan.json 校验失败：\n' + loaded.errors.map((e) => '  ✖ ' + e).join('\n'));
+    throw new Error('审阅输入校验失败：\n' + loaded.errors.map((e) => '  ✖ ' + e).join('\n'));
   }
 
   const planDir = loaded.planDir;

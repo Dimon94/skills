@@ -1,0 +1,469 @@
+// ==========================================================================
+// L3
+//   COORD: skills/smyw/scripts/adapters.mjs
+//   INPUT: 输入路径（plan.json / UI 原型 HTML 或目录 / /statechart .mmd 或目录 / decisions.tsv 或目录）与可选 --adapter
+//   OUTPUT: detectAdapter、loadAdapterInput、freezeVisualBaseline、renderAuditHtml
+//   POS: smyw 三适配器零仪式挂载层（ADR 0026）：将 UI 原型、/statechart、decisions.tsv 统一投影为审阅壳合同，
+//        不改动旧 plan.json / spec-preview 兼容路径
+//   TEST: node --test skills/smyw/tests/adapters.test.mjs
+// L4
+//   IN: inputPath 必须存在；adapter 若显式指定须属于 plan | prototype | statechart | audit
+//   OUT: 返回与 loadPlan 同形的 { adapter, planPath, planDir, specFile, raw, plan, spec, audit?, baselineInputs?, errors, warnings, summary }
+//   FAIL: 未知适配器、路径不存在、无法识别输入形态或 TSV/状态图为空时 fail-close 返回明确错误
+// ==========================================================================
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+
+export const ADAPTERS = new Set(['plan', 'prototype', 'statechart', 'audit']);
+
+const ATTENTION_STATUS_RE = /\b(attention|warn|warning|block|blocked|fail|failed|error|escalate|escalated|unknown|needs_attention|p0|p1)\b/i;
+const EVIDENCE_COL_RE = /^(evidence|evidences|artifact|artifacts|pointer|pointers|proof|证据|证据指针)$/i;
+const STATUS_COL_RE = /^(status|level|severity|verdict|result|attention|状态|级别)$/i;
+
+function sha256File(filePath) {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex');
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+}
+
+function listFiles(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((ent) => ent.isFile() && !ent.name.startsWith('.'))
+      .map((ent) => ent.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+export function detectAdapter(inputPath, explicitAdapter) {
+  if (explicitAdapter) {
+    if (!ADAPTERS.has(explicitAdapter)) {
+      const err = new Error(`不支持的 --adapter「${explicitAdapter}」；仅支持 plan、prototype、statechart、audit`);
+      err.code = 'INVALID_ADAPTER';
+      throw err;
+    }
+    return explicitAdapter;
+  }
+  const abs = resolve(inputPath);
+  if (!existsSync(abs)) return 'plan';
+  const st = statSync(abs);
+  if (st.isFile()) {
+    const name = basename(abs).toLowerCase();
+    const ext = extname(abs).toLowerCase();
+    if (name === 'plan.json' || /^plan-v\d+\.json$/.test(name) || ext === '.json') return 'plan';
+    if (ext === '.tsv' || name === 'decisions.tsv') return 'audit';
+    if (ext === '.mmd') return 'statechart';
+    if (ext === '.html' || ext === '.htm') return 'prototype';
+    return 'plan';
+  }
+  if (st.isDirectory()) {
+    const files = listFiles(abs);
+    if (files.includes('plan.json')) return 'plan';
+    if (files.includes('decisions.tsv')) return 'audit';
+    const hasMmd = files.some((f) => f.toLowerCase().endsWith('.mmd'));
+    const hasHtml = files.some((f) => /\.html?$/i.test(f));
+    if (hasMmd && !hasHtml) return 'statechart';
+    if (hasHtml) return 'prototype';
+    if (files.includes('report.md')) return 'statechart';
+  }
+  return 'plan';
+}
+
+function extractHtmlTitle(html, fallback) {
+  const m = /<title[^>]*>([^<]+)<\/title>/i.exec(html);
+  return m ? m[1].trim() : fallback;
+}
+
+function extractPrototypeVariants(html) {
+  const found = new Set();
+  for (const m of html.matchAll(/data-variant\s*=\s*["']([^"']+)["']/gi)) found.add(m[1].trim());
+  for (const m of html.matchAll(/[?&]variant=([A-Za-z0-9_-]+)/g)) found.add(m[1].trim());
+  return [...found];
+}
+
+function loadPrototypeAdapter(inputPath, emptySpec) {
+  const abs = resolve(inputPath);
+  const st = statSync(abs);
+  const planDir = st.isDirectory() ? abs : dirname(abs);
+  const htmlFiles = st.isDirectory()
+    ? listFiles(abs).filter((f) => /\.html?$/i.test(f))
+    : [basename(abs)];
+
+  if (!htmlFiles.length) {
+    return {
+      adapter: 'prototype',
+      planPath: abs,
+      planDir,
+      specFile: null,
+      raw: '',
+      plan: { id: 'prototype-empty', title: basename(planDir), version: 1, stage: 'prototype', adapter: 'prototype', pages: [] },
+      spec: emptySpec,
+      errors: [`UI 原型目录 ${abs} 中未找到 .html 文件`],
+      warnings: [],
+      summary: 'prototype 适配器：未找到 HTML 文件'
+    };
+  }
+
+  // index.html 与 moodboard.html 排在最前
+  htmlFiles.sort((a, b) => {
+    const rank = (name) => name.toLowerCase() === 'index.html' ? 0 : name.toLowerCase() === 'moodboard.html' ? 1 : 2;
+    return (rank(a) - rank(b)) || a.localeCompare(b);
+  });
+
+  const pages = [];
+  const baselineInputs = [];
+  for (const file of htmlFiles) {
+    const full = join(planDir, file);
+    const html = readFileSync(full, 'utf8');
+    const title = extractHtmlTitle(html, file.replace(/\.html?$/i, ''));
+    const baseId = file.replace(/\.html?$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-').toLowerCase();
+    const variants = extractPrototypeVariants(html);
+    baselineInputs.push({ id: baseId, file, sha256: sha256File(full) });
+    if (variants.length > 1) {
+      for (const v of variants) {
+        pages.push({
+          id: `${baseId}-${v.toLowerCase()}`,
+          name: `${title} · 变体 ${v}`,
+          path: `/${file}?variant=${encodeURIComponent(v)}`,
+          html: file,
+          variant: v
+        });
+      }
+    } else {
+      pages.push({ id: baseId, name: title, path: `/${file}`, html: file });
+    }
+  }
+
+  const plan = {
+    id: `prototype-${basename(planDir)}`,
+    title: `${basename(planDir)} · UI 原型审阅`,
+    summary: '零仪式挂载 UI 原型（支持并排变体对比、DOM 点选批注与确认后视觉基线冻结）',
+    version: 1,
+    stage: 'prototype',
+    adapter: 'prototype',
+    target: '.',
+    pages,
+    flows: [],
+    backend: []
+  };
+
+  return {
+    adapter: 'prototype',
+    planPath: st.isDirectory() ? join(planDir, htmlFiles[0]) : abs,
+    planDir,
+    specFile: null,
+    raw: JSON.stringify(plan),
+    plan,
+    spec: emptySpec,
+    baselineInputs,
+    errors: [],
+    warnings: [],
+    summary: `✔ prototype 适配器已挂载 ${pages.length} 个视图（${htmlFiles.length} 个 HTML 文件）`
+  };
+}
+
+function loadStatechartAdapter(inputPath, projectMarkdown, emptySpec) {
+  const abs = resolve(inputPath);
+  const st = statSync(abs);
+  const planDir = st.isDirectory() ? abs : dirname(abs);
+  const files = st.isDirectory() ? listFiles(abs) : [basename(abs)];
+  const mmdFiles = files.filter((f) => f.toLowerCase().endsWith('.mmd'));
+  const reportFile = st.isDirectory() && files.includes('report.md') ? join(planDir, 'report.md') : null;
+  const decisionTableFile = st.isDirectory() && files.includes('decision-table.md') ? join(planDir, 'decision-table.md') : null;
+
+  if (!mmdFiles.length && !reportFile) {
+    return {
+      adapter: 'statechart',
+      planPath: abs,
+      planDir,
+      specFile: null,
+      raw: '',
+      plan: { id: 'statechart-empty', title: basename(planDir), version: 1, stage: 'prototype', adapter: 'statechart', pages: [] },
+      spec: emptySpec,
+      errors: [`statechart 目录 ${abs} 中未找到 .mmd 或 report.md`],
+      warnings: [],
+      summary: 'statechart 适配器：缺少 .mmd 或 report.md'
+    };
+  }
+
+  const flowParts = [];
+  for (const mmd of mmdFiles) {
+    const content = readFileSync(join(planDir, mmd), 'utf8').trim();
+    if (content) flowParts.push('```mermaid\n' + content + '\n```');
+  }
+  const reportText = reportFile ? readFileSync(reportFile, 'utf8').trim() : '';
+  if (reportText) flowParts.push(reportText);
+
+  const testingParts = [];
+  if (decisionTableFile) {
+    const dt = readFileSync(decisionTableFile, 'utf8').trim();
+    if (dt) testingParts.push(dt);
+  } else if (reportText && /\|.+\|\s*\n\s*\|[\s:|-]+\|/.test(reportText)) {
+    testingParts.push(reportText);
+  }
+
+  const virtualMarkdown = [
+    '## Problem Statement',
+    `直挂 /statechart 产物目录：${basename(planDir)}`,
+    '## Business Flow',
+    flowParts.join('\n\n') || 'N/A',
+    '## Testing Decisions',
+    testingParts.join('\n\n') || '（无独立判定表）',
+    '## Dependencies',
+    '- Blocked by: 无',
+    '- Blocks: 无'
+  ].join('\n\n');
+
+  const spec = projectMarkdown(virtualMarkdown);
+  const plan = {
+    id: `statechart-${basename(planDir)}`,
+    title: `${basename(planDir)} · 状态图与判定表审阅`,
+    summary: '零仪式挂载 /statechart 产物（含语义违约叠层、反例轨迹与判定表行级批注）',
+    version: 1,
+    stage: 'prototype',
+    adapter: 'statechart',
+    pages: [],
+    flows: [{ id: 'statechart-flow', name: '状态图与反例轨迹', steps: [] }],
+    backend: []
+  };
+
+  return {
+    adapter: 'statechart',
+    planPath: st.isDirectory() ? join(planDir, mmdFiles[0] || 'report.md') : abs,
+    planDir,
+    specFile: null,
+    raw: virtualMarkdown,
+    plan,
+    spec,
+    errors: [],
+    warnings: [],
+    summary: `✔ statechart 适配器已挂载 ${mmdFiles.length} 份 .mmd${reportFile ? ' + report.md' : ''}${spec.decisionTables?.length ? ` + ${spec.decisionTables.length} 张判定表` : ''}`
+  };
+}
+
+export function parseDecisionsTsv(rawText) {
+  const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n').filter((l) => l.trim().length > 0);
+  if (!lines.length) return { columns: [], rows: [], errors: ['decisions.tsv 为空'] };
+  const columns = lines[0].split('\t').map((c) => c.trim());
+  if (columns.length < 2 || columns.some((c) => !c)) {
+    return { columns: [], rows: [], errors: ['decisions.tsv 表头至少需要两列非空字段（Tab 分隔）'] };
+  }
+  const statusIdx = columns.findIndex((c) => STATUS_COL_RE.test(c));
+  const evidenceIdx = columns.findIndex((c) => EVIDENCE_COL_RE.test(c));
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cells = lines[i].split('\t').map((c) => c.trim());
+    const record = {};
+    columns.forEach((col, idx) => { record[col] = cells[idx] ?? ''; });
+    const rawEvidence = evidenceIdx >= 0 ? (cells[evidenceIdx] ?? '') : '';
+    const evidence = rawEvidence
+      ? rawEvidence.split(/[;,\s]+/).map((s) => s.trim()).filter(Boolean)
+      : [];
+    const statusValue = statusIdx >= 0 ? (cells[statusIdx] ?? '') : '';
+    const needsAttention = ATTENTION_STATUS_RE.test(statusValue) || ATTENTION_STATUS_RE.test(lines[i]);
+    rows.push({ index: i, id: `row-${i}`, cells, record, status: statusValue, evidence, needsAttention });
+  }
+  return { columns, rows, errors: [] };
+}
+
+export function renderAuditHtml({ title, attentionMarkdown, columns, rows, attentionRows }) {
+  const attentionItems = attentionMarkdown
+    ? `<pre class="audit-attention-md">${escapeHtml(attentionMarkdown)}</pre>`
+    : attentionRows.length
+      ? `<ul class="audit-attention-list">${attentionRows.map((r) => `<li><a href="#${escapeHtml(r.id)}"><strong>${escapeHtml(r.id)}</strong></a> · ${escapeHtml(r.cells.slice(0, 4).join(' | '))}</li>`).join('')}</ul>`
+      : '<p class="audit-ok">无异常 Attention 项，所有决策记录正常。</p>';
+
+  const headerHtml = columns.map((c) => `<th>${escapeHtml(c)}</th>`).join('');
+  const bodyHtml = rows.map((row) => {
+    const cls = row.needsAttention ? ' class="is-attention"' : '';
+    const tds = columns.map((col, idx) => {
+      const val = row.cells[idx] ?? '';
+      if (EVIDENCE_COL_RE.test(col) && row.evidence.length) {
+        const links = row.evidence.map((ptr) => {
+          if (/^https?:\/\//i.test(ptr)) {
+            return `<a href="${escapeHtml(ptr)}" target="_blank" rel="noreferrer">${escapeHtml(ptr)}</a>`;
+          }
+          return `<details class="evidence-box" data-evidence="${escapeHtml(ptr)}"><summary>${escapeHtml(ptr)}</summary><pre class="evidence-body">展开查看证据…</pre></details>`;
+        }).join(' ');
+        return `<td>${links}</td>`;
+      }
+      return `<td>${escapeHtml(val)}</td>`;
+    }).join('');
+    return `<tr id="${escapeHtml(row.id)}" data-smyw-id="${escapeHtml(row.id)}"${cls}><td>${row.index}</td>${tds}</tr>`;
+  }).join('\n');
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(title)}</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 24px; color: #1f2937; background: #fafafa; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .audit-attention { background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; padding: 12px 16px; margin-bottom: 18px; }
+  .audit-attention h2 { font-size: 14px; margin: 0 0 8px; color: #9a3412; }
+  .audit-attention-md { margin: 0; white-space: pre-wrap; font-size: 13px; }
+  .audit-ok { margin: 0; color: #166534; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; }
+  th, td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f3f4f6; font-weight: 600; }
+  tr.is-attention { background: #fef2f2; }
+  .evidence-box summary { cursor: pointer; color: #2563eb; }
+  .evidence-body { margin: 6px 0 0; padding: 8px; background: #f9fafb; border-radius: 4px; max-height: 240px; overflow: auto; font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1>${escapeHtml(title)}</h1>
+  <section class="audit-attention" data-smyw-id="attention-summary">
+    <h2>Attention 异常提炼（${attentionRows.length} / ${rows.length}）</h2>
+    ${attentionItems}
+  </section>
+  <table>
+    <thead><tr><th>#</th>${headerHtml}</tr></thead>
+    <tbody>${bodyHtml}</tbody>
+  </table>
+  <script>
+    document.querySelectorAll('details.evidence-box').forEach((box) => {
+      box.addEventListener('toggle', async () => {
+        if (!box.open || box.dataset.loaded) return;
+        box.dataset.loaded = '1';
+        const pre = box.querySelector('.evidence-body');
+        const ptr = box.dataset.evidence || '';
+        try {
+          const res = await fetch('/__smyw/evidence?path=' + encodeURIComponent(ptr));
+          pre.textContent = res.ok ? await res.text() : ('无法读取证据：' + res.status);
+        } catch (err) {
+          pre.textContent = '读取失败：' + err.message;
+        }
+      });
+    });
+  </script>
+</body>
+</html>`;
+}
+
+function loadAuditAdapter(inputPath, emptySpec) {
+  const abs = resolve(inputPath);
+  const st = statSync(abs);
+  const planDir = st.isDirectory() ? abs : dirname(abs);
+  const tsvPath = st.isDirectory() ? join(abs, 'decisions.tsv') : abs;
+  if (!existsSync(tsvPath)) {
+    return {
+      adapter: 'audit',
+      planPath: tsvPath,
+      planDir,
+      specFile: null,
+      raw: '',
+      plan: { id: 'audit-empty', title: basename(planDir), version: 1, stage: 'prototype', adapter: 'audit', pages: [] },
+      spec: emptySpec,
+      errors: [`audit 目录 ${abs} 中未找到 decisions.tsv`],
+      warnings: [],
+      summary: 'audit 适配器：缺少 decisions.tsv'
+    };
+  }
+  const raw = readFileSync(tsvPath, 'utf8');
+  const parsed = parseDecisionsTsv(raw);
+  if (parsed.errors.length) {
+    return {
+      adapter: 'audit',
+      planPath: tsvPath,
+      planDir,
+      specFile: null,
+      raw,
+      plan: { id: 'audit-invalid', title: basename(planDir), version: 1, stage: 'prototype', adapter: 'audit', pages: [] },
+      spec: emptySpec,
+      errors: parsed.errors,
+      warnings: [],
+      summary: 'audit 适配器：decisions.tsv 校验失败'
+    };
+  }
+
+  const attentionPath = ['Attention.md', 'attention.md']
+    .map((f) => join(planDir, f))
+    .find((f) => existsSync(f));
+  const attentionMarkdown = attentionPath ? readFileSync(attentionPath, 'utf8').trim() : '';
+  const attentionRows = parsed.rows.filter((r) => r.needsAttention);
+  const title = `${basename(planDir)} · 晨间决策审计`;
+  const inlineHtml = renderAuditHtml({
+    title,
+    attentionMarkdown,
+    columns: parsed.columns,
+    rows: parsed.rows,
+    attentionRows
+  });
+
+  const plan = {
+    id: `audit-${basename(planDir)}`,
+    title,
+    summary: `零仪式挂载 decisions.tsv（共 ${parsed.rows.length} 行，Attention ${attentionRows.length} 项；支持展开证据指针与行级批注回流）`,
+    version: 1,
+    stage: 'prototype',
+    adapter: 'audit',
+    pages: [{ id: 'morning-audit', name: '晨间决策审计', path: '/__smyw/local/morning-audit', inlineHtml }],
+    flows: [],
+    backend: []
+  };
+
+  return {
+    adapter: 'audit',
+    planPath: tsvPath,
+    planDir,
+    specFile: null,
+    raw,
+    plan,
+    spec: emptySpec,
+    audit: {
+      sourceFile: relative(planDir, tsvPath) || basename(tsvPath),
+      attentionFile: attentionPath ? relative(planDir, attentionPath) : null,
+      attentionMarkdown,
+      columns: parsed.columns,
+      rows: parsed.rows,
+      attentionCount: attentionRows.length
+    },
+    errors: [],
+    warnings: [],
+    summary: `✔ audit 适配器已挂载 ${parsed.rows.length} 条决策记录（Attention ${attentionRows.length} 项）`
+  };
+}
+
+export function freezeVisualBaseline({ inboxDir, version, baselineInputs = [] }) {
+  const file = join(inboxDir, `visual-baseline-v${version}.json`);
+  const payload = {
+    format: 'smyw-visual-baseline@1',
+    adapter: 'prototype',
+    version,
+    frozenAt: new Date().toISOString(),
+    pages: baselineInputs
+  };
+  writeFileSync(file, JSON.stringify(payload, null, 2) + '\n');
+  return { file, payload };
+}
+
+export function loadAdapterInput(inputPath, { adapter, projectMarkdown, emptySpec }) {
+  const resolved = detectAdapter(inputPath, adapter);
+  if (resolved === 'plan') return null;
+  const abs = resolve(inputPath);
+  if (!existsSync(abs)) {
+    return {
+      adapter: resolved,
+      planPath: abs,
+      planDir: dirname(abs),
+      specFile: null,
+      raw: '',
+      plan: { id: 'missing', title: basename(abs), version: 1, stage: 'prototype', adapter: resolved, pages: [] },
+      spec: emptySpec,
+      errors: [`输入路径不存在：${abs}`],
+      warnings: [],
+      summary: `${resolved} 适配器：路径不存在`
+    };
+  }
+  if (resolved === 'prototype') return loadPrototypeAdapter(abs, emptySpec);
+  if (resolved === 'statechart') return loadStatechartAdapter(abs, projectMarkdown, emptySpec);
+  if (resolved === 'audit') return loadAuditAdapter(abs, emptySpec);
+  return null;
+}

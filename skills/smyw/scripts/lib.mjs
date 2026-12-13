@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { parseChangeFields } from './plan-changes.cjs';
+import { loadAdapterInput } from './adapters.mjs';
 
 const STAGES = new Set(['prototype', 'implementing', 'done']);
 
@@ -223,7 +224,15 @@ function confirmedPlan(plan, planDir) {
 }
 
 // L4: 草稿与历史方案各读同版正文。实现对比读取附件中的正文快照，确认版问题只供回看。
+//     三适配器（prototype / statechart / audit）经 loadAdapterInput 零仪式投影，不要求 plan.json。
 export function loadPlan(planFile, opts = {}) {
+  const adapted = loadAdapterInput(planFile, {
+    adapter: opts.adapter,
+    projectMarkdown,
+    emptySpec: projectMarkdown('')
+  });
+  if (adapted) return adapted;
+
   const planPath = resolvePlanPath(planFile);
   const { raw, plan } = readPlanJson(planPath);
   const planDir = dirname(planPath);
@@ -243,7 +252,7 @@ export function loadPlan(planFile, opts = {}) {
     if (Array.isArray(locked.questions)) spec.confirmedQuestions = locked.questions.map(readQuestion);
     validateQuestions(spec.confirmedQuestions, result.errors, '确认版 questions');
   }
-  return { planPath, planDir, specFile, raw, spec, ...result };
+  return { adapter: 'plan', planPath, planDir, specFile, raw, spec, ...result };
 }
 
 function readQuestion(q) {

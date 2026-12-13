@@ -5,15 +5,26 @@ metadata:
   version: "0.3.0"
 ---
 
-# smyw — 改代码前，在真实页面上先看改版方案
+# smyw — 三适配器零仪式视觉与决策审阅壳
 
-用户提需求（改页面、加功能、调交互、改流程）时，**不要先改项目源码**，也不要把已有项目重新画成失真的线框。用 `smyw` 启动本地同源反向代理：
+`smyw` 解耦了对重型 `plan.json` 与双锁的强绑定（ADR 0026），统一承载三类需要人类视觉/决策核验的零仪式输入源，并保留旧 `plan.json` / `spec-preview` 兼容 Adapter。四类输入共用同一套点选批注、Markdown 留痕导出与确认机制：
 
-- **改动前（Before）**：直接映射项目本地运行中的真实页面（**0 token 重画**，100% 原样保真，无论项目用 Ant Design / Element / MUI / Tailwind / 自研 CSS）。
-- **改动后（After）**：在真实页面上注入你编写的最小增量 Patch（复用原项目 DOM 与 CSS 类名），呈现像素级一致、真实可点击的改版效果。
-- 浏览器支持左右对比、滑块对比、弹窗连线改绑、1:1 交互预览、直接编辑、只读「Spec 合同」同屏投影和点选批注。在「反馈与决策」复制 Markdown、下载反馈或确认方案。
+1. **UI 原型（`prototype` Adapter）**：直挂 `prototype/UI.md` 的 scratch 目录或 HTML 文件（含 `moodboard.html`、`index.html` 与 `?variant=` 并排变体），支持 DOM 点选批注，点击「确认方案」时自动冻结视觉对拍基线 `.live-inbox/visual-baseline-v<N>.json`。
+2. **`/statechart` 状态图与判定表（`statechart` Adapter）**：直挂含 `.mmd`、`report.md`、`decision-table.md` 的目录或 `.mmd` 文件，直接投影语义违约叠层（`breaks` / `mayBreak` / `repeats`）、反例轨迹与判定表行级批注。
+3. **晨间决策审计（`audit` Adapter）**：直挂 `decisions.tsv`（及可选 `Attention.md`），渲染 `Attention` 异常提炼与按行可展开证据指针（仅限同目录只读预览），支持按行点选批注并导出回流。
+4. **同源反向代理 + Patch 兼容模式（`plan` Adapter）**：传入 `plan.json` 或含 `plan.json` 的目录时，完整保留 `spec-preview` 双锁与真实页面增量 Patch 对比能力。
 
-## 工作流
+纯 CLI、后端脚本、性能对比等非视觉产物不进 `smyw`。
+
+## 零仪式直挂命令
+
+```bash
+# 自动识别输入类型（或显式传入 --adapter prototype|statechart|audit|plan）
+node <skill_dir>/scripts/serve.mjs <prototype-dir|statechart-dir|decisions.tsv|plan.json> --check
+node <skill_dir>/scripts/serve.mjs <prototype-dir|statechart-dir|decisions.tsv|plan.json> --daemon --open
+```
+
+## 同源反向代理工作流（`plan` 兼容模式）
 
 1. **对齐项目目标、代码架构与原页面结构**：
    - 结合项目目标（仓库 instructions、GLOSSARY、相关 accepted ADR 与相关源码）并读取运行时目录的 `codebase-design/SKILL.md`，理清本次改动触及的深 Module、小 Interface、真实 Seam 与状态归属；来自 Spec 时直接沿用其 Implementation Decisions。

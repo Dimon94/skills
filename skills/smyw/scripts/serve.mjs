@@ -14,6 +14,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { loadPlan, stableKey } from './lib.mjs';
+import { freezeVisualBaseline } from './adapters.mjs';
 import { startDaemon } from './daemon.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -87,17 +88,17 @@ function openBrowser(url) {
 }
 
 export async function startLiveServer(opts = {}) {
-  const readReview = () => loadPlan(opts.planPath, { readLegacy: true });
+  const readReview = () => loadPlan(opts.planPath, { readLegacy: true, adapter: opts.adapter });
   const loaded = readReview();
   if (loaded.errors.length) {
-    const err = new Error('plan.json 校验失败：\n' + loaded.errors.map((e) => '  ✖ ' + e).join('\n'));
+    const err = new Error('审阅输入校验失败：\n' + loaded.errors.map((e) => '  ✖ ' + e).join('\n'));
     err.code = 'INVALID_PLAN';
     throw err;
   }
 
-  let { plan: currentPlan, spec } = loaded;
+  let { plan: currentPlan, spec, adapter = 'plan', audit = null, baselineInputs = [] } = loaded;
   const { planPath, planDir, specFile } = loaded;
-  const review = () => ({ plan: currentPlan, spec, rev });
+  const review = () => ({ plan: currentPlan, spec, adapter, ...(audit ? { audit } : {}), rev });
   const planKey = stableKey(currentPlan.id || planPath);
   const liveFile = join(planDir, '.live.json');
   const inboxDir = join(planDir, '.live-inbox');
@@ -588,14 +589,34 @@ export async function startLiveServer(opts = {}) {
         return serveLocalFile(res, resolve(planDir, rel));
       }
 
-      // Standalone local HTML page
+      // Standalone local HTML page (file-backed or virtual inlineHtml from audit adapter)
       const lm = /^\/__smyw\/local\/([^/]+)$/.exec(p);
       if (lm) {
         const pid = safeDecode(lm[1]);
         if (pid === null) { res.writeHead(400); res.end('bad request'); return; }
         const pg = (currentPlan.pages || []).find((x) => x.id === pid);
-        if (!pg || !pg.html) { res.writeHead(404); res.end('no local page'); return; }
+        if (!pg || (!pg.html && !pg.inlineHtml)) { res.writeHead(404); res.end('no local page'); return; }
+        if (pg.inlineHtml) {
+          const buf = injectIntoHtmlBuffer(Buffer.from(pg.inlineHtml, 'utf8'), buildInjectTag(urlObj));
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': buf.length });
+          res.end(buf);
+          return;
+        }
         return serveLocalFile(res, resolve(planDir, pg.html), buildInjectTag(urlObj));
+      }
+
+      // Read-only evidence pointer preview for audit adapter (confined strictly inside planDir)
+      if (p === '/__smyw/evidence' && req.method === 'GET') {
+        const rawPtr = urlObj.searchParams.get('path') || '';
+        if (!rawPtr) { res.writeHead(400); res.end('missing path'); return; }
+        const rootReal = realpathSync(planDir);
+        const target = resolve(planDir, rawPtr);
+        if (!existsSync(target) || !statSync(target).isFile()) { res.writeHead(404); res.end('not found'); return; }
+        const targetReal = realpathSync(target);
+        if (targetReal !== rootReal && !targetReal.startsWith(rootReal + sep)) {
+          res.writeHead(403); res.end('forbidden'); return;
+        }
+        return serveLocalFile(res, targetReal);
       }
 
       // 2. Live Agent Bridge API (/__smyw/api/*)
@@ -606,6 +627,7 @@ export async function startLiveServer(opts = {}) {
         if (ep === '/state' && req.method === 'GET') {
           return sendJson(res, 200, {
             ok: true,
+            adapter,
             agentConnected: isAgentConnected(),
             busy,
             busyStatus,
@@ -614,6 +636,7 @@ export async function startLiveServer(opts = {}) {
             rev,
             pendingCount: pendingInbox.length,
             spec,
+            ...(audit ? { audit } : {}),
             messages
           });
         }
@@ -728,13 +751,17 @@ export async function startLiveServer(opts = {}) {
           const msg = { id: 'msg-' + Date.now().toString(36), role: 'system', text: '✓ 用户已确认方案，可以开始修改真实项目代码', ts: new Date().toISOString() };
           const itemId = 'apr-' + Date.now().toString(36);
           writeFileSync(reqFile, `# 方案已确认 (v${lastVersion})\n\n${body.feedbackMarkdown || ''}\n`);
+          let baselineFile = null;
+          if (adapter === 'prototype') {
+            baselineFile = freezeVisualBaseline({ inboxDir, version: lastVersion, baselineInputs }).file;
+          }
           messages.push(msg);
           broadcast('chat_message', msg);
           appendLog(`## [APPROVED ${msg.ts}] v${lastVersion}\n`);
-          const item = { id: itemId, kind: 'approve', text: '用户已确认方案，请开始实现代码', reqFile, logFile, baseVersion: lastVersion, ts: msg.ts };
+          const item = { id: itemId, kind: 'approve', text: '用户已确认方案，请开始实现代码', reqFile, ...(baselineFile ? { baselineFile } : {}), logFile, baseVersion: lastVersion, ts: msg.ts };
           if (activeClaudeProc || !wakeWaiter(item)) pendingInbox.push(item);
           broadcastAgentStatus();
-          return sendJson(res, 200, { ok: true, approved: true });
+          return sendJson(res, 200, { ok: true, approved: true, ...(baselineFile ? { baselineFile } : {}) });
         }
 
         if (ep === '/agent/next' && req.method === 'GET') {
@@ -924,11 +951,12 @@ function isEntrypoint(metaUrl) {
 
 if (isEntrypoint(import.meta.url)) {
   const args = process.argv.slice(2);
-  let planPath = null, target = null, port = 0, host = '127.0.0.1', doOpen = false, checkOnly = false, daemon = false;
+  let planPath = null, target = null, adapter = null, port = 0, host = '127.0.0.1', doOpen = false, checkOnly = false, daemon = false;
   let driver = 'manual', resume = null, noFork = false, claudeBin = 'claude', cwd = null;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '--target' || a === '-t') target = args[++i];
+    else if (a === '--adapter' || a === '-a') adapter = args[++i];
     else if (a === '--port' || a === '-p') port = Number(args[++i] || 0);
     else if (a === '--host') host = args[++i];
     else if (a === '--driver') driver = args[++i];
@@ -940,17 +968,17 @@ if (isEntrypoint(import.meta.url)) {
     else if (a === '--open') doOpen = true;
     else if (a === '--check') checkOnly = true;
     else if (a === '-h' || a === '--help') {
-      console.log('用法: node serve.mjs <plan.json|dir> [--target <url|dir>] [--port 0] [--host 127.0.0.1] [--driver manual|queue|claude] [--resume <sid>] [--no-fork] [--daemon] [--open] [--check]');
+      console.log('用法: node serve.mjs <plan.json|prototype-dir|statechart-dir|decisions.tsv> [--adapter plan|prototype|statechart|audit] [--target <url|dir>] [--port 0] [--host 127.0.0.1] [--driver manual|queue|claude] [--resume <sid>] [--no-fork] [--daemon] [--open] [--check]');
       process.exit(0);
     } else if (!planPath) planPath = a;
   }
   if (!planPath) {
-    console.error('✖ 请指定 plan.json 或方案目录路径');
+    console.error('✖ 请指定 plan.json、UI 原型目录、/statechart 目录或 decisions.tsv 路径');
     process.exit(2);
   }
   if (checkOnly) {
     try {
-      const res = loadPlan(planPath, { checkStyles: true });
+      const res = loadPlan(planPath, { checkStyles: true, adapter });
       res.warnings.forEach((w) => console.log('⚠ ' + w));
       res.errors.forEach((e) => console.error('✖ ' + e));
       console.log(res.summary);
@@ -966,7 +994,7 @@ if (isEntrypoint(import.meta.url)) {
     try {
       const scriptPath = realpathSync(fileURLToPath(import.meta.url));
       const { info, reused, liveFile, daemonLog } = await startDaemon({
-        scriptPath, planPath, target, port, driver, rawArgs: args
+        scriptPath, planPath, adapter, target, port, driver, rawArgs: args
       });
       console.log(reused ? '✔ 已复用运行中的 smyw 实时评审服务（已探活）' : '✔ smyw 实时评审服务已启动（后台守护，已探活）');
       console.log('  评审地址: ' + info.reviewUrl);
@@ -981,7 +1009,7 @@ if (isEntrypoint(import.meta.url)) {
     }
   }
   try {
-    const srv = await startLiveServer({ planPath, target, port, host, driver, resume, noFork, claudeBin, cwd });
+    const srv = await startLiveServer({ planPath, adapter, target, port, host, driver, resume, noFork, claudeBin, cwd });
     console.log('✔ smyw 实时评审服务已启动');
     console.log('  评审地址: ' + srv.url);
     console.log('  会话文件: ' + srv.liveFile);

@@ -115,3 +115,56 @@ test('computePatchId 在真实 Git 仓库中对无关 rebase 保持稳定，改�
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test('autopilot CLI 透传 decisions / topology，model-routing 支持 verifier 轴，lanes 单轴 verifier 放行', () => {
+  const { runCli } = require('../scripts/autopilot.js');
+  const { configKey } = require('../scripts/model-routing.js');
+  const lanes = require('../scripts/lanes.js');
+
+  assert.equal(configKey({ 'review-scope': 'whole-change', axis: 'verifier' }, null, true), 'review.whole-change.verifier');
+
+  const dir = tempDir('ap-cli');
+  try {
+    const tsv = path.join(dir, 'decisions.tsv');
+    const mmfs = path.join(dir, 'mmfs.json');
+    fs.writeFileSync(mmfs, JSON.stringify([
+      { id: 'M1', blockedBy: [] },
+      { id: 'M2', blockedBy: ['M1'] },
+      { id: 'M3', blockedBy: [] },
+    ]));
+    const apDec = runCli(['decisions', 'append', '--file', tsv, '--slice', 'M1', '--decision', '单轴验真通过', '--status', 'pass', '--reason', 'parent vs head 无回归']);
+    assert.equal(apDec.exitCode, 0);
+    const apTopo = runCli(['topology', 'plan', '--input', mmfs]);
+    assert.equal(apTopo.exitCode, 0);
+    assert.deepEqual(apTopo.output.autopilot_full, ['M3']);
+    assert.deepEqual(apTopo.output.autopilot_stack, [['M1', 'M2']]);
+
+    // lanes.evaluateMmfGate：单轴 verifier 在当前 head 上 pass 且 0 openFindings 时不要求旧双轴 standards/spec
+    const head = '1'.repeat(40);
+    const spec = { version: 1, planSha: 'a'.repeat(64), specSha: 'b'.repeat(64), tickets: ['DD-1'], mode: 'waived', scenarios: ['S1'] };
+    const lane = {
+      id: 'mmf-1', stage: 'mmf', tag: 'MMF', issue: 'DD-1', tree: dir,
+      dispatch: { spec: 'DD-1', waves: [['DD-1']] },
+    };
+    const facts = {
+      now: '2026-12-13T12:00:00Z',
+      spec,
+      waves: [['DD-1']],
+      branch: 'feat/dd-1',
+      epicKey: 'DD-1',
+      treeHead: head,
+      dispatchPending: [],
+      openLeaves: [],
+      manifest: { tickets: ['DD-1'], mode: 'waived' },
+      verdict: { verdict: 'pass', head, planDigest: 'c'.repeat(64), scenarios: [{ id: 'S1' }], checks: [] },
+      requiredChecks: [],
+      reviews: [{ axis: 'verifier', lane: 'rev-v1', head, outcome: 'pass', openFindings: 0, created_at: '2026-12-13T11:59:00Z' }],
+      invalidReviews: [],
+      compare: { file: path.join(dir, 'compare.json'), version: 1, sha256: 'd'.repeat(64) },
+    };
+    const decision = lanes.decide(lane, 'awaiting_merge', facts);
+    assert.equal(decision.blocks.filter((b) => b.gate === 'review').length, 0, JSON.stringify(decision.blocks));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

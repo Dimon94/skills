@@ -700,18 +700,27 @@ function reviewBlocks(facts, add, submit) {
     const owner = check.status === 'invalid' && /Type 1/.test(check.reason) ? 'human' : 'implement';
     add('required-check', `必需检查 ${check.name} ${check.status}：${check.reason}`, owner);
   }
-  for (const axis of ['standards', 'spec']) {
-    const current = reviews.filter(r => r.axis === axis && r.head === treeHead);
-    const [record] = current;
-    const receipt = verdict?.checks?.find(g => g.name === (axis === 'standards' ? 'Standards' : 'Spec'));
-    const skipped = record?.outcome === 'skipped';
-    const exempt = axis === 'standards' && receipt?.status === 'n/a';
-    const exemption = skipped ? standardsExemption(record.reason) : null;
-    const match = exempt ? skipped && exemption !== null && exemption === standardsReceipt
-      : receipt?.status === 'pass' && record?.outcome === 'pass';
-    if (current.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || !match || !reviewChain(reviews, record)) {
-      add('review', `${axis} 需要唯一的当前提交独立审查、零未处理 P0/P1、有效结论，增量复审须经 base 接回整段审查`, 'review',
-        `按该轴 Review lane 的 result_file 补齐当前 head 的 JSON 结论，再运行 ${submit}`);
+  const verifierCurrent = reviews.filter(r => r.axis === 'verifier' && r.head === treeHead);
+  if (verifierCurrent.length > 0) {
+    const [record] = verifierCurrent;
+    if (verifierCurrent.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || record.outcome !== 'pass' || !reviewChain(reviews, record)) {
+      add('review', 'verifier 需要唯一的当前提交独立验真、零未处理 P0/P1、通过结论，增量复审须经 base 接回整段验真', 'review',
+        `按 verifier Review lane 的 result_file 补齐当前 head 的 JSON 结论，再运行 ${submit}`);
+    }
+  } else {
+    for (const axis of ['standards', 'spec']) {
+      const current = reviews.filter(r => r.axis === axis && r.head === treeHead);
+      const [record] = current;
+      const receipt = verdict?.checks?.find(g => g.name === (axis === 'standards' ? 'Standards' : 'Spec'));
+      const skipped = record?.outcome === 'skipped';
+      const exempt = axis === 'standards' && receipt?.status === 'n/a';
+      const exemption = skipped ? standardsExemption(record.reason) : null;
+      const match = exempt ? skipped && exemption !== null && exemption === standardsReceipt
+        : receipt?.status === 'pass' && record?.outcome === 'pass';
+      if (current.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || !match || !reviewChain(reviews, record)) {
+        add('review', `${axis} 需要唯一的当前提交独立审查、零未处理 P0/P1、有效结论，增量复审须经 base 接回整段审查`, 'review',
+          `按该轴 Review lane 的 result_file 补齐当前 head 的 JSON 结论，再运行 ${submit}`);
+      }
     }
   }
   for (const { id, axis, file } of facts.invalidReviews) {

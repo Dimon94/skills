@@ -1,11 +1,11 @@
 ---
 name: architect
-description: 写代码前画出两种形状并按状态归属选定。用于改动跨过函数边界、要新建或改 Module 与 Interface、to-spec 写 Implementation Decisions，或同一处的绕行补丁第二次出现。
+description: 写代码前画出两种形状并按状态归属选定。用于改动跨过函数边界、MMF 进入执行面做骨架定形（早于 to-tickets 即时拆票）、要新建或改 Module 与 Interface、to-spec 按需写 Implementation Decisions，或同一处的绕行补丁第二次出现。
 ---
 
 # Architect
 
-形状指类型、签名和 Module 边界。本 Skill 在写代码前定形状，实现过程中形状被证伪时回到这里。
+形状指类型、签名和 Module 边界。本 Skill 在写代码前定形状（在 ADR 0026 链路中，MMF 进入执行面后先经本 Skill 与骨架原型定形，再决定单 lane 直做还是由父总控/人类跑 `to-tickets` 按真实边界即时拆票）；实现过程中形状被证伪时回到这里。
 
 ## 步骤
 

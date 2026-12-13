@@ -75,6 +75,9 @@ const specRefOf = async (fields) => (await createLinearAdapter({ request: async 
 test('无父项、无子项的独立 Spec（零 ticket MMF／无 Epic）按模板识别；标题后允许空白', async () => {
   assert.equal(await specRefOf({ id: 'X', description: SPEC_BODY }), 'DD-X');
   assert.equal(await specRefOf({ id: 'Y', description: specBody(SPEC_HEADINGS, '  ').replaceAll('\n', '\r\n') }), 'DD-Y');
+  const elasticHeadings = ['Problem Statement', 'Done Means', 'Testing Decisions', 'Dependencies'];
+  assert.equal(await specRefOf({ id: 'E1', description: specBody(elasticHeadings) }), 'DD-E1');
+  assert.equal(await specRefOf({ id: 'E2', description: specBody(elasticHeadings.slice(0, 3)) }), null);
 });
 
 test('有父项、自己也有子项但是 ticket 模板的深层 Issue 不是 Spec', async () => {

@@ -35,14 +35,14 @@ function resolveConfiguredRole(key, env) {
   if (!snapshot.validation.valid) {
     throw new Error(`模型配置 ${config}：${snapshot.file_state} ${snapshot.validation.errors.join('；')}；请运行 delivery-pipeline-setup 核对`);
   }
-  return snapshot.config.review[task][axis];
+  return snapshot.config.review[task][axis] || (axis === 'verifier' ? snapshot.config.review[task].spec : undefined);
 }
 
 function configKey(flags, taskDefault, reviewRequired = false) {
   const { task, 'review-scope': scope, axis } = flags;
   if (reviewRequired || scope || axis) {
-    if (task || !['implementation', 'whole-change'].includes(scope) || !['standards', 'spec'].includes(axis)) {
-      throw new Error('审查派发需要 --review-scope <implementation|whole-change> 和 --axis <standards|spec>');
+    if (task || !['implementation', 'whole-change'].includes(scope) || !['standards', 'spec', 'verifier'].includes(axis)) {
+      throw new Error('审查派发需要 --review-scope <implementation|whole-change> 和 --axis <standards|spec|verifier>');
     }
     return `review.${scope}.${axis}`;
   }

@@ -40,12 +40,14 @@ const { extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const lanes = require('./lanes.js');
 const dispatch = require('./dev-dispatch.js');
 const { resolveConfiguredRole, configKey, dispatchModel } = require('./model-routing.js');
+const decisionsMod = require('./decisions.js');
+const topologyMod = require('./topology.js');
 
 const SESSION = 't3code';
 const NAMESPACE = 't3code-autopilot';
 const WAKE_HINT = '按 t3code-autopilot 主循环第 3 步分诊处理。';
 const TAIL_CHARS = 600;
-const UNLOCKED = new Set(['--help', '-h', 'list', 'frontier', 'sentinel', 'model']);
+const UNLOCKED = new Set(['--help', '-h', 'list', 'frontier', 'sentinel', 'model', 'decisions', 'topology']);
 const runFile = promisify(execFile);
 
 function parseArgs(argv) {
@@ -292,7 +294,7 @@ function collectRequiredChecks(tree, head) {
 }
 
 function reviewAxis(leaf) {
-  return leaf.model_route?.key?.match(/^review\.(?:implementation|whole-change)\.(standards|spec)$/)?.[1];
+  return leaf.model_route?.key?.match(/^review\.(?:implementation|whole-change)\.(standards|spec|verifier)$/)?.[1];
 }
 
 // 增量复审的 base 与 prior 以派审时登记的范围为准；结果文件须原样回填，漏写或改写即无效。
@@ -671,8 +673,27 @@ const COMMANDS = {
 };
 
 function runCli(argv, env = process.env, deps = defaultDeps()) {
+  if (argv[0] === 'decisions' || argv[0] === 'topology') {
+    const [command, sub, ...rest] = argv;
+    const { flags } = parseArgs([command, ...rest]);
+    if (command === 'decisions') {
+      if (sub === 'append') {
+        if (!flags.file) throw new Error('decisions append 需要 --file <decisions.tsv>');
+        return { exitCode: 0, output: decisionsMod.appendDecision(flags.file, flags) };
+      }
+      if (sub === 'attention') {
+        if (!flags.file) throw new Error('decisions attention 需要 --file <decisions.tsv>');
+        return { exitCode: 0, output: decisionsMod.extractAttention(flags.file, { outPath: flags.out }) };
+      }
+      throw new Error('decisions 仅支持 append | attention');
+    }
+    if (sub === 'plan') return { exitCode: 0, output: topologyMod.planTopology(JSON.parse(fs.readFileSync(flags.input, 'utf8'))) };
+    if (sub === 'merge-prefix') return { exitCode: 0, output: topologyMod.contiguousVerifiedPrefix(JSON.parse(fs.readFileSync(flags.input, 'utf8'))) };
+    if (sub === 'patch-id') return { exitCode: 0, output: { base: flags.base, head: flags.head, patchId: topologyMod.computePatchId(flags.repo, flags.base, flags.head) } };
+    throw new Error('topology 仅支持 plan | merge-prefix | patch-id');
+  }
   const { command, flags } = parseArgs(argv);
-  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: { commands: [...Object.keys(COMMANDS), 'model', 'sentinel', 'frontier', 'sync-issue', 'list'] } };
+  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: { commands: [...Object.keys(COMMANDS), 'model', 'sentinel', 'frontier', 'sync-issue', 'list', 'decisions', 'topology'] } };
   if (command === 'model') {
     const launch = flags.launch;
     if (!['top', 'subagent'].includes(launch)) throw new Error('model 需要 --launch <top|subagent>');
@@ -718,7 +739,19 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
     deps.notifyHuman([card.lane_id, card.kind, card.reason, card.preview].filter(Boolean).join('\n'), NAMESPACE);
   };
   const output = handler(ledger, flags, env, deps, checkpoint, ledgerPath);
-  if (!output.noop) checkpoint();
+  if (!output.noop) {
+    checkpoint();
+    const decisionsFile = flags['decisions-file'] || ledger.decisions_file;
+    if (decisionsFile && ['set-stage', 'escalate', 'resolve'].includes(command)) {
+      decisionsMod.appendDecision(decisionsFile, {
+        slice: flags.id || output.id || 'coord',
+        decision: `${command}${flags.stage ? ':' + flags.stage : flags.kind ? ':' + flags.kind : ''}`,
+        status: command === 'escalate' ? 'escalate' : 'pass',
+        reason: flags.reason || flags.note || output.reason || '',
+        evidence: flags.preview || flags.compare || '',
+      });
+    }
+  }
   const tripped = command === 'record-reply' && output.allowed === false;
   return { exitCode: tripped ? 2 : 0, output };
 }

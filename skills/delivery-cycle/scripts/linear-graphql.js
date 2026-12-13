@@ -35,9 +35,11 @@ const KEYCHAIN_SERVICE = 'refresh-linear-api-key';
 const TIMEOUT_MS = 30_000;
 const PAGE_SIZE = 50;
 const DENIAL = /AUTHENTICATION_ERROR|FORBIDDEN|Invalid scope/i;
-// to-spec 模板的六个必备二级标题（本仓与上游版本共有；Business Flow 只在本仓，不要求）
+// to-spec 模板的必备二级标题：兼容存量 6 标题与 ADR 0026 弹性 4 标题（含 Done Means）
 const SPEC_HEADINGS = Object.freeze(['Problem Statement', 'Solution', 'User Stories',
   'Implementation Decisions', 'Testing Decisions', 'Out of Scope']);
+const ELASTIC_SPEC_HEADINGS = Object.freeze(['Problem Statement', 'Done Means',
+  'Testing Decisions', 'Dependencies']);
 
 const ISSUE_FIELDS = `fragment DeliveryCycleIssueFields on Issue {
   id identifier description team { id } project { id } state { type } cycle { id } parent { id }
@@ -119,11 +121,11 @@ function toConnection(conn, mapNode, what) {
   return { nodes: conn.nodes.map(mapNode), pageInfo: { hasNextPage: conn.pageInfo.hasNextPage, endCursor: conn.pageInfo.endCursor ?? null } };
 }
 
-// 描述按行含全部 to-spec 必备标题 = Spec Issue；不看层级与标题
+// 描述按行含全部 to-spec 必备标题（存量 6 标题或弹性 4 标题）= Spec Issue；不看层级与标题
 export function isSpecDescription(description) {
   if (typeof description !== 'string') return false;
   const headings = new Set(description.split(/\r?\n/).map((line) => /^## (.+?)\s*$/.exec(line)?.[1]));
-  return SPEC_HEADINGS.every((h) => headings.has(h));
+  return SPEC_HEADINGS.every((h) => headings.has(h)) || ELASTIC_SPEC_HEADINGS.every((h) => headings.has(h));
 }
 
 function toIssue(node) {

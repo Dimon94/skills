@@ -163,7 +163,8 @@ disable-model-invocation: true
 | 活进程性能或故障取证（只诊断不修） | 按 `playbooks/runtime-forensics.md` |
 | 已有 profile、堆快照或 trace 取证（只诊断不修） | 按 `playbooks/trace-forensics.md` |
 | 写代码前定类型、签名和 Module 边界 | `architect` |
-| 能靠运行判定的设计分歧（行为、时序、状态模型、界面结构） | `prototype` |
+| 能靠运行判定的设计分歧（行为、时序、状态模型、界面结构） | `prototype`（开放 UI 先出 moodboard，再做并排变体） |
+| 零仪式视觉与决策审阅（UI 原型、`/statechart`、`decisions.tsv` 晨间审计、或旧 `plan.json`） | `smyw`（`--adapter prototype\|statechart\|audit\|plan`） |
 | 检查状态流转规则、画状态图、把 bug 显示成状态路径 | `statechart`（用户调用） |
 | 对标或复刻参考产品 | 按 `playbooks/replicate-reference.md` |
 | 用户说暂停 | 按 `playbooks/pause-safely.md` |
@@ -211,7 +212,7 @@ disable-model-invocation: true
 
 不预先消除整个 Epic 的全部未知，也不给每个 MMF 默认建决策地图。
 
-大需求按单位逐层切：一个 Epic 由多个 MMF 组成；一个 MMF 对应一份 Spec、一个 MR，ticket 留在它的 MR 分支内。顺序：`to-epic` 切 MMF → 每个 MMF 由 `to-spec` 写一份 Spec → `to-tickets` 切票：合同票先冻结 Interface，行为票按 T/R 唯一归属并发，`ticket-sizing` 给每票拆分信号与合计、超线票按其拆分线拆开，核对脚本过后用户决定照此执行、回 `to-epic` 重切或转例外模式，再发布 → `implement`。单票也走 `to-tickets`，切片表只有一行。
+大需求按控制面与执行面分离逐层推进（repo://docs/adr/0026-control-execution-plane-and-gates.md）：一个 Epic 由多个 MMF 组成；一个 MMF 对应一份**弹性 Spec**、一个 MR（`1 MMF = 1 MR`），子 ticket 留在它的 MR 分支内。顺序：`to-epic` 切 MMF → 每个 MMF 由 `to-spec` 写弹性 Spec（默认必填问题与目标 + `Done Means` + BDD 场景 + 依赖；UI 原型与 `/statechart` + 判定表按需挂载）→ 进入执行面先由 `architect` 与骨架原型定形 → **单 lane 可完成免拆子 ticket**；仅确认存在多片 Write-Set Disjoint 并行或跨周期接力时，由父总控/人类跑 `to-tickets` 按真实边界即时拆票 → `implement`（切片内零 LLM 确定性门禁，每片追加 `decisions.tsv`）→ MMF 收口跑「必需检查 + 1 轮作者/裁判分离的独立验真者（真实环境 `parent vs head` + P0/P1 把关，保留 ADR 0025 增量复审与 2 轮 `block` 停审）」→ 后台提炼 `Attention.md` 并经 `smyw --adapter audit` 晨间复核。MMF 间由 `topology.js` 按依赖图自动映射 `Autopilot-full`（独立并行）与 `Autopilot-stack`（Stacked PRs 连续已验真合入 + `git patch-id` 沿用）。
 
 验证按链路时间点接入：
 

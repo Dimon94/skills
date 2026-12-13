@@ -181,7 +181,7 @@ disable-model-invocation: true
 | 建树、看在做清单、单任务回收 | `git-worktree` |
 | 批量清理废弃工作树、模拟器与缓存释放磁盘 | 按 `playbooks/worktree-cleanup.md` |
 | 解决进行中的 merge 或 rebase 冲突 | `resolving-merge-conflicts` |
-| 写或改 Skill | 按 `playbooks/authoring-a-skill.md` |
+| 写或改 Skill | 按 `playbooks/authoring-a-skill.md`，自动调用 `writing-for-agents` 起草与复核 |
 | 写正式汇报、方案提案、内部对齐文档或重构过密方案 | `pyramid-golden-circle-brief` |
 | 创建或迭代个人工作方式 Skill | `automate-me`（用户调用） |
 | 定义或改领域术语、写或改 ADR | `mattpocock-skills:domain-modeling`；术语先读项目 `GLOSSARY.md` 索引；写或改 ADR 前必先过 [references/adr-gate.md](references/adr-gate.md) 前置拒绝闸门，不满足直接跳过不立 ADR |

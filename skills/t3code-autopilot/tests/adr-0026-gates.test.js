@@ -151,19 +151,29 @@ test('autopilot CLI 透传 decisions / topology，model-routing 支持 verifier 
       spec,
       waves: [['DD-1']],
       branch: 'feat/dd-1',
-      epicKey: 'DD-1',
+      epicKey: 'DD-999',
       treeHead: head,
       dispatchPending: [],
       openLeaves: [],
       manifest: { tickets: ['DD-1'], mode: 'waived' },
-      verdict: { verdict: 'pass', head, planDigest: 'c'.repeat(64), scenarios: [{ id: 'S1' }], checks: [] },
+      verdict: { verdict: 'pass', head, planDigest: 'c'.repeat(64), gaps: [], scenarios: [{ id: 'S1' }], checks: [] },
       requiredChecks: [],
       reviews: [{ axis: 'verifier', lane: 'rev-v1', head, outcome: 'pass', openFindings: 0, created_at: '2026-12-13T11:59:00Z' }],
       invalidReviews: [],
       compare: { file: path.join(dir, 'compare.json'), version: 1, sha256: 'd'.repeat(64) },
     };
     const decision = lanes.decide(lane, 'awaiting_merge', facts);
-    assert.equal(decision.blocks.filter((b) => b.gate === 'review').length, 0, JSON.stringify(decision.blocks));
+    assert.equal(decision.kind, 'advance', JSON.stringify(decision));
+
+    // 无 Preview 双锁的纯工程弹性 Spec + 单轴 verifier 完整走通 awaiting_merge（零 block）
+    const elasticFacts = {
+      ...facts,
+      spec: { elastic: true, mode: 'waived', tickets: ['DD-1'], scenarios: ['S1'], specDigest: 'e'.repeat(64) },
+      compare: null,
+    };
+    const elasticDecision = lanes.decide(lane, 'awaiting_merge', elasticFacts);
+    assert.equal(elasticDecision.kind, 'advance', JSON.stringify(elasticDecision));
+    assert.equal(elasticDecision.delivery.key.specLock, `elastic:${'e'.repeat(64)}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

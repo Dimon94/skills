@@ -653,19 +653,29 @@ const sameSet = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length > 0 &
 const sameKey = (a, b) => ['head', 'planDigest', 'specLock', 'reviews'].every(k => nonempty(a?.[k]) && a[k] === b?.[k]);
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
+const isElasticSpec = spec => spec?.elastic === true && !nonempty(spec.planSha) && !nonempty(spec.specSha);
+
 function evidenceKey(facts) {
   const { spec, treeHead, verdict, reviews } = facts;
   const records = reviews.filter(r => r.head === treeHead).sort((a, b) => a.lane.localeCompare(b.lane));
+  const specLock = isElasticSpec(spec)
+    ? `elastic:${spec.specDigest || digest(JSON.stringify(spec.scenarios || []))}`
+    : spec && `v${spec.version} sha256:${spec.planSha} spec-sha256:${spec.specSha}`;
   return {
     head: treeHead, planDigest: verdict?.planDigest,
-    specLock: spec && `v${spec.version} sha256:${spec.planSha} spec-sha256:${spec.specSha}`,
+    specLock,
     reviews: digest(JSON.stringify(records)),
   };
 }
 
 function dispatchBlocks(facts, add) {
   const { spec, waves, branch, epicKey } = facts;
-  if (!spec || !Number.isSafeInteger(spec.version) || spec.version < 1 || !nonempty(spec.planSha) || !nonempty(spec.specSha)) {
+  if (isElasticSpec(spec)) {
+    if (spec.mode === 'sliced' && (!sameSet(waves.flat(), spec.tickets) ||
+        (spec.waves && (spec.waves.length !== waves.length || waves.some((w, i) => !sameSet(w, spec.waves[i])))))) {
+      add('tickets', `波次与原生票或依赖不符，须逐票派发 ${spec.tickets}`, 'mmf');
+    }
+  } else if (!spec || !Number.isSafeInteger(spec.version) || spec.version < 1 || !nonempty(spec.planSha) || !nonempty(spec.specSha)) {
     const gate = facts.specError?.gate || 'spec-lock';
     add(gate, facts.specError?.message || '缺当前确认版双锁', gate === 'review' ? 'review' : 'spec');
   } else {
@@ -811,14 +821,15 @@ function decide(lane, target, facts) {
     }
   }
   const { compare, approval } = facts;
+  const elasticNoCompare = isElasticSpec(facts.spec) && !compare;
   if (target === 'awaiting_merge') {
-    if (!compare || (reviewed && (compare.sha256 !== previous.compare.sha256 || compare.file !== previous.compare.file))) {
+    if (!elasticNoCompare && (!compare || (reviewed && (compare.sha256 !== previous.compare.sha256 || compare.file !== previous.compare.file)))) {
       add('merge-confirmed', '缺有效对比页或对比页已替换', 'mmf', submit);
     }
     if (blocks.length) return blocked();
     if (reviewed) return noop;
-    const { file, version, sha256 } = compare;
-    return advance({ key, reviewedAt: facts.now, compare: { file, version, sha256 } });
+    const compareSummary = compare ? { file: compare.file, version: compare.version, sha256: compare.sha256 } : { file: 'elastic-no-preview', version: 0, sha256: key.specLock };
+    return advance({ key, reviewedAt: facts.now, compare: compareSummary });
   }
   if (!reviewed) add('verdict', '缺本 MMF 的送审记录', 'mmf', submit);
   else if (!compare || !nonempty(compare.sha256) || compare.sha256 !== previous.compare.sha256 || compare.version !== previous.compare.version ||

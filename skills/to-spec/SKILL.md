@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 This skill takes the current conversation context and codebase understanding and produces a spec. Do NOT interview the user; just synthesize what you already know.
 
+**代码优先原则**：Spec 是给人看的极薄协同契约（只锁定问题、可执行 `Done Means`、公开入口 BDD 场景与阻塞边），对 Agent 而言**代码与可执行验收才是唯一实现真相**；当 Spec 散文与真实代码冲突且运行验证证明代码正确时，以代码为准并标记 Spec 过期，不把散文措辞凌驾于代码事实之上。
+
 The issue tracker and triage label vocabulary should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
 
 ## Process

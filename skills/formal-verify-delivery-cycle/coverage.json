@@ -1,0 +1,7 @@
+{
+  "fingerprint": "d51589c4b85400f6cc2a5ee407817e7b29b4d7ecd2b680410f68f2540f05b55e",
+  "covers": ["skills/delivery-cycle/scripts/delivery-cycle.js"],
+  "harness": ["skills/delivery-cycle/tests/fake-adapters.js"],
+  "run": ["node", "skills/formal-verify-delivery-cycle/scripts/verify.js"],
+  "pass": "RESULT: PASS"
+}

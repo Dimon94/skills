@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: "Two-axis diff review (Spec + conditional Standards) since a fixed point, one round per MMF with runnable P0/P1 counterexamples. Trigger: review branch, PR, WIP, or \"review since X\"."
+description: "Two-axis diff review (Spec + conditional Standards) since a fixed point, one full round per MMF then incremental re-reviews, with runnable P0/P1 counterexamples. Trigger: review branch, PR, WIP, or \"review since X\"."
 ---
 
 # Code Review
@@ -28,9 +28,9 @@ description: "Two-axis diff review (Spec + conditional Standards) since a fixed 
 前台同时启动启用的轴，向子代理提供统一 diff 命令、commit 列表、对应输入与按需扩展产物。
 
 - **Standards brief**：聚焦 P0/P1，追踪主路径、权限、持久状态与外部合同，跳过工具/lint 已强制的项以及品味/命名建议。每找到一类问题顺查 diff 中同类。报告引用违反的规范文件与规则。P0/P1 不限字数，其余 ≤200 字。
-- **Spec brief**：聚焦 P0/P1，报告三类缺陷：(a) 遗漏或部分实现的需求；(b) 改变外部可观察行为的计划外改动；(c) 看似实现但行为错误。每条引用 Spec 原句并顺查同类。Spec 措辞本身容许两种不同可观察行为时，不判实现对错，列为「Spec 缺口」并给出两种读法。P0/P1 不限字数，其余 ≤200 字。
+- **Spec brief**：聚焦 P0/P1，报告三类缺陷：(a) 遗漏或部分实现的需求；(b) 改变外部可观察行为的计划外改动；(c) 看似实现但行为错误。每条引用 Spec 原句并顺查同类。审查前先读 Spec 或合同声明的威胁模型与适用边界；超出边界的对抗场景最高记 P2，不得标 P0/P1 阻断。Spec 措辞本身容许两种不同可观察行为时，不判实现对错，列为「Spec 缺口」并给出两种读法。P0/P1 不限字数，其余 ≤200 字。
 
-两份 brief 共同要求：每条 finding 按下节标 P0–P3、写触发场景与可观察影响；**P0/P1 必须附可跑反例**（三选一：当前代码上失败的测试/命令；Spec 原文 + 具体输入与实际输出；密钥/数据外泄的 `file:line`），给不出反例降为 P2 或写 Unknown；先在 fixed point 核对是否为基线已有问题。
+两份 brief 共同要求：一次报全，不在第一个 P0/P1 处停；同一根因的多个输入归为一条等价类 finding，写明覆盖的输入范围和缺的判定维度，附一个代表反例。每条 finding 按下节标 P0–P3、写触发场景与可观察影响；**P0/P1 必须附可跑反例**（三选一：当前代码上失败的测试/命令；Spec 原文 + 具体输入与实际输出；密钥/数据外泄的 `file:line`），给不出反例降为 P2 或写 Unknown；先在 fixed point 核对是否为基线已有问题。
 
 ## 4. 汇总与判定
 
@@ -46,4 +46,4 @@ description: "Two-axis diff review (Spec + conditional Standards) since a fixed 
 - **P3**：局部清晰度或一致性问题，当前不破坏行为（仅留报告，不阻断）。
 
 - **基线规则**：fixed point 已存在的问题记为 P2 并标「基线已有，原级 P0/P1」；若本次 diff 复制了它或让新入口走到它，按原级处理；无法核对时按本次引入处理。
-- **单轮闭环**：审查单位为整个 MMF，每个 scope 只审一轮。修复不开复审：P0/P1 反例变绿且完整测试与 CI 通过即关闭；反例改不绿时停止交付，运行 `postmortem` 与 `retro`。
+- **整段一轮，修复只审增量**：审查单位为整个 MMF，每轴首轮审整段并一次报全。修复后只做增量复审：审上轮 head 到新 head 的差异，核对上轮反例及同类是否关闭（见 ADR 0025）；同一 head 不重复审。反例改不绿时停止交付，运行 `postmortem` 与 `retro`。

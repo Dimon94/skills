@@ -18,7 +18,14 @@ The issue tracker and triage label vocabulary should have been provided to you. 
    - 整体单独上线没人用 → 不足一个 MMF：停下，以 `NEXT: blocked-human <理由>` 交回调用方，说明它是某个 MMF 里的 ticket，点名所属 MMF；不知道写 Unknown。
    完成条件：结果是三者之一，两个问题各有答案和依据。
 
-3. 判定 Business Flow。行为的状态跨越步骤或时间留存，或者包含失败重试、审批、取消、不可逆副作用时，按模板画状态图；其余情况在该节写 `N/A` 和一句理由。完成条件：该节是一张图加规则，或一条 `N/A` 理由。
+3. 判定 Business Flow。行为的状态跨越步骤或时间留存，或者包含失败重试、审批、取消、不可逆副作用时，按模板画状态图；其余情况在该节写 `N/A` 和一句理由。满足 TLA+ 适用范围时，把状态和 R 写成 TLA+ 模型（每条 R 一个 `INVARIANT`，动作集须包含外部参与方在任意步骤间修改共享状态），在 Spec 预览前请用户运行 `/statechart`：用它生成的图替换手画图，报告里每条违规路径要么改设计，要么补成 Testing Decisions 的一个场景。完成条件：该节是一张图加规则，或一条 `N/A` 理由；有模型时附 `/statechart` 报告结论，不建模时写一句不满足哪一条。
+
+   TLA+ 适用范围（**按每条 R 单独判定**，不按整个功能一刀切；三条同时满足才建模）：
+   - 正确性取决于步骤先后：有两个以上参与方或进程交错，或有失败、重试、超时、崩溃后恢复，同一结果可由不同顺序到达。
+   - 违反的代价是 P0/P1：重复副作用、状态丢失或卡死、不可逆写错。
+   - 状态能在小界内穷举（每个变量几个取值、几步之内），建模花费不超过一轮审查成本的 3 倍。
+
+   不适用：单步输入的组合分类（用判定表）、界面布局与文案、只有一条线性路径的流程、数值与算法正确性（用性质测试）、纯 CRUD。
 
 4. 按 [bdd](../bdd/SKILL.md) 把业务决定写成有独立来源的 Given / When / Then 场景。覆盖每条 T/R，也覆盖已决定的失败、重试和跨步骤不变量。同一场景可同时覆盖转移与规则。在能观察全部结果的公开 Seam 上选检查，写出复用、补强或待裁决的理由。
 
@@ -117,9 +124,12 @@ If a prototype produced a snippet that encodes a decision more precisely than a 
 
 按[场景表与停止回合实例](../to-tickets/references/delivery-contract.md)写出每个场景。沿用列 `id | covers | given | when | then | source | seam`。用 S1、S2 等稳定标识；`covers` 写 Business Flow 的 T/R，Business Flow 为 `N/A` 时可写 `N/A`。`then` 写清全部可观察结果及相关 Interface 的 Ensures。`source` 定位独立预期，`seam` 点名公开操作与读回入口。
 
+某条 R 的结果取决于多维输入组合（自由文本格式、证据缺失/冲突/损坏、路径嵌套或重名）时，在场景表后补一张判定表：列出每个影响结果的维度及其取值（列维度时逐项追问：必填字段缺失、缺失与零/空值区分、字面量形态与解码类型、文件对象类型如文件/目录/软链、实时事实与登记身份不一致），每行一个等价类、预期输出和违反级别（P1/P2），并含证据不完整时的保守兜底行；未定的行写 Unknown 交用户裁决，违反后果为 P1 的 Unknown 行默认定为 P1。场景只覆盖代表行，判定表约束全部行。有判定表的 R，检查写有界穷举检查：按表独立写可执行规格，与实现跑全部组合对拍。分工：判定表管一个时刻的输入组合；结果取决于步骤先后、交错或重试时归 Business Flow 的 TLA+ 模型，由 `/statechart` 检查。
+
 在表后写场景对应的检查和选择理由。逐项核对它能看见每个结果、拒绝违反不变量的实现。
 - For any R involving money, concurrency, duplicated side effects or irreversible steps: the project's `formal-verify-*` skill that checks it, or the need to generate one with `create-formal-verification-skill`
 - 项目有 `verify-*` 时，每个 T 写由哪条 journey 端到端检查
+- 以上三类合成追溯矩阵：每条 T/R 一行，写检查或无检查的理由；验证 Skill 的覆盖记录须有可机读的 `coverage.json`（`fingerprint`、`covers`、`run`、`pass`，验证依赖的仓内支撑文件列进 `harness`），编排器据此求必需检查
 
 ## Dependencies
 

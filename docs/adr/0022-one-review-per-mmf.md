@@ -2,6 +2,8 @@
 
 Status: accepted
 
+修订说明：第 2 条被 repo://docs/adr/0025-incremental-re-review-chain.md 取代。
+
 Related: supersedes repo://docs/adr/0008-review-round-limit.md 的第 1、5 条（三轮上限与 R3 退出）；repo://docs/adr/0015-mmf-delivery-unit.md；repo://skills/code-review/SKILL.md；repo://skills/implement/SKILL.md；repo://skills/gh-merge-pr/SKILL.md；delivery-pipeline 仓对应 ADR
 
 ## Context

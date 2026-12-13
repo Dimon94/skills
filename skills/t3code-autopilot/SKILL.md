@@ -120,7 +120,11 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
    {"lane":"review-spec","axis":"spec","head":"<送审提交完整 SHA>","outcome":"pass","openFindings":0}
    ```
 
-   `axis` 为 `standards` 或 `spec`。`outcome` 为 `pass`、`block` 或 `skipped`，`openFindings` 填未处理发现数。仅 Standards 有据免查可记 `skipped`，并在 `reason` 按[门禁回执合同](../to-tickets/references/delivery-contract.md#冻结与交回)给出独立依据。详细报告可另存 Markdown。
+   `axis` 为 `standards` 或 `spec`。`outcome` 为 `pass`、`block` 或 `skipped`，`openFindings` 只计未处理的 P0/P1，P2/P3 写入 `deferred` 数组、不阻断。
+
+   **必需检查**：送审前 `ap` 按集成树改动和各验证 Skill 的 `coverage.json` 求必需检查（`scripts/required-checks.js solve`）。命中的检查由 `ap` 用 `git archive` 导出当前 head 到临时目录亲自执行（脱离工作树脏改动，`run` 只能依赖已提交文件），不采信任何回执；威胁模型面向诚实但会犯错的 lane，主动篡改 `.git` 对象库、本地 hook/filter 或宿主环境归 Out-of-Scope（最高记 P2）。执行失败、覆盖代码与 `fingerprint` 不符（过期检查）或覆盖记录不可读时阻塞，归 implement。同一改动改验证本身（验证 Skill 目录或 `harness` 声明的支撑文件，`coverage.json` 只更新 `fingerprint` 除外）、缩小 `covers` 或 `harness`、改 `run` 或 `pass`、删除验证 Skill 时判覆盖被削弱，归人确认（Type 1），由人在目标分支单独提交。
+
+   **增量复审，不重复审**：同轴首轮审整段改动，一次按等价类报全 P0/P1。同轴已审过当前 head 时 `ap plan` 拒绝再派审：上轮 block 先修复提交，上轮 pass 直接送审。修复后 head 变化时只派增量复审：只审上轮 head 到新 head 的改动并核对上轮反例及同类，结果 JSON 原样带 `ap plan` 给出的 `base` 与 `prior`（上轮结果文件摘要）；这两个值在派审时记进账本，结果文件漏写或改写都按无效结论阻断。同轴审查在途时 `ap plan` 拒绝再派。门禁要求同轴轮次从最近一次整段审查起逐轮相连，跳过阻塞轮、事后改写旧轮或缺结论都阻断。同轴连续 2 轮 `block` 后，`ap plan` 默认拒绝直接派第 3 轮复审：先回 `to-spec` 核对前提、补判定表维度/TLA+ 模型或定清威胁边界，再带 `--premise-reviewed` 放行（或升级人）。仅 Standards 有据免查可记 `skipped`，并在 `reason` 按[门禁回执合同](../to-tickets/references/delivery-contract.md#冻结与交回)给出独立依据。详细报告可另存 Markdown。
 2. 按[预览门](../git-rebase-main/references/closeout.md#预览门)生成 `compare/plan.json`，准备 `implement` 的 `{input, record}` 文件。MMF 用 `ap handoff --reason awaiting_merge --summary "$MMF_PLAN $COMPARE"` 交接两个文件路径。总控核对路径后登记送审，当场运行验证并绑定对比页
 
    ```bash
@@ -158,7 +162,7 @@ MMF 顶层会话负责拆票、派发、集成和验收。开发者负责产品�
 
 只报本轮 `poll` 的变化项，线程引用一律用原样 `link`：
 - 本轮推进或归档的 lane（`lane_id`、`issue`、动作）。
-- `escalated` 待办卡片使用 `lane_id`、`kind`、`reason` 和可选 `preview`。说明请人决定的事项与推荐理由。`spec_signoff` 附已探活的 `smyw` 地址和 `decisions`。
+- `escalated` 待办卡片使用 `lane_id`、`kind`、`reason` 和可选 `preview`。说明请人决定的事项与推荐理由。`spec_signoff` 附已探活的 `smyw` 地址和 `decisions`；Spec 带 TLA+ 模型时，卡片列出需用户运行的 `/statechart` 和它的违规路径，用户在同一次终审里处理，不另开升级。
 - `awaiting_merge`：PR/MR 坐标、验收状态与 `smyw` 对比页确认进度。
 
 ## 交付关口回归

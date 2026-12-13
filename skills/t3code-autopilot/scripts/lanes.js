@@ -695,6 +695,11 @@ function reviewBlocks(facts, add, submit) {
   if (spec && (!Array.isArray(verdict?.scenarios) || !sameSet(verdict.scenarios.map(s => s?.id), spec.scenarios))) {
     add('scenarios', `裁决须逐项覆盖确认版场景 ${spec.scenarios}`, 'implement');
   }
+  for (const check of facts.requiredChecks ?? []) {
+    if (check.status === 'pass') continue;
+    const owner = check.status === 'invalid' && /Type 1/.test(check.reason) ? 'human' : 'implement';
+    add('required-check', `必需检查 ${check.name} ${check.status}：${check.reason}`, owner);
+  }
   for (const axis of ['standards', 'spec']) {
     const current = reviews.filter(r => r.axis === axis && r.head === treeHead);
     const [record] = current;
@@ -704,8 +709,8 @@ function reviewBlocks(facts, add, submit) {
     const exemption = skipped ? standardsExemption(record.reason) : null;
     const match = exempt ? skipped && exemption !== null && exemption === standardsReceipt
       : receipt?.status === 'pass' && record?.outcome === 'pass';
-    if (current.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || !match) {
-      add('review', `${axis} 需要唯一的当前提交独立审查、零未处理发现和有效结论`, 'review',
+    if (current.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || !match || !reviewChain(reviews, record)) {
+      add('review', `${axis} 需要唯一的当前提交独立审查、零未处理 P0/P1、有效结论，增量复审须经 base 接回整段审查`, 'review',
         `按该轴 Review lane 的 result_file 补齐当前 head 的 JSON 结论，再运行 ${submit}`);
     }
   }
@@ -716,6 +721,24 @@ function reviewBlocks(facts, add, submit) {
       : `为当前 head 登记独立 ${axis} Review lane，填写其 result_file`;
     add('review', `Review ${id} 缺可核实的结果文件`, 'review', `${fix}，再运行 ${submit}`);
   }
+}
+
+function axisRounds(reviews, axis) {
+  return reviews.filter(r => r.axis === axis).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+}
+
+// 同轴轮次按时间连成一条链：从当前记录之前最近一次整段审查起，之后每轮的 base 与 prior 必须指向紧邻
+// 上一轮的 head 和结果文件摘要，结论合法。跳轮、改写旧轮、缺结论都断链；重新整段审查可以重起一条链。
+function reviewChain(reviews, record) {
+  const sorted = axisRounds(reviews, record.axis);
+  const all = sorted.slice(0, sorted.indexOf(record) + 1);
+  const rounds = all.slice(all.findLastIndex(r => r.base === undefined));
+  return rounds.every((r, i) => {
+    const valid = r.outcome === 'pass' || r.outcome === 'block' || (r.outcome === 'skipped' && r.axis === 'standards');
+    if (!valid) return false;
+    if (i === 0) return r.base === undefined && r.prior === undefined;
+    return r.base === rounds[i - 1].head && r.prior === rounds[i - 1].digest;
+  });
 }
 
 function shellArg(value, variable) {
@@ -802,6 +825,7 @@ function decide(lane, target, facts) {
 }
 
 module.exports = {
+  axisRounds,
   decide, digest, evidenceKey, sameKey, STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_SPEC_ALIGN_REPLIES, MAX_SPEC_ALIGN_STALLS, ESCALATION_KINDS,
   isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
   recordHandoff, ackHandoff, readWake, validTimestamp, recordStalledDelivery, topCallbackPrompt, canHandoff,

@@ -56,7 +56,8 @@ function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewT
     const lane = h.runAs('mmf-2', 'register', ...args, '--id', id, '--task-id', id, '--child', thread,
       '--read-only', '--plan-id', p.plan_id).output;
     files[axis] = lane.result_file;
-    write(lane.result_file, { lane: id, axis, outcome: 'pass', head, openFindings: 0 });
+    const { base, prior } = JSON.parse(p.review_prompt.split('\n').find(line => line.startsWith('{')));
+    write(lane.result_file, { lane: id, axis, outcome: 'pass', head, openFindings: 0, base, prior });
     h.runAs('mmf-2', 'set-stage', '--id', id, '--stage', 'done');
   }
   const approve = (at = Date.now() + 1000) => {
@@ -81,6 +82,7 @@ function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
     syncIssue: (issue, target) => { calls.sync.push([issue, target]); return { issue, target }; },
     childIssues: () => [],
     gitHead: () => ({ head: HEAD, branch: 'feat/delivery' }),
+    requiredChecks: () => [],
     landed: () => true,
     parentOf: () => 'DD-725',
     issueState: issue => calls.sync.findLast(([id]) => id === issue)?.[1],
@@ -1146,10 +1148,10 @@ function startMmf() {
   deliverUnsplit(h, mmf, 'DD-850');
   h.lane = () => h.run('list').output.lanes.find(l => l.id === 'm2');
   h.stage = (stage, ...args) => h.run('set-stage', '--id', 'm2', '--stage', stage, ...args);
-  h.leaf = (stage, id = stage, axis) => {
+  h.leaf = (stage, id = stage, axis, ...extra) => {
     const args = ['--stage', stage, '--issue', 'DD-850', '--epic', 'DD-725'];
     const route = axis ? ['--review-scope', 'whole-change', '--axis', axis] : ['--task', 'backend'];
-    const plan = h.runAs('mmf-2', 'plan', ...args, ...route, '--label', '独立检查').output;
+    const plan = h.runAs('mmf-2', 'plan', ...args, ...route, '--label', '独立检查', ...extra).output;
     h.threads[id] = subThread('mmf-2', mmf.group.id, plan.title, plan.launch_args.target);
     h.runAs('mmf-2', 'register', ...args, '--read-only', '--id', id, '--task-id', id, '--child', id, '--plan-id', plan.plan_id);
     return () => h.runAs('mmf-2', 'set-stage', '--id', id, '--stage', 'done');
@@ -1218,9 +1220,17 @@ test('S3 缺口、错提交、场景或清单不等、无独立审查及未收�
     ['review', 'review', review('spec', { outcome: 'skipped', reason: '有回执' })],
     ['review', 'review', review('spec', { lane: 'another-mmf' })],
     ['open-leaf', 'repair', ({ h }) => h.leaf('repair')],
-    ['open-leaf', 'review', ({ h }) => h.leaf('review', 'extra', 'spec')],
+    ['open-leaf', 'review', ({ h }) => {
+      const real = h.deps.gitHead;
+      h.deps.gitHead = () => ({ head: 'f'.repeat(40), branch: 'feat/delivery' });
+      h.leaf('review', 'extra', 'spec');
+      h.deps.gitHead = real;
+    }],
     ['open-leaf', 'mmf', ({ h }) => h.leaf('test')],
     ['branch-name', 'mmf', ({ h }) => { h.deps.gitHead = () => ({ head: HEAD, branch: 'feat/dd-725-x' }); }],
+    ...['missing', 'stale', 'invalid'].map(status => ['required-check', 'implement', ({ h }) => {
+      h.deps.requiredChecks = () => [{ name: 'formal-verify-core', status, reason: status }];
+    }]),
   ];
   for (const [gate, owner, change] of cases) {
     const h = startMmf();
@@ -2094,4 +2104,132 @@ test('独立 MMF（--epic 与 --issue 相同）在 spec_signoff 放行后可直�
   assert.equal(dispatched.exitCode, 0);
   assert.equal(dispatched.output.spec, 'DD-862');
   assert.deepEqual(dispatched.output.missing_dev, ['DD-863']);
+});
+
+function reviewRound(h, id, axis, record, extra = []) {
+  const finish = h.leaf('review', id, axis, ...extra);
+  write(`${path.resolve(h.ledger)}.${id}.json`, { lane: id, axis, outcome: 'block', openFindings: 1, ...record });
+  finish();
+}
+
+const digestOf = (file) => require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+test('S3 增量复审经 base 与 prior 接回上一轮时放行', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  write(e.files.spec, { ...read(e.files.spec), head: 'old', outcome: 'block', openFindings: 1 });
+  reviewRound(h, 'spec-r2', 'spec', { head: HEAD, base: 'old', prior: digestOf(e.files.spec), outcome: 'pass', openFindings: 0 });
+  assert.equal(e.submit().stage, 'awaiting_merge');
+});
+
+for (const [title, rounds] of [
+  ['base 指向不存在的轮次', (first) => [{ head: HEAD, base: 'missing', prior: digestOf(first) }]],
+  ['缺 prior 摘要', () => [{ head: HEAD, base: 'old' }]],
+  ['跳过未关闭的阻塞轮直接接回更早一轮', (first, h) => {
+    reviewRound(h, 'spec-r2', 'spec', { head: 'mid', base: 'old', prior: digestOf(first), outcome: 'block', openFindings: 1 });
+    return [{ id: 'spec-r3', head: HEAD, base: 'old', prior: digestOf(first), extra: ['--premise-reviewed'] }];
+  }],
+]) {
+  test(`S3 增量复审断链阻断：${title}`, () => {
+    const h = startMmf();
+    const e = evidence(h);
+    write(e.files.spec, { ...read(e.files.spec), head: 'old', outcome: 'block', openFindings: 1 });
+    for (const { id = 'spec-r2', extra = [], ...r } of rounds(e.files.spec, h)) reviewRound(h, id, 'spec', { outcome: 'pass', openFindings: 0, ...r }, extra);
+    blocked(e.submit, 'review', 'review', /base/);
+  });
+}
+
+test('S3 首轮缺结论或 Spec 首轮 skipped：后续 pass 也不能放行', () => {
+  for (const outcome of [undefined, 'skipped']) {
+    const h = startMmf();
+    const e = evidence(h);
+    const first = { ...read(e.files.spec), head: 'old', outcome, openFindings: 0 };
+    if (outcome === undefined) delete first.outcome;
+    write(e.files.spec, first);
+    reviewRound(h, 'spec-r2', 'spec', { head: HEAD, base: 'old', prior: digestOf(e.files.spec), outcome: 'pass', openFindings: 0 });
+    blocked(e.submit, 'review', 'review', /base/);
+  }
+});
+
+test('S3 送审后改写上一轮结果：摘要不符即断链', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  write(e.files.spec, { ...read(e.files.spec), head: 'old', outcome: 'pass', openFindings: 0 });
+  reviewRound(h, 'spec-r2', 'spec', { head: HEAD, base: 'old', prior: digestOf(e.files.spec), outcome: 'pass', openFindings: 0 });
+  write(e.files.spec, { ...read(e.files.spec), outcome: 'block', openFindings: 1 });
+  blocked(e.submit, 'review', 'review', /base/);
+});
+
+test('S3 无新提交不重复派审，有新提交只派增量复审', () => {
+  const h = startMmf();
+  const plan = () => h.runAs('mmf-2', 'plan', '--stage', 'review', '--issue', 'DD-850', '--epic', 'DD-725',
+    '--review-scope', 'whole-change', '--axis', 'spec', '--label', '独立审查').output;
+  assert.doesNotMatch(plan().review_prompt, /增量复审/);
+  reviewRound(h, 'spec-r1', 'spec', { head: 'h1' });
+  const second = plan().review_prompt;
+  assert.match(second, /增量复审[\s\S]*"base":"h1","prior":"[0-9a-f]{64}"/);
+  reviewRound(h, 'spec-r2', 'spec', { head: HEAD, base: 'h1', prior: digestOf(`${path.resolve(h.ledger)}.spec-r1.json`) });
+  assert.throws(plan, /已审过当前 head[\s\S]*先修复/);
+  assert.doesNotThrow(() => h.runAs('mmf-2', 'plan', '--stage', 'review', '--issue', 'DD-850', '--epic', 'DD-725',
+    '--review-scope', 'whole-change', '--axis', 'standards', '--label', '独立审查'));
+});
+
+test('S3 必需检查由编排器在当前 head 上求解，全部通过时不阻断送审', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  let asked;
+  h.deps.requiredChecks = (_tree, head) => { asked = head; return [{ name: 'formal-verify-core', status: 'pass', reason: '' }]; };
+  assert.equal(e.submit().stage, 'awaiting_merge');
+  assert.equal(asked, HEAD);
+});
+
+for (const [status, owner, reason] of [
+  ['fail', 'implement', '退出码 1'], ['stale', 'implement', '覆盖代码在最近一次确认后改过'],
+  ['invalid', 'human', '覆盖记录被削弱（run 命令被改动），需人工确认（Type 1）'],
+]) {
+  test(`S3 必需检查 ${status} 阻断送审，归 ${owner}`, () => {
+    const h = startMmf();
+    const e = evidence(h);
+    h.deps.requiredChecks = () => [{ name: 'formal-verify-core', status, reason }];
+    blocked(e.submit, 'required-check', owner, /formal-verify-core/);
+  });
+}
+
+test('S3 增量轮漏写 base 与 prior：不能冒充整段审查', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  write(e.files.spec, { ...read(e.files.spec), head: 'old', outcome: 'block', openFindings: 1 });
+  reviewRound(h, 'spec-r2', 'spec', { head: HEAD, outcome: 'pass', openFindings: 0 });
+  blocked(e.submit, 'review', 'review', /spec-r2 缺可核实/);
+});
+
+test('S3 派审后改写上一轮 head 并让本轮接到改写值：与登记范围不符即无效', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  write(e.files.spec, { ...read(e.files.spec), head: 'old', outcome: 'block', openFindings: 1 });
+  const finish = h.leaf('review', 'spec-r2', 'spec');
+  write(e.files.spec, { ...read(e.files.spec), head: 'later', outcome: 'pass', openFindings: 0 });
+  write(`${path.resolve(h.ledger)}.spec-r2.json`, { lane: 'spec-r2', axis: 'spec', head: HEAD, base: 'later',
+    prior: digestOf(e.files.spec), outcome: 'pass', openFindings: 0 });
+  finish();
+  blocked(e.submit, 'review', 'review', /spec-r2 缺可核实/);
+});
+
+test('S3 同轴审查在途时不再派同一轮', () => {
+  const h = startMmf();
+  h.leaf('review', 'spec-r1', 'spec');
+  assert.throws(() => h.runAs('mmf-2', 'plan', '--stage', 'review', '--issue', 'DD-850', '--epic', 'DD-725',
+    '--review-scope', 'whole-change', '--axis', 'spec', '--label', '独立审查'), /spec-r1 仍在进行/);
+});
+
+test('S3 同轴连续两轮 block 后拒绝直接派第 3 轮，带 --premise-reviewed 才放行', () => {
+  const h = startMmf();
+  reviewRound(h, 'spec-r1', 'spec', { head: 'h1', outcome: 'block', openFindings: 1 });
+  reviewRound(h, 'spec-r2', 'spec', { head: 'h2', base: 'h1', prior: digestOf(`${path.resolve(h.ledger)}.spec-r1.json`), outcome: 'block', openFindings: 1 });
+  const args = ['plan', '--stage', 'review', '--issue', 'DD-850', '--epic', 'DD-725',
+    '--review-scope', 'whole-change', '--axis', 'spec', '--label', '独立审查'];
+  assert.throws(() => h.runAs('mmf-2', ...args), /连续 2 轮 block[\s\S]*--premise-reviewed/);
+  const third = h.runAs('mmf-2', ...args, '--premise-reviewed').output;
+  assert.match(third.review_prompt, /增量复审[\s\S]*"base":"h2"/);
+  assert.match(third.review_prompt, /超出边界/);
 });

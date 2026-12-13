@@ -231,8 +231,9 @@ for (const [name, scenario] of Object.entries(SCENARIOS).filter(([n]) => !only.l
     console.log(`VIOLATION ${property} run${v.run}${v.id ? ` ${v.id}` : ''}: ${v.why}\n${story(t)}`);
   }
 }
-console.log(failed ? 'RESULT: FAIL' : 'RESULT: PASS (R8 R9 R9V R9S R11 RP RD RC；有界模型检查：'
+console.log('SCOPE: (R8 R9 R9V R9S R11 RP RD RC；有界模型检查：'
   + `≤3 Issue、环境事件≤${BOUNDS.env}、故障≤${BOUNDS.faults}、${RUNS} 轮，恢复后冻结；`
   + '假设单次 port 原子、时钟单调、模拟 Linear 零网络；'
   + '界外包括在途竞态、真实 Adapter、多进程与超界调度；不代替 DD-540 真实 Linear 验收，不承诺外部写入恰好一次)');
+console.log(failed ? 'RESULT: FAIL' : 'RESULT: PASS');
 process.exitCode = failed ? 1 : 0;

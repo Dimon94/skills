@@ -216,9 +216,9 @@ disable-model-invocation: true
 验证按链路时间点接入：
 
 - `to-spec` 收尾：Spec 含并发、重试、状态机、幂等等承诺，且项目没有覆盖它的 `formal-verify-*`：建议在第一张票前运行 `/create-formal-verification-skill`，先对设计建模。
-- `to-spec` 收尾：Business Flow 有失败、重试或取消箭头：建议运行 `/statechart`，把图和 R 写成模型检查；报告里每条违规路径补成 Testing Decisions 的一条检查。
+- `to-spec` 收尾：Business Flow 满足 `to-spec` 第 3 步的 TLA+ 适用范围（步骤先后决定对错、违反是 P0/P1、小界可穷举，三条同时满足）：先把状态和 R 写成 TLA+ 模型，再请用户运行 `/statechart`；违规路径改设计或补成 Testing Decisions 的场景，生成的图替换手画图。判定表管单一时刻的输入组合，`/statechart` 管跨步骤的时序；审查的表外发现按这个分工回到对应产物。
 - 第一个垂直切片端到端跑通，且项目没有 `verify-*`：建议运行 `/create-verification-skill`。应用跑不起来时不建议。
-- 每张票宣告完成前：改动命中项目 `verify-*` 或 `formal-verify-*` 的覆盖面，就按它验证并留证据。
+- 每张票宣告完成前：改动命中项目 `verify-*` 或 `formal-verify-*` 的覆盖面，就按它验证并留证据。编排派发时这一步是必需检查，由 `required-checks.js` 按 `coverage.json` 求出并在合入门禁强制。
 - 合并或重构改了已覆盖的代码却没重跑检查：建议运行对应的 `/maintain-verification-skill` 或 `/maintain-formal-verification-skill`。
 
 标“用户调用”的 Skill 模型调不了，只能由用户输入 `/名字` 运行。规划时就说明哪几步要用户调用；轮到它时交出已有产物，点名请用户运行哪个命令，然后停下。一个 Skill 做完时，按本节链路和验证时间点在收口里写出下一个该运行的 `/名字` 和一句理由。

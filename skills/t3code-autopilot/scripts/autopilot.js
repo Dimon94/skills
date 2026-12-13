@@ -23,6 +23,7 @@
 // - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
 // ============================================================================
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -33,6 +34,7 @@ const { ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeou
 const { syncIssueState, readMapFrontier, readChildIssues, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
 const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv, notifyHuman } = require('../../herdr-autopilot/scripts/watch.js');
 const { assertFeedbackConfirmed } = require('../../spec-preview/feedback.mjs');
+const requiredChecks = require('./required-checks.js');
 const { standardsExemption } = require('../../implement/scripts/implement.js');
 const { extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const lanes = require('./lanes.js');
@@ -151,7 +153,7 @@ function defaultDeps() {
   return {
     showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues,
     resolveRole: resolveConfiguredRole, ownedTree, retireTree,
-    verdict: collectVerdict, specChain: dispatch.collectSpecChain, gitHead, landed,
+    verdict: collectVerdict, specChain: dispatch.collectSpecChain, gitHead, landed, requiredChecks: collectRequiredChecks,
     readIssue: dispatch.readIssue, parentOf: issue => dispatch.readIssue(issue).parent,
     issueState: dispatch.issueState, waiver: dispatch.waiver,
     ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
@@ -173,15 +175,38 @@ function reviewResultFile(ledgerPath, laneId) {
   return path.resolve(`${ledgerPath}.${laneId}.json`);
 }
 
+// 限制无意义重复 Review：同轴已审过当前 head 就不再派审；之后每轮只审上轮 head 到新 head 的增量。
 function planLane(ledger, flags, env, deps, _checkpoint, ledgerPath) {
-  const plan = lanes.planLane(ledger, key => deps.resolveRole(key, env), flags, herdrLedger.callerThread(flags, env));
+  const owner = herdrLedger.callerThread(flags, env);
+  const plan = lanes.planLane(ledger, key => deps.resolveRole(key, env), flags, owner);
   if (plan.stage !== 'review') return plan;
+  const mmf = Object.values(ledger.lanes).find(l => lanes.isMmf(l) && l.thread_id === owner && l.status !== 'done');
+  const inflight = mmf && Object.values(ledger.lanes).find(l => l.tag === 'Review' && l.owner_thread === mmf.thread_id &&
+    l.status !== 'done' && reviewAxis(l) === flags.axis);
+  if (inflight) throw new Error(`${flags.axis} 轴审查 ${inflight.id} 仍在进行，等它收尾再派下一轮`);
+  const rounds = mmf ? lanes.axisRounds(collectReviews(ledger, mmf).reviews, flags.axis) : [];
+  const last = rounds.at(-1);
+  if (last && mmf.tree && last.head === deps.gitHead(mmf.tree).head) {
+    throw new Error(`${flags.axis} 轴已审过当前 head ${last.head}（${last.outcome}），没有新提交不再派审。` +
+      (last.outcome === 'block' ? '先修复上轮 P0/P1 并提交，再派增量复审。' : '该轴结论仍有效，直接送审。'));
+  }
+  const consecutiveBlocks = rounds.length >= 2 && rounds.slice(-2).every(r => r.outcome === 'block');
+  if (consecutiveBlocks && flags['premise-reviewed'] !== true) {
+    throw new Error(`${flags.axis} 轴已连续 2 轮 block，停止直接派第 3 轮复审：先回 to-spec 核对前提、补判定表维度/TLA+ 模型或定清威胁边界，再带 --premise-reviewed 放行（或升级人类）。`);
+  }
+  ledger.model_plans[plan.plan_id].review_scope = last ? { mode: 'incremental', base: last.head, prior: last.digest } : { mode: 'full' };
   const file = reviewResultFile(ledgerPath, '<lane_id>');
   const example = { lane: '<lane_id>', axis: flags.axis, head: '<head>', outcome: 'pass', openFindings: 0 };
+  if (last) Object.assign(example, { base: last.head, prior: last.digest });
+  const scope = last
+    ? [`本轮是增量复审：${flags.axis} 轴已审到 ${last.head}。只审 ${last.head}..<head> 的改动，逐条核对上轮 P0/P1 反例及其同类是否关闭；` +
+      '只对增量引入或增量暴露的 P0/P1 定级，未改动的代码不重审。先读 Spec/合同声明的威胁模型与适用边界，超出边界的对抗场景最高记 P2。JSON 必须原样带 base 与 prior（上轮结果文件摘要）。']
+    : [`独立核对固定基线到 <head> 的 ${flags.axis} 轴。先读 Spec/合同声明的威胁模型与适用边界，超出边界的对抗场景最高记 P2。一次报全：按等价类列出所有 P0/P1，每类附一个反例并说明覆盖的输入范围，不在第一个发现处停。`];
   const review_prompt = [
-    `独立核对固定基线到 <head> 的 ${flags.axis} 轴。收尾前把结论写成 JSON 到 result_file ${file}，字段示例：`,
+    ...scope,
+    `收尾前把结论写成 JSON 到 result_file ${file}，字段示例：`,
     JSON.stringify(example),
-    '按实际结论填 pass 或 block 和未处理发现数。仅 Standards 有据免查时可填 skipped，reason 按 delivery-contract.md 的 code-review 免查格式给出独立依据。回报结果路径及 head。',
+    'openFindings 只计未处理的 P0/P1；P2/P3 写入 deferred 数组，不阻断。仅 Standards 有据免查时可填 skipped，reason 按 delivery-contract.md 的 code-review 免查格式给出独立依据。回报结果路径及 head。',
   ].join('\n');
   return { ...plan, review_prompt };
 }
@@ -194,8 +219,9 @@ function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   if (!snap) throw new Error(`读不到目标线程 "${threadId}"；--child 填 t3_thread_launch 或 delegate_task 返回的 threadId`);
   const readOnly = flags['read-only'] === true;
   const tree = readOnly ? null : deps.ownedTree(flags.repo, snap.worktreePath, flags.base);
+  const scope = ledger.model_plans?.[flags['plan-id']]?.review_scope;
   const lane = lanes.registerLane(ledger, { ...flags, tree }, { owner, ownerSnap, childSnap: { ...snap, threadId } });
-  if (lane.tag === 'Review') lane.result_file = reviewResultFile(ledgerPath, lane.id);
+  if (lane.tag === 'Review') Object.assign(lane, { result_file: reviewResultFile(ledgerPath, lane.id), review_scope: scope ?? { mode: 'full' } });
   lane.issue_sync = deps.syncIssue(lane.issue, 'started');
   if (lane.launch === 'top' && (process.platform === 'darwin' || deps.ensureSentinel !== ensureSentinel)) {
     return { ...lane, sentinel: startSentinel(ledgerPath, owner, env, deps) };
@@ -256,6 +282,20 @@ function collectVerdict(tree, planFile, payload = readJson(planFile)) {
   }
 }
 
+// 必需检查由编排器在送审门禁处亲自执行；求解或执行失败按阻塞处理，不当成无检查。
+function collectRequiredChecks(tree, head) {
+  try {
+    return requiredChecks.resolve(tree.path, requiredChecks.mergeBase(tree.path, tree.target, head), head).checks;
+  } catch (error) {
+    return [{ name: 'required-checks', status: 'invalid', reason: `求解失败：${error.message.split('\n')[0]}` }];
+  }
+}
+
+function reviewAxis(leaf) {
+  return leaf.model_route?.key?.match(/^review\.(?:implementation|whole-change)\.(standards|spec)$/)?.[1];
+}
+
+// 增量复审的 base 与 prior 以派审时登记的范围为准；结果文件须原样回填，漏写或改写即无效。
 function collectReviews(ledger, lane) {
   const reviews = [], invalidReviews = [], openLeaves = [], owners = {};
   const threads = new Set(Object.values(ledger.lanes).filter(l => l.tag === 'Dev').map(l => l.thread_id));
@@ -268,15 +308,18 @@ function collectReviews(ledger, lane) {
     }
     if (leaf.tag !== 'Review') continue;
     const record = readJson(leaf.result_file);
-    const axis = leaf.model_route?.key?.match(/^review\.(?:implementation|whole-change)\.(standards|spec)$/)?.[1];
+    const axis = reviewAxis(leaf);
+    const scope = leaf.review_scope ?? { mode: 'full' };
     if (!axis || record?.lane !== leaf.id || record.axis !== axis || !record.head ||
-        threads.has(leaf.thread_id) || record.changes?.length === 0) {
+        threads.has(leaf.thread_id) || record.changes?.length === 0 ||
+        record.base !== scope.base || record.prior !== scope.prior) {
       invalidReviews.push({ id: leaf.id, axis, file: leaf.result_file });
       continue;
     }
     threads.add(leaf.thread_id);
-    const { head, outcome, reason, openFindings } = record;
-    reviews.push({ axis, lane: leaf.id, head, outcome, reason, openFindings });
+    const { head, base, prior, outcome, reason, openFindings } = record;
+    const digest = crypto.createHash('sha256').update(fs.readFileSync(leaf.result_file)).digest('hex');
+    reviews.push({ axis, lane: leaf.id, head, base, prior, digest, outcome, reason, openFindings, created_at: leaf.created_at });
   }
   return { reviews, invalidReviews, openLeaves, owners };
 }
@@ -382,6 +425,7 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
   }
   if (target === 'dispatch' || facts.specReadError) return facts;
   facts.dispatchPending = binding ? dispatch.progress(ledger, lane).pending : [];
+  if (facts.treeHead) facts.requiredChecks = deps.requiredChecks(lane.tree, facts.treeHead);
   Object.assign(facts, collectReviews(ledger, lane));
   const file = target === 'merge_confirmed' ? binding?.planFile : flags['mmf-plan'] || binding?.planFile;
   facts.planFile = typeof file === 'string' && path.resolve(file);

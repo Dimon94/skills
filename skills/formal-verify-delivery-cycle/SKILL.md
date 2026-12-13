@@ -23,7 +23,7 @@ git diff --stat caa6c86d6b35de78f02eaf434c0c14fb7d6ede97 -- skills/delivery-cycl
 node skills/formal-verify-delivery-cycle/scripts/verify.js
 ```
 
-约 1 分钟。退出码 0 且末行以 `RESULT: PASS` 开头才算通过。可追加 `carry`、`exclude` 或 `idle` 只跑指定场景。未知场景退出码 2，不执行探索，不输出 PASS。
+约 1 分钟。退出码 0 且末行恰为 `RESULT: PASS` 才算通过，倒数第二行 `SCOPE:` 写性质与界限。可追加 `carry`、`exclude` 或 `idle` 只跑指定场景。未知场景退出码 2，不执行探索，不输出 PASS。
 
 改了覆盖代码的判断分支后，运行 11 个变体证明检查仍能失败。命令约 11 分钟，会就地写入并还原 `delivery-cycle.js`，要求该文件无未提交改动。
 
@@ -53,5 +53,5 @@ node skills/formal-verify-delivery-cycle/scripts/mutants.js
 1. 改了 `await` 点：确认 `world.js` 仍在每个 `listCycles`、`readIssue`、`patchIssue` 进入前调用 `envStep`。新增 port 调用就为它加同样的注入点。
 2. 改了性质对应的规则（Spec DD-540 变更）：先改 `verify.js` 的检查，再跑 `mutants.js` 确认新检查能失败。
 3. 变体锚点失效：在 `mutants.js` 的 `MUTANTS` 中把 `from` 改成新代码里等价的那一行，保持“删掉这条守卫”的语义。
-4. 两个命令都通过，并逐条对照 [references/coverage.md](references/coverage.md) 确认函数坐标仍成立，才把第 1 节和 coverage 中的 sync commit 改成新的提交。没确认就不要前移。
-5. 覆盖代码已在 sync commit 之后改过却没人重查：按 `/maintain-formal-verification-skill` 把本验证拉回与代码一致。
+4. 两个命令都通过，并逐条对照 [references/coverage.md](references/coverage.md) 确认函数坐标仍成立，才确认验证仍描述代码。只改了被覆盖代码、验证不用改时，提交代码后运行 `node skills/t3code-autopilot/scripts/required-checks.js fingerprint --skill formal-verify-delivery-cycle`，把输出写进 `coverage.json` 的 `fingerprint`，其他文件不动。没确认就不要更新；`coverage.json` 供编排器求必需检查和过期检查。需要改本 Skill 目录（含第 1 节）或 `fake-adapters.js` 时属于改验证本身，编排器交人确认，须由人在目标分支单独提交，lane 再 rebase 到含该提交的目标分支。
+5. 覆盖代码在最近一次确认（`fingerprint`）之后改过却没人重查：按 `/maintain-formal-verification-skill` 把本验证拉回与代码一致。

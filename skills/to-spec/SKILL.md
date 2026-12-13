@@ -8,8 +8,6 @@ This skill takes the current conversation context and codebase understanding and
 
 **代码优先原则**：Spec 是给人看的极薄协同契约（只锁定问题、可执行 `Done Means`、公开入口 BDD 场景与阻塞边），对 Agent 而言**代码与可执行验收才是唯一实现真相**；当 Spec 散文与真实代码冲突且运行验证证明代码正确时，以代码为准并标记 Spec 过期，不把散文措辞凌驾于代码事实之上。
 
-The issue tracker and triage label vocabulary should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
-
 ## Process
 
 1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect accepted ADRs in the area you're touching (不把单票或 Spec 实现规格另立 ADR；确需立 ADR 先过 [adr-gate](../dimon-mode/references/adr-gate.md)). 按运行时目录定位并完整读取 `codebase-design/SKILL.md`，结合项目目标（含所属 Epic 目标与系统演进方向）评估触及的 Module、Interface、Depth 与 Seam；依赖缺失时点名路径和受影响决定，把 Spec 标为未就绪。MMF 来自 Epic 时，按 Epic Issue 链接与 MMF 标识读回已确认范围、决定、`Blocked by` 和下游候选，写进 Spec。先查同一标识的已发布 Spec；已有坐标就复用。新建 Epic 下的 Spec 由持有 Epic claim 的交付 coordinator 派发唯一工作项。用户直接给 Epic 和 MMF 时，从该 Epic 的交付入口接续，复用同一认领与依赖 gate。

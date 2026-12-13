@@ -279,3 +279,48 @@ test('DD-853 直接渲染 raw-only 投影也保留本节原文', (t) => {
   assert.equal(view.cls('vf-source')[0]?.textContent, text.source);
   assert.match(text.source, /仅人工复核，不自动放行。/);
 });
+
+
+test('statechart 违约叠层与反例轨迹渲染完整，判定表行号校验拒绝错位行', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'smyw-vf-sc-'));
+  try {
+    writeFileSync(join(dir, 'spec-draft.md'), [
+      '## Business Flow',
+      '```mermaid',
+      'stateDiagram-v2',
+      '  state "Legend" as legend {',
+      '    state "Breaks R1" as lg0',
+      '  }',
+      '  class lg0 breaks',
+      '  classDef breaks fill:#ffecee',
+      '  state "Paying" as s0',
+      '  state "Double Charged" as s1',
+      '  [*] --> s0',
+      '  s0 --> s1: retry',
+      '  class s1 breaks',
+      '```',
+      '- 反例 R1（s1）：Paying -> retry -> Double Charged',
+      '## Testing Decisions',
+      '### R1 判定表',
+      '| 输入 | 预期输出 | 违反级别 |',
+      '| --- | --- | --- |',
+      '| 重复提交 | 拒绝 | P1 |',
+    ].join('\n'));
+    const proj = projectSpecDraft(dir, 'spec-draft.md');
+    const doc = { createElement: (tag) => new FakeNode(tag), createTextNode: (text) => new FakeNode('#text', text) };
+    let picked = null;
+    const root = renderVerticalFlow(proj.businessFlow, { doc, onSelect: (p) => { picked = p; } });
+    assert.equal(root.getAttribute('data-flow-status'), 'complete');
+    const violNodes = root.q('[data-spec-violation=breaks]');
+    assert.equal(violNodes.length, 1);
+    assert.match(violNodes[0].textContent, /必违约 R1/);
+    violNodes[0].click();
+    assert.deepEqual(picked, { kind: 'state', key: 's1', line: 10 });
+    assert.equal(root.q('[data-spec-traces=1]').length, 1);
+    const row = proj.decisionTables[0].rows[0];
+    assert.equal(resolveTarget(proj.businessFlow, { kind: 'decision-row', key: row.key, line: row.line }, proj.decisionTables), true);
+    assert.equal(resolveTarget(proj.businessFlow, { kind: 'decision-row', key: row.key, line: row.line + 1 }, proj.decisionTables), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -5077,12 +5077,21 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
   function specPickDetail() {
     const flow = SPEC.businessFlow;
     const pick = state.specPick;
-    if (!flow || !pick || !resolveTarget(flow, pick)) return null;
+    const dts = SPEC.decisionTables || [];
+    if (!pick || !resolveTarget(flow, pick, dts)) return null;
     const label = (id) => id === null ? '开始' : (flow.states.find((st) => st.id === id) || { label: id }).label;
     const row = (k, v, attrs) => h('div', { class: 'spec-pick-row', ...attrs }, h('div', { class: 'spec-pick-k' }, k), h('div', { class: 'spec-pick-v' }, v));
     const body = [];
     let title = '';
-    if (pick.kind === 'transition') {
+    if (pick.kind === 'decision-row') {
+      const dt = dts.find((t) => t.rows.some((r) => r.key === pick.key && r.line === pick.line));
+      const item = dt.rows.find((r) => r.key === pick.key && r.line === pick.line);
+      title = `${dt.title} · ${item.key}`;
+      dt.headers.forEach((hdr, i) => body.push(row(hdr || `列 ${i + 1}`, item.cells[i] || '—')));
+      if (item.severity) body.push(row('违反级别', item.severity, { 'data-pick': 'severity' }));
+      if (item.isUnknown) body.push(row('待裁决', '该行含 Unknown，终审须明确预期输出并拍板', { 'data-pick': 'unknown' }));
+      body.push(row(`原文 · 第 ${item.line} 行`, h('code', null, item.raw), { 'data-pick': 'raw' }));
+    } else if (pick.kind === 'transition') {
       const edge = flow.transitions.find((t) => t.key === pick.key && t.line === pick.line);
       title = `${edge.id || edge.key}　${edge.event}`;
       body.push(
@@ -5100,6 +5109,16 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         row('状态 ID', h('code', null, st.id), { 'data-pick': 'id' }),
         row(`原文 · 第 ${st.line} 行`, h('code', null, st.raw), { 'data-pick': 'raw' })
       );
+      if (st.violation) {
+        const vRules = st.violation.rules || [];
+        body.push(row('语义违约叠层', `${st.violation.kind}${vRules.length ? ` · ${vRules.join(', ')}` : ''}（第 ${st.violation.line} 行）`, { 'data-pick': 'violation' }));
+        const traces = (flow.counterexamples || []).filter((tr) =>
+          tr.state === st.id || tr.state === st.label || vRules.includes(tr.rule)
+        );
+        for (const tr of traces) {
+          body.push(row(`反例轨迹 · ${tr.rule}（第 ${tr.line} 行）`, tr.steps.join(' → '), { 'data-pick': 'counterexample' }));
+        }
+      }
       if (outcome) body.push(row(`退出码 · ${outcome.rule}`, `退出 ${outcome.exitCode}：${outcome.raw}`));
     } else {
       title = pick.kind === 'flow' ? '整张业务流程图' : pick.kind === 'entry' ? '入口' : '结束';
@@ -5178,8 +5197,22 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       }
       for (const rule of SPEC.rules || []) {
         const m = /^(R\d+)\s*[:：]?\s*(.*)$/.exec(rule);
-        flowCard.appendChild(h('div', { class: 'spec-rule-row' },
-          h('span', { class: 'spec-rule-id' }, m ? m[1] : 'R'),
+        const rid = m ? m[1] : null;
+        flowCard.appendChild(h('div', {
+          class: 'spec-rule-row' + (rid && state.traceRule === rid ? ' trace-hit' : ''),
+          'data-spec-rule': rid,
+          onclick: rid ? () => {
+            state.traceRule = state.traceRule === rid ? null : rid;
+            inner.querySelectorAll('[data-spec-rules]').forEach((el) => {
+              const list = (el.getAttribute('data-spec-rules') || '').split(',').map((s) => s.trim());
+              el.classList.toggle('trace-hit', !!state.traceRule && list.includes(state.traceRule));
+            });
+            inner.querySelectorAll('[data-spec-rule]').forEach((el) => {
+              el.classList.toggle('trace-hit', !!state.traceRule && el.getAttribute('data-spec-rule') === state.traceRule);
+            });
+          } : null,
+        },
+          h('span', { class: 'spec-rule-id' }, rid || 'R'),
           h('div', { class: 'spec-rule-txt' }, renderInlineCode(m ? m[2] : rule))
         ));
       }
@@ -5205,7 +5238,8 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         h('span', null, 'id'), h('span', null, 'covers'), h('span', null, '可观察结果（then）'), h('span', null, '公开 Seam')
       ));
       for (const sc of SPEC.scenarios) {
-        scCard.appendChild(h('div', { class: 'spec-sc-tr' },
+        const scRules = [...new Set([...String(sc.covers || '').matchAll(/\bR\d+\b/g)].map((m) => m[0]))];
+        scCard.appendChild(h('div', { class: 'spec-sc-tr', 'data-spec-rules': scRules.length ? scRules.join(',') : null },
           h('span', { class: 'col' }, sc.id),
           h('span', { class: 'typ' }, sc.covers),
           h('span', null, renderInlineCode(sc.then)),
@@ -5216,6 +5250,53 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       scCard.appendChild(h('div', { class: 'card-empty' }, '暂无场景表记录。'));
     }
     inner.appendChild(scCard);
+
+    if (SPEC.decisionTables && SPEC.decisionTables.length) {
+      const dtCard = h('section', { class: 'card', 'data-spec-card': 'decision-tables' },
+        h('div', { class: 'card-h' },
+          h('span', { class: 't' }, '判定表'),
+          h('span', { class: 'chip' }, `${SPEC.decisionTables.length} 张`)
+        )
+      );
+      for (const dt of SPEC.decisionTables) {
+        const sub = h('div', { class: 'dt-block', 'data-dt-id': dt.id },
+          h('div', { class: 'dt-head' },
+            h('strong', null, dt.title),
+            dt.rule ? h('span', { class: 'spec-rule-id' }, dt.rule) : null,
+            h('span', { class: 'chip' }, `${dt.rows.length} 行`),
+            dt.unknownCount ? h('span', { class: 'chg-tag modified' }, `${dt.unknownCount} Unknown 待拍板`) : null,
+            !dt.hasFallback ? h('span', { class: 'chg-tag removed' }, '缺兜底行') : null
+          ),
+          h('div', { class: 'dt-grid', style: `--dt-cols:${dt.headers.length}` },
+            h('div', { class: 'dt-hdr' }, dt.headers.map((col) => h('span', null, col))),
+            dt.rows.map((r) => {
+              const on = state.specPick?.kind === 'decision-row' && state.specPick.key === r.key && state.specPick.line === r.line;
+              return h('button', {
+                type: 'button',
+                class: 'dt-row' + (r.isUnknown ? ' dt-unknown' : '') + (r.severity === 'P0' || r.severity === 'P1' ? ' dt-p1' : '') + (r.isFallback ? ' dt-fallback' : ''),
+                'data-spec-target': 'decision-row',
+                'data-spec-key': r.key,
+                'data-spec-line': r.line,
+                'data-spec-rules': r.rules.length ? r.rules.join(',') : null,
+                'aria-pressed': String(!!on),
+                onclick: () => {
+                  const picked = { kind: 'decision-row', key: r.key, line: r.line };
+                  if (!resolveTarget(SPEC.businessFlow, picked, SPEC.decisionTables)) {
+                    showToast(`已拒绝选择：${picked.key} 与第 ${picked.line} 行原文对不上`);
+                    return;
+                  }
+                  state.specPick = picked;
+                  dtCard.querySelectorAll('.dt-row').forEach((el) => el.setAttribute('aria-pressed', String(el.getAttribute('data-spec-key') === r.key)));
+                  renderRightPanel();
+                },
+              }, r.cells.map((cell) => h('span', null, renderInlineCode(cell))));
+            })
+          )
+        );
+        dtCard.appendChild(sub);
+      }
+      inner.appendChild(dtCard);
+    }
 
     if (SPEC.dependencies && SPEC.dependencies.length) {
       const depCard = h('section', { class: 'card', 'data-spec-card': 'deps' },

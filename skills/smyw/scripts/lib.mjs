@@ -459,20 +459,179 @@ function parseScenarioTable(testingText) {
   return rows;
 }
 
+const splitTableCells = (line) =>
+  line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+
+const isSeparatorRow = (cells) => cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+
+function parseDecisionTables(section) {
+  if (!section?.lines?.length) return [];
+  const tables = [];
+  const lines = section.lines;
+  let i = 0;
+  let lastHeading = '';
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+    if (!trimmed.startsWith('|')) {
+      if (trimmed) lastHeading = trimmed.replace(/^#+\s*/, '').replace(/^\*\*|\*\*$/g, '').trim();
+      i += 1;
+      continue;
+    }
+    const start = i;
+    const block = [];
+    while (i < lines.length && lines[i].trim().startsWith('|')) {
+      block.push({ line: section.firstLine + i, raw: lines[i].trim(), cells: splitTableCells(lines[i]) });
+      i += 1;
+    }
+    if (block.length < 3 || !isSeparatorRow(block[1].cells)) continue;
+    const headers = block[0].cells;
+    if (headers.includes('id') && headers.includes('covers')) continue;
+    const outputCol = headers.findIndex((h) => /预期输出|输出|结果|expected|output|outcome/i.test(h));
+    const severityCol = headers.findIndex((h) => /违反级别|级别|严重度|severity|level|priority/i.test(h));
+    const tableId = `DT${tables.length + 1}`;
+    const title = lastHeading || `判定表 ${tables.length + 1}`;
+    const titleRules = [...new Set([...title.matchAll(/\bR\d+\b/g)].map((m) => m[0]))];
+    const rows = [];
+    for (let r = 2; r < block.length; r += 1) {
+      const { line, raw, cells } = block[r];
+      if (!cells.some(Boolean)) continue;
+      const key = `${tableId}-R${rows.length + 1}`;
+      const isUnknown = cells.some((c) => /\bunknown\b/i.test(c));
+      const sevText = severityCol >= 0 ? (cells[severityCol] || '') : cells.join(' ');
+      const sevMatch = /\b(P[0-3])\b/i.exec(sevText);
+      const severity = sevMatch ? sevMatch[1].toUpperCase() : null;
+      const inputCells = cells.filter((_, idx) => idx !== outputCol && idx !== severityCol);
+      const isFallback = inputCells.some((c) => /兜底|其余|其他|默认|default|else|fallback/i.test(c))
+        || (inputCells.length > 0 && inputCells.every((c) => /^(\*|-|—|任意|any)$/i.test(c)));
+      const rowRules = [...new Set([...cells.join(' ').matchAll(/\bR\d+\b/g)].map((m) => m[0]))];
+      rows.push({
+        key,
+        line,
+        raw,
+        cells,
+        isUnknown,
+        severity,
+        isFallback,
+        rules: rowRules.length ? rowRules : titleRules,
+      });
+    }
+    if (!rows.length) continue;
+    tables.push({
+      id: tableId,
+      title,
+      rule: titleRules[0] || null,
+      rules: titleRules,
+      line: section.firstLine + start,
+      headers,
+      outputCol,
+      severityCol,
+      hasFallback: rows.some((r) => r.isFallback),
+      unknownCount: rows.filter((r) => r.isUnknown).length,
+      p1Count: rows.filter((r) => r.severity === 'P0' || r.severity === 'P1').length,
+      rows,
+    });
+  }
+  return tables;
+}
+
 const stateHeader = /^\s*stateDiagram(?:-v2)?\s*$/m;
-const arrow = /^([^\s:]+)\s*-->\s*([^\s:]+)(?:\s*:\s*(.+))?$/;
+const arrow = /^([^\s:]+)(?:::([A-Za-z0-9_-]+))?\s*-->\s*([^\s:]+)(?:::([A-Za-z0-9_-]+))?(?:\s*:\s*(.+))?$/;
+const VIOLATION_MARKS = new Set(['breaks', 'mayBreak', 'repeats']);
+
+function extractRulesFromLegend(label) {
+  const m = /^(?:Breaks\s+(.+?)(?:\s+in some cases)?|Repeats forever,\s*so\s+(.+?)\s+breaks)$/i.exec(label.trim());
+  if (!m) return [];
+  return (m[1] || m[2]).split(/\s+or\s+|,\s*/i).map((s) => s.trim()).filter(Boolean);
+}
 
 function readStateDiagram(body, firstLine) {
   const states = new Map();
   const transitions = [];
   const issues = [];
+  const legendEntries = new Map();
+  const stateMarks = new Map();
+  const stack = [];
+  let seenHeader = false;
+  let inFrontmatter = false;
+  let title = null;
+  let dialect = 'authored';
+
   for (const [offset, source] of body.split('\n').entries()) {
     const line = firstLine + offset;
     const raw = source.trimStart();
-    if (!raw || raw.startsWith('%%') || stateHeader.test(raw) || /^direction\s+(TB|BT|LR|RL|TD)\s*$/.test(raw)) continue;
+    if (!raw || raw.startsWith('%%')) continue;
+    if (!seenHeader && raw.trim() === '---') {
+      inFrontmatter = !inFrontmatter;
+      dialect = 'statechart';
+      continue;
+    }
+    if (inFrontmatter) {
+      const tm = /^title\s*:\s*(.+)$/.exec(raw.trim());
+      if (tm) {
+        try { title = JSON.parse(tm[1]); } catch { title = tm[1].replace(/^["']|["']$/g, ''); }
+      }
+      continue;
+    }
+    if (stateHeader.test(raw)) {
+      seenHeader = true;
+      continue;
+    }
+    if (/^direction\s+(TB|BT|LR|RL|TD)\s*$/.test(raw)) continue;
+    if (/^classDef\s+/.test(raw)) {
+      dialect = 'statechart';
+      continue;
+    }
+    const clsMatch = /^class\s+([^\s]+(?:\s*,\s*[^\s]+)*)\s+([A-Za-z0-9_-]+)\s*;?$/.exec(raw.trim());
+    if (clsMatch) {
+      dialect = 'statechart';
+      const cls = clsMatch[2];
+      for (const id of clsMatch[1].split(/\s*,\s*/)) {
+        if (legendEntries.has(id)) {
+          legendEntries.get(id).mark = cls;
+        } else {
+          if (!stateMarks.has(id)) stateMarks.set(id, []);
+          stateMarks.get(id).push({ cls, line });
+        }
+      }
+      continue;
+    }
+    if (raw.trim() === '}') {
+      if (stack.length) stack.pop();
+      else issues.push({ kind: 'unparsed', line, raw });
+      continue;
+    }
+    if (raw.trim() === '--' && stack.length) {
+      stack[stack.length - 1].region += 1;
+      dialect = 'statechart';
+      continue;
+    }
+    const blockOpen = /^state\s+(?:"([^"]+)"\s+as\s+)?([^\s{]+)\s*\{$/.exec(raw.trim());
+    if (blockOpen) {
+      dialect = 'statechart';
+      const label = blockOpen[1] || blockOpen[2];
+      const id = blockOpen[2];
+      const isLegend = id === 'legend' || label === 'Legend';
+      if (!isLegend && !states.has(id)) {
+        const top = stack[stack.length - 1];
+        const st = { id, label, line, raw, composite: true };
+        if (top && !top.isLegend) st.parent = top.id;
+        if (top && top.region > 0) st.region = top.region;
+        states.set(id, st);
+      }
+      stack.push({ id, isLegend, region: 0 });
+      continue;
+    }
     const state = /^state\s+"([^"]+)"\s+as\s+([^\s{]+)\s*$/.exec(raw);
     if (state) {
-      states.set(state[2], { id: state[2], label: state[1], line, raw });
+      const top = stack[stack.length - 1];
+      if (top?.isLegend) {
+        legendEntries.set(state[2], { id: state[2], label: state[1], mark: null, rules: extractRulesFromLegend(state[1]), line });
+      } else {
+        const st = { id: state[2], label: state[1], line, raw };
+        if (top) st.parent = top.id;
+        if (top && top.region > 0) st.region = top.region;
+        states.set(state[2], st);
+      }
       continue;
     }
     const match = arrow.exec(raw.trimEnd());
@@ -480,16 +639,103 @@ function readStateDiagram(body, firstLine) {
       issues.push({ kind: 'unparsed', line, raw });
       continue;
     }
+    const top = stack[stack.length - 1];
+    if (top?.isLegend) continue;
     const from = match[1] === '[*]' ? null : match[1];
-    const to = match[2] === '[*]' ? null : match[2];
-    for (const id of [from, to]) {
-      if (id && !states.has(id)) states.set(id, { id, label: id, line, raw });
+    const to = match[3] === '[*]' ? null : match[3];
+    if (match[2] && from) {
+      dialect = 'statechart';
+      if (!stateMarks.has(from)) stateMarks.set(from, []);
+      stateMarks.get(from).push({ cls: match[2], line });
     }
-    const label = match[3]?.trim() ?? '';
+    if (match[4] && to) {
+      dialect = 'statechart';
+      if (!stateMarks.has(to)) stateMarks.set(to, []);
+      stateMarks.get(to).push({ cls: match[4], line });
+    }
+    for (const id of [from, to]) {
+      if (id && !states.has(id)) {
+        const st = { id, label: id, line, raw };
+        if (top) st.parent = top.id;
+        if (top && top.region > 0) st.region = top.region;
+        states.set(id, st);
+      }
+    }
+    const label = match[5]?.trim() ?? '';
     const [, id = null, event, condition = null] = /^(?:(T\d+)\b\s*)?(.*?)(?:\s*\[(.*)\])?$/.exec(label);
-    transitions.push({ id, from, to, event, condition, label, line, raw });
+    const edge = { id, from, to, event, condition, label, line, raw };
+    if (top) edge.parent = top.id;
+    transitions.push(edge);
   }
-  return { states: [...states.values()], transitions, issues };
+
+  const legend = [...legendEntries.values()];
+  const markRules = new Map();
+  for (const item of legend) {
+    if (!item.mark) continue;
+    const set = markRules.get(item.mark) || new Set();
+    for (const r of item.rules) set.add(r);
+    markRules.set(item.mark, set);
+  }
+  for (const st of states.values()) {
+    const marks = stateMarks.get(st.id) || [];
+    const viol = marks.find((m) => VIOLATION_MARKS.has(m.cls));
+    if (viol) {
+      st.violation = { kind: viol.cls, rules: [...(markRules.get(viol.cls) || [])], line: viol.line };
+    }
+    const group = marks.find((m) => !VIOLATION_MARKS.has(m.cls));
+    if (group) st.group = group.cls;
+  }
+  const leafStates = [...states.values()].filter((s) => !s.composite);
+  const out = { states: leafStates, transitions, issues };
+  if (dialect === 'statechart') {
+    out.dialect = dialect;
+    if (title) out.title = title;
+    if (legend.length) out.legend = legend;
+  }
+  return out;
+}
+
+function parseCounterexamples(section) {
+  if (!section?.lines?.length) return [];
+  const traces = [];
+  let inCode = false;
+  let current = null;
+  for (const [offset, source] of section.lines.entries()) {
+    const line = section.firstLine + offset;
+    const raw = source.trim();
+    if (raw.startsWith('```')) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    const inline = /^[-*]\s*(?:反例|违规路径|Counterexample)\s+([A-Za-z0-9_-]+)(?:\s*[（(]([^）)]+)[）)])?\s*[:：]\s*(.+)$/.exec(raw);
+    if (inline) {
+      current = null;
+      traces.push({
+        rule: inline[1],
+        state: inline[2]?.trim() || null,
+        steps: inline[3].split(/\s*(?:→|->)\s*/).map((s) => s.trim()).filter(Boolean),
+        line,
+        raw,
+      });
+      continue;
+    }
+    const heading = /^###\s+([A-Za-z0-9_-]+)\s+breaks\b(.*)$/i.exec(raw);
+    if (heading) {
+      current = { rule: heading[1], state: null, steps: [], line, raw };
+      traces.push(current);
+      continue;
+    }
+    if (current) {
+      const step = /^\d+\.\s+(.+)$/.exec(raw);
+      if (step) {
+        current.steps.push(step[1].trim());
+      } else if (raw && !raw.startsWith('>')) {
+        current = null;
+      }
+    }
+  }
+  return traces.filter((t) => t.steps.length > 0);
 }
 
 function classifyTransitions(transitions) {
@@ -519,14 +765,14 @@ function classifyTransitions(transitions) {
   return reached;
 }
 
-function indexTransitions({ transitions, issues }, specDisplay) {
+function indexTransitions({ dialect, transitions, issues }, specDisplay) {
   const counts = new Map();
-  for (const { id } of transitions) counts.set(id, (counts.get(id) || 0) + 1);
+  for (const { id } of transitions) if (id) counts.set(id, (counts.get(id) || 0) + 1);
   for (const edge of transitions) {
     const { id, event, condition, line, raw } = edge;
     const unique = id && counts.get(id) === 1;
     edge.key = unique ? id : 'L' + line;
-    if (!unique) issues.push({ kind: id ? 'duplicate-id' : 'missing-id', line, raw });
+    if (!unique && (id || dialect !== 'statechart')) issues.push({ kind: id ? 'duplicate-id' : 'missing-id', line, raw });
     const override = unique && specDisplay?.[id];
     const title = typeof override?.title === 'string' && override.title.trim();
     const note = typeof override?.note === 'string' && override.note.trim();
@@ -595,7 +841,7 @@ function projectBusinessFlow(section, specDisplay) {
   const businessFlowMermaid = blocks[0]?.[1].trim() ?? null;
   const transitions = [];
   for (const line of businessFlowMermaid?.split('\n') ?? []) {
-    const label = arrow.exec(line.trimStart())?.[3];
+    const label = arrow.exec(line.trimStart())?.[5];
     if (label !== undefined) transitions.push(label.trim());
   }
 
@@ -605,6 +851,8 @@ function projectBusinessFlow(section, specDisplay) {
   flow.status = flow.transitions.length ? 'projected' : 'raw-only';
   flow.sectionLine = section ? section.firstLine - 1 : 0;
   flow.source = text.trim();
+  const counterexamples = parseCounterexamples(section);
+  if (counterexamples.length) flow.counterexamples = counterexamples;
   indexTransitions(flow, specDisplay);
   const reached = classifyTransitions(flow.transitions);
   for (const { id, line, raw } of flow.states) {
@@ -665,6 +913,7 @@ function projectMarkdown(rawMarkdown, specDisplay) {
   const sections = splitMarkdownSections(rawMarkdown);
   const sectionText = (name) => sections.get(name)?.lines.join('\n').trim() ?? '';
   const scenarios = parseScenarioTable(sectionText('Testing Decisions'));
+  const decisionTables = parseDecisionTables(sections.get('Testing Decisions'));
   const dependencies = sectionText('Dependencies')
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -677,6 +926,7 @@ function projectMarkdown(rawMarkdown, specDisplay) {
     solution: sectionText('Solution'),
     ...projectBusinessFlow(sections.get('Business Flow'), specDisplay),
     scenarios,
+    ...(decisionTables.length ? { decisionTables } : {}),
     dependencies,
   };
 }

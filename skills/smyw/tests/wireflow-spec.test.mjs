@@ -429,3 +429,151 @@ test('DD-853 旧 rules 保留含 U+2028 的规则原文', (t) => {
   const { rules } = project(t, '## Business Flow\n- R1：通过后 必须签字\n');
   assert.deepEqual(rules, ['R1：通过后 必须签字']);
 });
+
+
+test('statechart 黄金语料：扁平违约图、Legend、语义违约叠层与反例轨迹零误报', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'smyw-sc-'));
+  try {
+    writeFileSync(join(dir, 'spec-draft.md'), [
+      '## Business Flow',
+      '```mermaid',
+      '---',
+      'title: "Payment Retry"',
+      '---',
+      'stateDiagram-v2',
+      '  state "Legend" as legend {',
+      '    state "Breaks R1 or R2" as lg0',
+      '    state "Breaks R3 in some cases" as lg1',
+      '    state "Repeats forever, so R4 breaks" as lg2',
+      '  }',
+      '  class lg0 breaks',
+      '  class lg1 mayBreak',
+      '  class lg2 repeats',
+      '  classDef breaks fill:#ffecee,stroke:#e72e3b',
+      '  classDef mayBreak fill:#fff3e6,stroke:#e8730c',
+      '  classDef repeats fill:#f3ecff,stroke:#7c3aed',
+      '  state "Paying" as s0',
+      '  state "Double Charged" as s1',
+      '  state "Ambiguous" as s2',
+      '  state "Spinning" as s3',
+      '  [*] --> s0',
+      '  s0 --> s1: retry after timeout',
+      '  s0 --> s2: gateway partial response',
+      '  s2 --> s3: poll loop',
+      '  s3 --> s3: poll loop',
+      '  class s1 breaks',
+      '  class s2 mayBreak',
+      '  class s3 repeats',
+      '```',
+      '- R1：同一订单不可重复扣款',
+      '- 反例 R1（s1）：Paying -> retry after timeout -> Double Charged',
+      '### R3 breaks',
+      '1. Paying',
+      '2. gateway partial response',
+      '3. Ambiguous',
+    ].join('\n'));
+    const proj = projectSpecDraft(dir, 'spec-draft.md');
+    const flow = proj.businessFlow;
+    assert.equal(flow.dialect, 'statechart');
+    assert.equal(flow.title, 'Payment Retry');
+    assert.deepEqual(flow.issues, []);
+    assert.equal(flow.states.some((s) => s.id === 'legend' || s.id.startsWith('lg')), false);
+    const s1 = flow.states.find((s) => s.id === 's1');
+    const s2 = flow.states.find((s) => s.id === 's2');
+    const s3 = flow.states.find((s) => s.id === 's3');
+    assert.deepEqual(s1.violation, { kind: 'breaks', rules: ['R1', 'R2'], line: 27 });
+    assert.deepEqual(s2.violation, { kind: 'mayBreak', rules: ['R3'], line: 28 });
+    assert.deepEqual(s3.violation, { kind: 'repeats', rules: ['R4'], line: 29 });
+    assert.equal(flow.counterexamples.length, 2);
+    assert.deepEqual(flow.counterexamples[0].steps, ['Paying', 'retry after timeout', 'Double Charged']);
+    assert.equal(flow.counterexamples[0].state, 's1');
+    assert.deepEqual(flow.counterexamples[1].steps, ['Paying', 'gateway partial response', 'Ambiguous']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('statechart 黄金语料：复合父状态、正交并发区域与普通分组零误报；坏语法仍 fail-close', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'smyw-sc-comp-'));
+  try {
+    writeFileSync(join(dir, 'spec-draft.md'), [
+      '## Business Flow',
+      '```mermaid',
+      'stateDiagram-v2',
+      '  classDef blue fill:#eef,stroke:#36c',
+      '  state "Active" as active {',
+      '    [*] --> playing',
+      '    playing --> paused: press pause',
+      '    --',
+      '    [*] --> muted',
+      '    muted --> loud: unmute',
+      '  }',
+      '  class playing blue',
+      '```',
+    ].join('\n'));
+    const clean = projectSpecDraft(dir, 'spec-draft.md').businessFlow;
+    assert.equal(clean.dialect, 'statechart');
+    assert.deepEqual(clean.issues, []);
+    const playing = clean.states.find((s) => s.id === 'playing');
+    const muted = clean.states.find((s) => s.id === 'muted');
+    assert.equal(playing.parent, 'active');
+    assert.equal(playing.group, 'blue');
+    assert.equal(playing.violation, undefined);
+    assert.equal(muted.parent, 'active');
+    assert.equal(muted.region, 1);
+
+    writeFileSync(join(dir, 'broken.md'), [
+      '## Business Flow',
+      '```mermaid',
+      'stateDiagram-v2',
+      '  classDef breaks fill:#ffecee',
+      '  [*] --> s0',
+      '  s0 -> s1: bad arrow',
+      '```',
+    ].join('\n'));
+    const broken = projectSpecDraft(dir, 'broken.md').businessFlow;
+    assert.equal(broken.issues.length, 1);
+    assert.equal(broken.issues[0].kind, 'unparsed');
+    assert.equal(broken.issues[0].line, 6);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('判定表独立解析与变异核验：与场景表分离、行号精确、缺兜底行与 Unknown 可检测', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'smyw-dt-'));
+  try {
+    const md = [
+      '## Testing Decisions',
+      '| id | covers | given | when | then | source | seam |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      '| S1 | R1 | 空仓 | 运行 | 通过 | Spec | CLI |',
+      '',
+      '### R1 判定表',
+      '| 路径类型 | 覆盖命中 | 预期输出 | 违反级别 |',
+      '| --- | --- | --- | --- |',
+      '| 规范路径 | 命中 | 触发检查 | P1 |',
+      '| 软链 | 命中 | Unknown | P1 |',
+      '| 其余 | 任意 | 保守阻塞（兜底） | P2 |',
+    ].join('\n');
+    writeFileSync(join(dir, 'spec-draft.md'), md);
+    const proj = projectSpecDraft(dir, 'spec-draft.md');
+    assert.equal(proj.scenarios.length, 1);
+    assert.equal(proj.decisionTables.length, 1);
+    const dt = proj.decisionTables[0];
+    assert.equal(dt.rule, 'R1');
+    assert.equal(dt.hasFallback, true);
+    assert.equal(dt.unknownCount, 1);
+    assert.equal(dt.p1Count, 2);
+    assert.equal(dt.rows[0].line, 9);
+    assert.equal(dt.rows[1].line, 10);
+    assert.equal(dt.rows[1].isUnknown, true);
+    assert.equal(dt.rows[2].isFallback, true);
+
+    writeFileSync(join(dir, 'no-fallback.md'), md.split('\n').slice(0, -1).join('\n'));
+    const mutated = projectSpecDraft(dir, 'no-fallback.md');
+    assert.equal(mutated.decisionTables[0].hasFallback, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1047,3 +1047,29 @@ del.hl { background: var(--hl-del); color: inherit; text-decoration: line-throug
   .ia-body > iframe.smyw-swap-buf,
   .f-panel { transition: none !important; }
 }
+
+.vf-state.viol-breaks { border-color: #e72e3b; background: #ffecee; color: #9c1a24; }
+.vf-state.viol-mayBreak { border-color: #e8730c; background: #fff3e6; color: #9a4a05; }
+.vf-state.viol-repeats { border-color: #7c3aed; background: #f3ecff; color: #5b21b6; }
+.vf-parent { font-size: 11px; color: var(--text-2); margin-right: 6px; padding: 1px 5px; border-radius: 4px; background: rgba(0, 0, 0, .05); }
+.vf-viol { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; margin-left: 6px; }
+.vf-viol-breaks { background: #e72e3b; color: #fff; }
+.vf-viol-mayBreak { background: #e8730c; color: #fff; }
+.vf-viol-repeats { background: #7c3aed; color: #fff; }
+.vf-traces { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.vf-trace { margin-top: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: rgba(231, 46, 59, .04); }
+.vf-trace-h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 12px; }
+.vf-trace-steps { margin: 4px 0 0 18px; padding: 0; font-size: 12px; line-height: 1.5; }
+.dt-block { padding: 12px 16px; border-top: 1px solid var(--border); }
+.dt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.dt-grid { display: flex; flex-direction: column; gap: 4px; }
+.dt-hdr, .dt-row { display: grid; grid-template-columns: repeat(var(--dt-cols, 3), minmax(0, 1fr)); gap: 8px; align-items: start; text-align: left; font-size: 12px; padding: 6px 8px; border-radius: 6px; }
+.dt-hdr { font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--border); border-radius: 0; }
+.dt-row { background: transparent; border: 1px solid transparent; cursor: pointer; color: inherit; width: 100%; }
+.dt-row:hover { background: rgba(0, 0, 0, .03); border-color: var(--border); }
+.dt-row[aria-pressed="true"] { border-color: var(--accent, #2563eb); background: rgba(37, 99, 235, .07); }
+.dt-row.dt-unknown { background: rgba(232, 115, 12, .10); border-color: rgba(232, 115, 12, .35); }
+.dt-row.dt-p1 { border-left: 3px solid #e72e3b; }
+.dt-row.dt-fallback { font-style: italic; }
+.spec-rule-row[data-spec-rule] { cursor: pointer; }
+.trace-hit { outline: 2px solid var(--accent, #2563eb); outline-offset: 1px; border-radius: 6px; }

@@ -71,9 +71,19 @@ function flowLine(flow) {
   return lines.length ? Math.min(...lines) : flow.sectionLine > 0 ? flow.sectionLine : 0;
 }
 
+const VIOLATION_LABEL = {
+  breaks: '必违约',
+  mayBreak: '部分违约',
+  repeats: '活锁循环',
+};
+
 // 目标的 key 与 line 必须指向同一行原文；对不上就拒绝，不猜。入口只认起始转移行，没有起始转移就不可选。
-export function resolveTarget(flow, { kind, key, line }) {
+export function resolveTarget(flow, { kind, key, line }, decisionTables = []) {
   if (!(line > 0)) return false;
+  if (kind === 'decision-row') {
+    return (decisionTables || []).some((dt) => dt.rows.some((r) => r.key === key && r.line === line));
+  }
+  if (!flow) return false;
   const at = (edges) => edges.some((edge) => edge.line === line);
   const starts = flow.transitions.filter((edge) => edge.from === null);
   if (kind === 'flow') return key === 'flow' && line === flowLine(flow);
@@ -160,9 +170,20 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
   function stateBox(id, mode) {
     const state = states.get(id) || { id, label: id, line: 0 };
     const outcome = outcomes.get(id);
-    const tone = outcome ? ' out-' + outcomeTone(outcome.exitCode) : isHub(id) ? ' hub' : '';
-    return target('state', id, state.line, { class: 'vf-state' + tone + (mode === 'ref' ? ' ref' : ''), title: outcome ? `${outcome.rule}：${outcome.raw}` : null },
+    const viol = state.violation || null;
+    const tone = viol ? ` viol-${viol.kind}` : outcome ? ' out-' + outcomeTone(outcome.exitCode) : isHub(id) ? ' hub' : '';
+    const violLabel = viol ? [VIOLATION_LABEL[viol.kind] || viol.kind, ...(viol.rules || [])].join(' ') : null;
+    const parentLabel = state.parent ? (state.region ? `${state.parent} · 区域 ${state.region}` : state.parent) : null;
+    const ruleIds = viol?.rules?.length ? viol.rules.join(',') : outcome?.rule || null;
+    return target('state', id, state.line, {
+      class: 'vf-state' + tone + (mode === 'ref' ? ' ref' : ''),
+      'data-spec-violation': viol ? viol.kind : null,
+      'data-spec-rules': ruleIds,
+      title: viol ? `${violLabel}（第 ${viol.line} 行）` : outcome ? `${outcome.rule}：${outcome.raw}` : null,
+    },
+      parentLabel ? h('span', { class: 'vf-parent' }, parentLabel) : null,
       h('span', { class: 'vf-name' }, state.label),
+      viol ? h('span', { class: `vf-viol vf-viol-${viol.kind}` }, violLabel) : null,
       outcome ? h('span', { class: 'vf-code' }, `退出 ${outcome.exitCode}`) : null,
       outcome ? h('span', { class: 'vf-rule' }, outcome.rule) : null,
       mode === 'ref' ? h('span', { class: 'vf-ref' }, '见上') : null
@@ -273,6 +294,19 @@ export function renderVerticalFlow(flow, { layout, onSelect, onReject, selected,
   }
   root.append(figure);
   if (unreachable) root.appendChild(unreachable);
+  if (flow.counterexamples?.length) {
+    root.appendChild(h('div', { class: 'vf-traces', 'data-spec-traces': flow.counterexamples.length },
+      h('div', { class: 'vf-sub' }, `反例轨迹（${flow.counterexamples.length}）`),
+      flow.counterexamples.map((tr) => h('div', { class: 'vf-trace', 'data-spec-rules': tr.rule, 'data-spec-line': tr.line },
+        h('div', { class: 'vf-trace-h' },
+          h('span', { class: 'vf-viol vf-viol-breaks' }, tr.rule),
+          tr.state ? h('span', { class: 'vf-trace-st' }, tr.state) : null,
+          h('span', { class: 'vf-line' }, `第 ${tr.line} 行`)
+        ),
+        h('ol', { class: 'vf-trace-steps' }, tr.steps.map((step) => h('li', null, step)))
+      ))
+    ));
+  }
   root.flowCoverage = coverage;
   return root;
 }

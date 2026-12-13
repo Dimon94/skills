@@ -5,15 +5,16 @@ description: "Two-axis diff review (Spec + conditional Standards) since a fixed 
 
 # Code Review
 
-对 `HEAD` 与 fixed point 之间的 diff 做双轴独立审查（**Spec** 核对需求实现，**Standards** 核对规范与高风险不变量）。每条启用的轴由独立、干净上下文的并行子代理执行，再并排汇总。
+承担 MMF 收口的**独立验真者（Independent Verifier，作者/裁判分离，ADR 0026）**职责：在真实运行环境执行 `parent vs head` 探索式用户验收（纯库/无交互项目降级为真实公开 API 实证）+ 1 轮 P0/P1 关键缺陷把关，取代围绕散文 Spec 抠字眼的重型双轴反复审查。保留 ADR 0025 增量复审、必需检查前置与连续 2 轮 `block` 停审；当调用方显式要求双轴或 Spec 带 `Preview:` 锁行时兼容保留双轴并行输出。
 
-## 1. 锁定基线与机械门禁前置
+## 1. 锁定基线、机械门禁前置与真实环境 `parent vs head` 验收
 
-1. 确定 fixed point（commit SHA、分支、tag、`main` 等；未指定则询问），核验 `git rev-parse <fixed-point>` 有效且 diff 非空。
+1. 确定 fixed point（`parent` / `main` / commit SHA；未指定则询问），核验 `git rev-parse <fixed-point>` 有效且 diff 非空。
 2. 统一捕获范围：`git diff --merge-base <fixed-point>` + `git ls-files --others --exclude-standard` + `git log <fixed-point>..HEAD --oneline`。调用方提供 Review Evidence Bundle 时，核验 fixed point、HEAD 与路径清单后复用。
-3. 先跑项目 canonical CI / lint / 类型 / 形式验证命令（调用方已跑且 HEAD 未变时直接引用）。机械检查失败直接退回调用方修复，不派审查者。
+3. 先跑项目 canonical CI / lint / 类型 / 必需检查（调用方已跑且 HEAD 未变时直接引用）。机械检查失败直接退回调用方修复，不派独立验真者。
+4. **独立验真（`parent vs head` 探索式实证）**：由未参与本 MMF 编写的独立子代理对照 `Done Means` 与 BDD 场景，在真实运行环境（应用/浏览器/CLI，纯库降级为真实公开 API）实测 `parent` 与 `head` 的行为差异，确认核心路径、边界反例与回归风险，不采信作者口头自述。
 
-完成条件：基线有效、diff 非空、项目机械门禁已绿。
+完成条件：基线有效、diff 非空、项目机械门禁已绿，独立验真者已基于真实运行输出给出 `parent vs head` 实证。
 
 ## 2. 确定两轴输入与按需专项
 

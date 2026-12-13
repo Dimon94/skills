@@ -6,7 +6,14 @@ disable-model-invocation: true
 
 # T3Code Autopilot
 
-脚本 `node scripts/autopilot.js <命令>`，下文简写为 `ap <命令>`。输出为 JSON，失败返回非零退出码。多 PR 门禁、主干判定与停机零写入见 [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md)（只验证走 [`autopilot-stack.md`](../dimon-mode/playbooks/autopilot-stack.md)）。
+脚本 `node scripts/autopilot.js <命令>`，下文简写为 `ap <命令>`；决策账本脚本 `scripts/decisions.js`，拓扑映射脚本 `scripts/topology.js`。输出为 JSON，失败返回非零退出码。多 PR 门禁、主干判定与停机零写入见 [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md)（堆叠与只验证走 [`autopilot-stack.md`](../dimon-mode/playbooks/autopilot-stack.md)）。
+
+## 三层门禁与交付拓扑（ADR 0026）
+
+- **切片内（确定性门禁，零 LLM 审查）**：子切片内只跑测试、脚本 E2E、lint 与必需检查，不派 LLM 审查。每步用 `node scripts/decisions.js append --file <decisions.tsv> --slice <id> --decision "<摘要>" --status <pass|warn|block|escalate|fail|unknown|info> --reason "<理由>" --evidence "<路径或URL>"` 追加 1 行决策与证据指针。
+- **MMF 收口（独立验真门）**：收敛为「**必需检查** + **1 轮作者/裁判分离的独立验真者**（真实运行环境执行 `parent vs head` 探索式验收，纯库/无交互项目降级为真实公开 API 实证 + P0/P1 缺陷把关）」，保留 ADR 0025 增量复审与连续 2 轮 `block` 停审，不再围绕散文 Spec 反复跑重型双轴审查。
+- **人类复核（晨间审计）**：后台运行 `node scripts/decisions.js attention --file <decisions.tsv> --out <Attention.md>` 从 `decisions.tsv` 提炼异常清单，与独立验真摘要合并直挂 `smyw <dir> --adapter audit` 供人类点选批注回流，不再额外起第三波跨模型审查。
+- **MMF 间拓扑映射（保持 `1 MMF = 1 MR`）**：用 `node scripts/topology.js plan --input <mmfs.json>` 按 `Blocked by` 与 `writeSet` 自动路由——无依赖且写入互斥的 MMF 进 `Autopilot-full`（独立并行）；有依赖链或共享写入的 MMF 进 `Autopilot-stack`（Stacked PRs），合入时用 `topology.js merge-prefix` 执行自底向上连续已验真合入，rebase 后用 `topology.js patch-id --repo <dir> --base <ref> --head <ref>` 判定既有独立验真结论是否沿用。MMF 内部串行切片落在同一 MR 分支内，不拆成多个 PR。
 
 ## 模型路由
 

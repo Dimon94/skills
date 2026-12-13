@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 1. 核对当前工作树起点与 `base`，读取 `read_first` 和项目约定。复述本片的场景、`goal`、`expected` 和排除项。缺先例、范围或业务决定时，带原票号、片标识和缺口回交技术负责人。
 2. 调用 `bdd` 选择可证明本片结果的公开入口。已有检查能拒绝对应错误时直接复用。缺陷在同一输入和入口先复现再修复。需要新检查时，写明它能拒绝哪一种既有证据拒绝不了的错误。仅修改 `writable` 所列文件和目录内的文件，运行合同的 `check` 和明确归本片的风险检查。范围不足时记录缺口。
-3. 按授权提交获准文件。在干净的交付提交上实际运行 `check`，从输出读回约定结果，对照独立预期。将实际命令、SHA、观察值和成功与否写入 `record.run`。每个未完成项按[交接合同](../to-tickets/references/delivery-contract.md#执行产物a03)的 `Gap` 结构写入 `record.gaps` 数组，填写 `kind` 和 `rerun`，没有复验命令时填 `[]`。在目标仓库根向 `node <本 Skill>/scripts/implement.js` 输入 `{input: brief, record}`，把输出的 `SliceEvidence` 交回技术负责人并结束本片。没有提交时保留缺口。全量门禁和双轴审查由 MMF 负责人集中执行。
+3. 按授权提交获准文件。切片内只跑**确定性门禁（零 LLM 审查）**：在干净的交付提交上实际运行 `check`、脚本 E2E、lint 与必需检查，从输出读回约定结果，对照独立预期。每完成一个切片，用 `node <t3code-autopilot>/scripts/decisions.js append --file <decisions.tsv> --slice <slice_id> --decision "<摘要>" --status <pass|warn|block|fail|unknown> --reason "<理由>" --evidence "<证据路径>"` 追加 1 行决策账本记录。将实际命令、SHA、观察值和成功与否写入 `record.run`。每个未完成项按[交接合同](../to-tickets/references/delivery-contract.md#执行产物a03)的 `Gap` 结构写入 `record.gaps` 数组，填写 `kind` 和 `rerun`，没有复验命令时填 `[]`。在目标仓库根向 `node <本 Skill>/scripts/implement.js` 输入 `{input: brief, record}`，把输出的 `SliceEvidence` 交回技术负责人并结束本片。没有提交时保留缺口。全量门禁与 1 轮作者/裁判分离的独立验真由 MMF 收口统一执行。
 
 ## 整体验收
 
@@ -81,14 +81,14 @@ spec 用代码写了 Interface 时，每条 `Ensures:` 也是一条验收，实�
 
 完成条件：工作已提交并记下 SHA，或已写明缺提交授权。
 
-## 6. 审查
+## 6. 独立验真与收口审查
 
-审查单位是 MMF（取舍见 repo://docs/adr/0022-one-review-per-mmf.md）。按本次范围选一条：
+验真单位是 MMF（`1 MMF = 1 MR`，取舍见 repo://docs/adr/0022-one-review-per-mmf.md 与 repo://docs/adr/0026-control-execution-plane-and-gates.md）。切片内零 LLM 审查；MMF 收口收敛为「必需检查 + 1 轮作者/裁判分离的独立验真者（真实环境 `parent vs head` 探索式验收 + P0/P1 缺陷把关，保留 ADR 0025 增量复审与连续 2 轮 `block` 停审）」。按本次范围选一条：
 
-- **整个 MMF 已完成**：提交后调用 Skill `code-review`。fixed point 取 MMF 第一张票开工前的 SHA；本次就是整个 MMF 时取第 1 步记下的 SHA。spec 源是 MMF 的 Spec 与各票验收清单，入口清单和对账结果作为证据，一并交给它。
-- **只是 MMF 中的一张票或一部分**：跳过本步；MMF 最后一张票完成时再审。
+- **整个 MMF 已完成**：提交后调用 Skill `code-review` 执行 1 轮独立验真。fixed point 取 MMF 第一张票开工前的 SHA；本次就是整个 MMF 时取第 1 步记下的 SHA。spec 源是 MMF 的弹性 Spec（`Done Means` + BDD 场景）与各票验收清单，入口清单、`decisions.tsv` 与对账结果作为证据一并交给它。
+- **只是 MMF 中的一张票或一个切片**：跳过本步（零 LLM 审查，靠切片内确定性门禁与 `decisions.tsv` 留痕）；MMF 最后一片完成时再做整体验真。
 - **没有 spec 的独立小改动**：跳过本步，靠第 3 步的检查交付。
-- **编排派发**（packet 带 Lane ID）：审查由编排器在 MMF 收口时调度，跳过本步。
+- **编排派发**（packet 带 Lane ID）：独立验真与晨间 `Attention` 提炼由编排器在 MMF 收口时调度，跳过本步。
 
 只有一轮。审查后的修复作为新提交叠在上面，不改写已审提交。按严重度处理 finding：
 

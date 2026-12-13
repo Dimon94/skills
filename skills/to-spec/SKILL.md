@@ -18,7 +18,11 @@ The issue tracker and triage label vocabulary should have been provided to you. 
    - 整体单独上线没人用 → 不足一个 MMF：停下，以 `NEXT: blocked-human <理由>` 交回调用方，说明它是某个 MMF 里的 ticket，点名所属 MMF；不知道写 Unknown。
    完成条件：结果是三者之一，两个问题各有答案和依据。
 
-3. 判定 Business Flow。行为的状态跨越步骤或时间留存，或者包含失败重试、审批、取消、不可逆副作用时，按模板画状态图；其余情况在该节写 `N/A` 和一句理由。满足 TLA+ 适用范围时，把状态和 R 写成 TLA+ 模型（每条 R 一个 `INVARIANT`，动作集须包含外部参与方在任意步骤间修改共享状态），在 Spec 预览前请用户运行 `/statechart`：用它生成的图替换手画图，报告里每条违规路径要么改设计，要么补成 Testing Decisions 的一个场景。完成条件：该节是一张图加规则，或一条 `N/A` 理由；有模型时附 `/statechart` 报告结论，不建模时写一句不满足哪一条。
+3. 按需判定重型附件（遵循 repo://docs/adr/0026-control-execution-plane-and-gates.md 的**弹性 Spec** 原则，不为纯工程或完成谓词客观可判的 MMF 强加文档与预览税）：
+   - **默认必填项**：问题与目标（`## Problem Statement`）、可执行完成谓词（`## Done Means`，至少一条 `done means ...`）、公开入口 **BDD 场景**（`## Testing Decisions`）及依赖/仓库归属（`## Dependencies`）。
+   - **按需挂载 `## Business Flow` + `/statechart`**：仅当行为状态跨越步骤或时间留存，或者包含失败重试、审批、取消、不可逆副作用时挂载状态图；否则省略本节（存量 9 节 Spec 可写 `N/A` 与理由）。命中 TLA+ 适用范围时，把状态和 R 写成 TLA+ 模型（每条 R 一个 `INVARIANT`，动作集须包含外部参与方在任意步骤间修改共享状态），请用户运行 `/statechart`：用生成的图替换手画图，报告里每条违规路径要么改设计，要么补成 Testing Decisions 场景。
+   - **按需挂载判定表**：仅当某条规则的结果取决于多维输入组合时，在 `## Testing Decisions` 场景表后补判定表与有界穷举检查。
+   - **按需挂载 UI 原型与视觉确认**：仅当本 MMF 存在 UI 改动时挂载；先按 [prototype/UI.md](../prototype/UI.md) 定方向与结构变体，再经 `smyw` 视觉审阅与品味确认（需要旧双锁门禁时沿用 `spec-preview`）。纯后端、CLI、协议或重构 MMF 跳过 UI 预览与双锁。
 
    TLA+ 适用范围（**按每条 R 单独判定**，不按整个功能一刀切；三条同时满足才建模）：
    - 正确性取决于步骤先后：有两个以上参与方或进程交错，或有失败、重试、超时、崩溃后恢复，同一结果可由不同顺序到达。
@@ -35,29 +39,32 @@ The issue tracker and triage label vocabulary should have been provided to you. 
 
 5. 定形状：方案分歧能靠运行判定时，先用 `prototype` 跑出实证，把裁决和证据写进 Implementation Decisions，不写成待审查的抽象方案。结合项目目标按 `codebase-design` 设计或加深触及的 Module：优先复用或加深已有 Module，把复杂度收敛在深 Module 内部，保持小 Interface 与满足双 Adapter 规则的真实 Seam；要新建或修改 Module 时，运行 `architect`，把选定形状的签名、状态归属与服务项目目标的架构取舍写进 Implementation Decisions。完成条件：Business Flow 的每个状态都能用一行答出 owner Module，且每个新建或修改的 Module 都交代了 Depth、Seam 与复用/加深或删除测试结论。
 
-6. Write the spec using the template below. 发布前逐项核对：每个 T、R 和 Business Flow 状态都有唯一 owner Module，T 和 R 也都出现在 Testing Decisions；每个新建或修改的 Module 都用代码写了 Interface，也写了 Seam，跨 Module 的 R 都列了参与方，命中分支链或同步标志位的写明数据形状决定。有缺口先补，补不上的写 Unknown 并点名影响。将草稿正文经 stdin 传给本 Skill 的 `node scripts/check-spec.js --require-scenarios`。脚本检查九个章节、Dependencies 节的 `Blocked by:` 与 `Blocks:` 行、T/R 与状态的唯一 owner 行（`Owns:` 开头）、场景表列、唯一 id、covers 对每条 T/R 的覆盖、未定义编号和正文文件路径；报错逐条改完再跑。检查输出 `ok` 后，生成 Spec 预览并取得用户确认。
-   - 从目标项目根目录用 Node.js 调用 [spec-preview 契约脚本](../spec-preview/spec-preview.mjs)的 `init <repo> <草稿 id>`。若目标项目缺少 `DESIGN.md`（单应用仓根，或多应用仓经仓根 `AGENTS.md` 的 `设计基线：` 指针索引），先运行 `init-design [app-dir]` 初始化 As-Built UI Baseline（非 Web 原生项目沿用独立 HTML 预览 + 通用 `DESIGN.md`）。在返回目录写入唯一文本源 `spec-draft.md`，并按 smyw 的 `references/plan-format.md` 写 `plan.json`（首版 `version: 1`）及增量 `patches/<page>.js`（无现成页面时用独立 `html`）。用项目 GLOSSARY 的术语写简短、通顺的文案。有界面改动时挂载真实页面或独立页；无界面改动（纯后端、CLI 或协议改造）时将 `pages` 置为 `[]`，禁止把流程或变更摘要伪造成交互界面页，工具校验与 Spec 事实冲突时停下报根因而非造假绕过。每份预览都呈现相关流程、Wireflow 连线（有页面时）和后端改动；`plan.json` 的 `flows` 与 `backend` 必须与 Implementation Decisions 中按项目目标确定的深 Module、Interface、Seam 和状态归属一致。
-   - 运行 `build <repo> <草稿 id>`（同步检查 `DESIGN.md` 零悬空引用、文案与 Wireflow 并原子归档 `plan-v<N>.json` 与 `spec-draft-v<N>.md`）。校验或文案检查失败时停在预览步骤，回传错误。在 `planning_mode: auto` 且存在父总控时，先以 `NEXT: coordinator-review <草稿与对照 Epic 摘要>` 与父总控完成多轮对齐，待父总控明确确认「已对齐 Epic，打开终审预览」后再启动 `smyw`；按 [smyw](../smyw/SKILL.md) 以 `scripts/serve.mjs <plan.json> --target <本地服务或目录> --daemon --open` 启动后台守护评审服务，确认退出 0 并拿到已探活地址后，把地址交给用户：用户在单一审阅壳内默认先审只读「Spec 合同」，再审「界面方案」（无界面改动时自动隐藏）、Wireflow 与后端改动，在「反馈与决策」里「复制 Markdown」贴回当前会话，或直接点一次「确认方案」。调用方传入 `planning_mode: auto` 且用户尚未确认时，存在父总控则附已探活地址交回 `NEXT: spec_signoff <已探活地址>`，无父总控时交回 `NEXT: blocked-human Spec 预览待确认`。
-   - 收到批注或 `smyw-edit@1` 编辑后，落实到 `plan.json`（递增 `version`）、`patches/*.js` 与 `spec-draft.md` 并重跑 `build`。页面会热更新。用户确认后读取当前版本的 `.live-inbox/approved-v<N>.md` 或用户导出的确认反馈。
-   - 用确认文件运行 `confirm <repo> <草稿 id> <反馈或 approved-vN.md>`。收到 `NotConfirmed` 时继续处理反馈。成功后用 `bridge.mjs stop` 关闭评审服务，将返回的双锁行 `Preview: v<N> sha256:<plan-hex> spec-sha256:<spec-hex>` 原样写进 Dependencies 节。将正文经 stdin 传给 `node scripts/check-spec.js --require-scenarios --require-preview`，修正报错直到输出 `ok`。
-   - **非阻断确认门复盘沉淀**：双锁签发后即可继续发布 Spec（不因复盘阻塞发布）；同步调用 `spec-preview` 的 `corpus <repo> <草稿 id>` 只读提取 `v1..v<N>` 双归档差异、批注与 `smyw-edit@1` 编辑语料。提取失败时只上报原因、不阻断发布；若 `hasActionableFeedback` 为 `true`，经 [retro](../retro/SKILL.md) 与 [correct](../correct/SKILL.md) 生成待批复盘清单，经用户逐条批准后按唯一真相源分流写入（禁止静默落盘、禁止新建平行文档，且确认门绝不调用 `refresh-design` 覆写 As-Built UI Baseline 现状坐标）。
-   - 将正文发布到 Spec Issue，应用 `ready-for-agent` 标签。来自 Epic 的 Spec 创建时就在 Dependencies 节写 `Epic: <URL>` 与 `MMF: <标识>`，并在同一次创建里把 tracker 原生父项设为该 Epic；正文链接只生成 related，不算父子关系，父项不留给 coordinator 事后补。拿到 Spec 标识后运行 `rekey <repo> <草稿 id> <repo> <Spec 标识>`。用 tracker GraphQL 读回 description 原始 Markdown 存成文件，同时读回原生父项、身份字段与已知 Map 链接；正文只取 GraphQL 原文，MCP 渲染输出会改写引用。把读回正文经 stdin 传给 `node scripts/check-spec.js --require-preview --parent <读回父项>`（父项为空传 `''`），再用同一文件按 [spec-preview 的 changes](../spec-preview/SKILL.md#changes) 核对确认版原文。两者都通过才算发布完成；任一失败停在发布步骤，按报错修正后重新读回。报 `parent` 时补父项后重新读回。Epic 下的 Spec 由其已获认领的 lane 在重读关联后创建。把发布坐标和待连关系交回 coordinator，由它汇总写回 Epic 正文与跨 Spec 关系。未发布对方的依赖留在正文；依赖类型与解除时点按 Epic 的决定。
+6. Write the spec using the elastic template below（含 `## Done Means` 时按弹性 Spec 校验；存量 9 节 Spec 仍完整兼容）. 发布前逐项核对：
+   - 弹性 Spec 必填 `## Problem Statement`、`## Done Means`（至少一条可执行 `done means ...`）、`## Testing Decisions`（BDD 场景表）、`## Dependencies`（`Repo:`、`Blocked by:`、`Blocks:`；Epic 下附 `Epic:` 与 `MMF:`）；正文不写具体仓库文件路径。
+   - 若按需挂载了 `## Business Flow`（含 T/R 与状态），则每个 T、R 和状态都有唯一 `Owns:`，且 T/R 全部覆盖于 `## Testing Decisions`。有缺口先补，补不上的写 Unknown 并点名影响。
+   - 将草稿正文经 stdin 传给本 Skill 的 `node scripts/check-spec.js --require-scenarios`。脚本自动识别弹性模式（有 `## Done Means`）与存量 9 节模式，检查章节、完成谓词、Dependencies、T/R 与状态唯一 owner（如有）、场景表列/覆盖与正文路径；报错逐条改完再跑直至输出 `ok`。
+   - **按需挂载 UI 预览与确认（无 UI 改动直接跳过到发布）**：
+     - 存在 UI 改动且走轻量视觉确认时：用 [prototype/UI.md](../prototype/UI.md) 产出参考/并排变体，经 `smyw` 审阅确认视觉基线。
+     - 存在 UI 改动或显式要求走兼容双锁预览时：从目标项目根目录用 Node.js 调用 [spec-preview 契约脚本](../spec-preview/spec-preview.mjs)的 `init` / `build` / `confirm` 流程，启动 `smyw` 取得确认后写入 `Preview: v<N> sha256:<plan-hex> spec-sha256:<spec-hex>` 双锁行，再以 `node scripts/check-spec.js --require-scenarios --require-preview` 核对输出 `ok`；确认后可非阻断调用 `corpus` 做复盘沉淀（不阻断发布，绝不调用 `refresh-design` 覆写 `DESIGN.md`）。在 `planning_mode: auto` 且存在父总控时，预览待确认附已探活地址交回 `NEXT: spec_signoff <已探活地址>`。
+   - **发布与读回**：将正文发布到 Spec Issue，应用 `ready-for-agent` 标签。来自 Epic 的 Spec 创建时就在 Dependencies 节写 `Epic: <URL>` 与 `MMF: <标识>`，并在同一次创建里把 tracker 原生父项设为该 Epic；正文链接只生成 related，不算父子关系，父项不留给 coordinator 事后补。走兼容双锁时拿到 Spec 标识后运行 `rekey <repo> <草稿 id> <repo> <Spec 标识>`。用 tracker GraphQL 读回 description 原始 Markdown 存成文件，同时读回原生父项、身份字段与已知 Map 链接；正文只取 GraphQL 原文，MCP 渲染输出会改写引用。把读回正文经 stdin 传给 `node scripts/check-spec.js --require-scenarios --parent <读回父项>`（父项为空传 `''`；带 `Preview:` 锁行时追加 `--require-preview` 并按 [spec-preview 的 changes](../spec-preview/SKILL.md#changes) 核对确认版原文）。通过才算发布完成；任一失败停在发布步骤，按报错修正后重新读回。把发布坐标和待连关系交回 coordinator，由它汇总写回 Epic 正文与跨 Spec 关系。
 
-审阅历史 Spec 时，沿用 `node scripts/check-spec.js` 读取；准备新票前，把缺少的场景或独立预期交回需求作者。
+审阅历史 9 节 Spec 时，沿用 `node scripts/check-spec.js` 读取（不破坏存量）；准备新票前，把缺少的场景或独立预期交回需求作者。
 
 <spec-template>
 
 ## Problem Statement
 
-The problem that the user is facing, from the user's perspective.
+用户面临的问题与本 MMF 要达成的目标（从用户/调用方视角，不含内部文件路径）。
 
-## Solution
+## Done Means
 
-The solution to the problem, from the user's perspective.
+至少一条可执行完成谓词，明确机器或公开入口如何判定本 MMF 完成：
+
+- `done means ...`（写清可运行的检查、公开入口读回与预期结果）
 
 ## Business Flow
 
-The states the feature moves through and the rules that must always hold, in the reader's words. Write `N/A` and one reason when step 3 finds no business state.
+（**按需章节**；无跨步骤状态留存、失败重试、取消或不可逆副作用时省略本节。存在时按下方示例画状态图与规则。）
 
 <business-flow-example>
 
@@ -136,16 +143,16 @@ If a prototype produced a snippet that encodes a decision more precisely than a 
 本 MMF 与其他 MMF 或外部前提之间的阻塞边。来自 Epic 时先写 `Epic: <URL>` 和 `MMF: <标识>`，再记录 Epic 中相关的依赖与解除证据。独立 MMF 写 `无` 和一句依据。
 
 - `Repo:` 本 MMF 代码落在哪个 Git 仓库，写仓库目录名（如 `tiktok-ad-automation`）。派发方据此判断要不要跨仓路由。一个 MMF 的代码跨两个仓库时，停下，以 `NEXT: to-epic <理由>` 交回调用方按仓库拆开（独立调用时请用户运行 `/to-epic`）。
-- `Preview:` 第 6 步取得的预览锁定行，原样写入。
+- `Preview:` （按需）走兼容双锁预览时原样写入 `confirm` 输出的锁定行；无 UI 改动或未走双锁时省略。
 - `Blocked by:` 每条写前提（MMF 或 Spec 链接、外部能力）、类型、依赖的 Interface、能力或反馈、解除证据。类型取 **开工**（前提交付前不能开工）或 **上线**（Interface 已对齐，可并发开发，验收与上线等前提就绪）。
 - `Blocks:` 依赖本 MMF 的 MMF 及其消费的 Interface。改这些 Interface 前先协调对方。
 
 ## Out of Scope
 
-A description of the things that are out of scope for this spec.
+（按需章节；明确排除项避免范围蔓延，无特别排除可省略。）
 
 ## Further Notes
 
-Any further notes about the feature.
+（按需章节；补充背景或参考链接，无内容可省略。）
 
 </spec-template>

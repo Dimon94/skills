@@ -6,7 +6,12 @@ disable-model-invocation: true
 
 # To Tickets
 
-输入是一个 MMF 的 Spec（`to-spec` 产物）。输出是一组 ticket：合起来恰好实现 Spec，能按波次并发开发，每张大小相近。ticket 是 MMF 的 MR 分支内的工作边界；整个 MMF 做完一次审查、一次合入、一次上线。
+输入是一个 MMF 的 Spec（`to-spec` 产物）与已定形的骨架原型/架构边界。输出是一组按真实文件与 Module 边界切出的 ticket：合起来恰好实现 Spec，能按波次并发开发，每张大小相近。ticket 是 MMF 的 MR 分支内的工作边界；整个 MMF 维持 `1 MMF = 1 MR`（repo://docs/adr/0015-mmf-delivery-unit.md），一次独立验真、一次合入、一次上线。
+
+**即时拆票与改树权限（repo://docs/adr/0026-control-execution-plane-and-gates.md）**：
+- **先骨架、后拆票（Just-in-Time Decomposition）**：MMF 进入执行面后，先由 `architect` 与骨架原型定形；**单 lane 串行可在上下文内完成的 MMF 免拆子 ticket**，直接在该 MMF 的 MR 分支内用可验证小提交交付。
+- **何时才拆票**：仅在骨架定形后确认存在多个 **Write-Set Disjoint** 的并行片，或需要跨长周期接力时，才运行本 Skill 按真实文件/Module 边界即时拆子 ticket 并写回 Linear，避免开工前按猜想拆出过期票。
+- **改 Linear 树权限收口**：只有**父总控（Coordinator）或人类**有权在 Linear 创建、重切或调整 Epic/MMF/ticket 树。子执行者无权擅自改写 Linear 树；发现 MMF 边界错误或需要重切时必须停下，交父总控（可逆重切）或人类（范围变更）。
 
 **例外模式**：用户看过本 MMF 的票数与拆分信号合计后，确认它切不开、又要逐票合入时，完整读取 [例外模式](references/release-per-ticket.md)，它在本文件之上叠加增补。
 
@@ -20,19 +25,25 @@ disable-model-invocation: true
 
 ## 切分
 
-先判输入。输入切成两半、每半都能单独上线且单独有人用，它不止一个 MMF：停下，以 `NEXT: to-epic <理由>` 交回调用方（独立调用时请用户运行 `/to-epic`），列出 MMF 候选。只切出一张票也走完全部步骤，切片表只有一行。
+先判输入与是否需要拆票：
+- 输入切成两半、每半都能单独上线且单独有人用，它不止一个 MMF：停下，以 `NEXT: to-epic <理由>` 交回调用方（独立调用时请用户运行 `/to-epic`），列出 MMF 候选。
+- 骨架已定形且**单 lane 串行可在上下文内完成、无并行加速或跨长周期接力需求**：免拆子 ticket，记录一句理由直接回 MMF 实施（`implement`），不在 Linear 建单张冗余子票。
+- 确认需要多片并发或跨周期接力时，按以下步骤基于骨架定形后的真实边界即时拆票：
 
-1. **读 Spec。** 参数是 Issue 时读全文与评论。列出全部 T、R、User Story 编号和场景 id。读每个场景的前提、动作、全部预期与公开入口，按运行时目录定位 `codebase-design/SKILL.md` 并继承 Spec 基于项目目标确定的深 Module、小 Interface、Seam 与状态 owner（`Owns:`、`Interface`、`Ensures`）。按目标项目词汇读相关代码，找到每个 Interface 与共享写入目标的真实坐标。完成条件：每个编号、Module、Interface、Seam 都有坐标或标 Unknown。
+1. **读 Spec 与骨架定形结果。** 参数是 Issue 时读全文与评论。列出全部 `Done Means`、T、R、User Story 编号（如有）和场景 id。读每个场景的前提、动作、全部预期与公开入口，按运行时目录定位 `codebase-design/SKILL.md` 并继承 Spec 与骨架原型确定的深 Module、小 Interface、Seam 与状态 owner（`Owns:`、`Interface`、`Ensures`）。按目标项目词汇读相关代码，核实每个 Interface 与共享写入目标的真实坐标。完成条件：每个编号、Module、Interface、Seam 都有坐标或标 Unknown。
 
-   按 [spec-preview 的 changes](../spec-preview/SKILL.md#changes) 用 GraphQL 读回的 Spec 正文核对确认版双锁，将返回的每个改动项分给一张票。
+   仅当 Spec 的 Dependencies 含 `Preview:` 双锁行时，按 [spec-preview 的 changes](../spec-preview/SKILL.md#changes) 用 GraphQL 读回的 Spec 正文核对确认版双锁，将返回的每个改动项分给一张票；无双锁行的弹性 Spec 跳过此步。
 
 2. **切合同票。** 只把消除跨票假依赖所需的最小 Interface、共享写入目标、场景索引与公开 Seam 最小夹具前移进合同票，具体业务断言由负责该结果的行为票在 Seam 上承接。控制合同票体积，防止第 1 波串行膨胀。验收是：编译通过、桩可调用、夹具能跑且对未实现的行为报红。没有跨票共享形状时直接切行为票。Interface 形状或技术可行性答不上来时，先切 spike。完成条件：后续每张行为票要用的跨票 Interface 与共享目标都在合同票里，或写明它为什么不进合同票。
 3. **切行为票。** 沿 Spec 基于项目目标确定的深 Module 与公开 Seam 按高内聚、低耦合把 T 分组，每组一张票：单票封装所在深 Module 的实现决策，不为凑并发拆穿深 Module 内部；共享同一深 Module Working Set、合并后仍在拆分线内且不拉长关键路径的细行为合并成一张票。每条 R 分给实现其机制的票，其他票写 `Respects`；每条 User Story 至少落到一张票。拆法见 [拆法库](references/splitting-patterns.md)，先做强制规则和价值最大的路径。某票需要先加深一个既有 Module 才能把改动变小时，在它前面放结构票；被替换的是没有外部调用方的内部 Interface 时，按运行时目录完整读取 `principle-migrate-callers-then-delete-legacy-apis/SKILL.md`，迁移与删除都放进本 MMF。不设「集成」「联调」「回归」票：整体验收是 MR 的 code-review Spec 轴。需要人工签核的 R 由一张行为票负责。完成条件：每张行为票通过下方切片检查。
 4. **连依赖边。** 只连两种边：依赖合同票；或本票的验收必须先有另一张票交付的行为（例如没有会话就无法验证回合）。调用 Interface 不连边，签名已在合同票冻结；同 Module、同文件不连边。同一波次必须满足 Write-Set Disjointness：两张票仍要写同一个共享目标时，先把该共享部分前移到合同票；单一写者是真不变量时，按运行时目录完整读取 `principle-separate-before-serializing-shared-state/SKILL.md` 再决定连边或合票，并写明不变量。排波次以压短关键路径为目标，不为非关键路径切碎片票。完成条件：每条边写明它依赖的行为或合同，同波次满足 Write-Set Disjointness。
 5. **定粒度。** 调用 `ticket-sizing`，结合单票 Working Set 取每票拆分信号与本 MMF 的票数、合计；超过拆分线的票沿公开 Seam 与独立验收边界切开，共享同一深 Module Working Set 且无关键路径加速收益的相邻细票合并。一张行为票不负责任何 T/R，就并入相邻票。拆分信号只留在规划侧。完成条件：每票有拆分信号；没有空的行为票。
-6. **核对。** 按下方票面格式写票草稿，保存到执行 agent 读不到的规划位置（目标项目仓库之外，或约定的规划产物位置且不被票引用）。重跑第 1 步的 changes 核对当前锁，再传入同一缓存目录中的锁定版方案归档和确认版原文归档（`spec-draft-vN.md`）。
+6. **核对。** 按下方票面格式写票草稿，保存到执行 agent 读不到的规划位置（目标项目仓库之外，或约定的规划产物位置且不被票引用）。
 
    ```bash
+   # 弹性 Spec（无 Preview 双锁）：
+   node <本 Skill 目录>/scripts/check-tickets.js --require-scenarios <spec.md> <tickets.md>
+   # 带 Preview 双锁的 Spec（同时核对锁定版方案与确认版原文）：
    node <本 Skill 目录>/scripts/check-tickets.js --require-scenarios --preview <plan-vN.json> --confirmed <spec-draft-vN.md> <spec.md> <tickets.md>
    ```
 
@@ -42,7 +53,7 @@ disable-model-invocation: true
 | 票 | 波次 | Kind | Owns | Respects | Stories | 可检查结果 | Blocked by（依赖的行为或合同） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
-8. **发布并读回。** 发到目标项目配置的 tracker，按波次顺序先发被依赖的票，把草稿里的本地 id 换成 tracker id。每票设为 Spec 的子 Issue，并用原生 blocking 关系；票面的 `Blocked by:` 行同时保留（派发方从这一行读依赖）。默认打 `ready-for-agent` 标签。不关闭、不修改 Spec Issue。发布后读回每票的父子关系、阻塞关系与正文，对读回正文重做第 6 步的脚本与语义对账。远程写操作需要用户明确授权。完成条件：读回结果与获批切片表一致，脚本零 `error`。
+8. **发布并读回（仅父总控/人类可执行）。** 由父总控（获批后）或人类发到目标项目配置的 tracker；子执行者禁止直接写 Linear 树。按波次顺序先发被依赖的票，把草稿里的本地 id 换成 tracker id。每票设为 Spec 的子 Issue，并用原生 blocking 关系；票面的 `Blocked by:` 行同时保留（派发方从这一行读依赖）。默认打 `ready-for-agent` 标签。不关闭、不修改 Spec Issue。发布后读回每票的父子关系、阻塞关系与正文，对读回正文重做第 6 步的脚本与语义对账。远程写操作需要用户明确授权。完成条件：读回结果与获批切片表一致，脚本零 `error`。
 
 ### 切片检查
 

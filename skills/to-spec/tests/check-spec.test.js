@@ -153,3 +153,74 @@ test('CLI --require-preview 只接受 Dependencies 中有效的双锁行，并�
     assert.equal(result.stdout.trim(), 'ok');
   }
 });
+
+// ---- 弹性 Spec（ADR 0026）--------------------------------------------------
+const ELASTIC_TABLE = [
+  '| id | covers | given | when | then | source | seam |',
+  '| --- | --- | --- | --- | --- | --- | --- |',
+  '| S1 | N/A | 输入合法任务 | 调用导出命令 | 退出 0 且输出 JSON 含全部字段 | ADR 0026 契约 | CLI 入口 |',
+].join('\n');
+
+const elasticSpec = ({
+  doneMeans = '- done means 运行导出命令退出 0，输出 JSON 通过 schema 校验',
+  flow = '',
+  decisions = '',
+  testing = ELASTIC_TABLE,
+  deps = `- Repo: my-skills\n${DEPS}`,
+} = {}) => [
+  '## Problem Statement',
+  '纯工程任务需要轻量化 Spec，去掉重型文档与预览税。',
+  '## Done Means',
+  doneMeans,
+  ...(flow ? ['## Business Flow', flow] : []),
+  ...(decisions ? ['## Implementation Decisions', decisions] : []),
+  '## Testing Decisions',
+  testing,
+  '## Dependencies',
+  deps,
+].join('\n');
+
+test('弹性 Spec：最小四节（问题与目标 + Done Means + BDD 场景 + Dependencies）无需 Preview 即可通过', () => {
+  assert.deepEqual(checkSpec(elasticSpec(), true), []);
+  assert.deepEqual(checkSpec(elasticSpec(), true, '', false), []);
+});
+
+test('弹性 Spec：Done Means 空白或缺少 done means 谓词时失败；缺必填节或顺序错报 sections', () => {
+  assert.ok(checkSpec(elasticSpec({ doneMeans: '' }), true).some(([rule]) => rule === 'done-means'));
+  assert.ok(checkSpec(elasticSpec({ doneMeans: '- 把功能做完' }), true).some(([rule]) => rule === 'done-means'));
+  const missingDeps = '## Problem Statement\nx\n## Done Means\n- done means ok\n## Testing Decisions\n' + ELASTIC_TABLE;
+  assert.deepEqual(checkSpec(missingDeps, true).map(([rule]) => rule), ['sections']);
+  const wrongOrder = [
+    '## Problem Statement', 'x',
+    '## Testing Decisions', ELASTIC_TABLE,
+    '## Done Means', '- done means ok',
+    '## Dependencies', DEPS,
+  ].join('\n');
+  assert.ok(checkSpec(wrongOrder, true).some(([rule]) => rule === 'sections'));
+});
+
+test('弹性 Spec：按需挂载 Business Flow 后仍强制 T/R、状态 owner 与场景覆盖；按需传 --require-preview 仍验双锁', () => {
+  const withFlowNoOwner = elasticSpec({
+    flow: FLOW,
+    decisions: '- Owns: T1, unpaid, paid',
+    testing: [
+      '| id | covers | given | when | then | source | seam |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      '| S1 | T1, T2, R1 | 待支付订单 | 支付并退款 | 状态依次迁移且拒绝重复退款 | 业务规则 | 订单服务入口 |',
+    ].join('\n'),
+  });
+  const flowRules = [...new Set(checkSpec(withFlowNoOwner, true).map(([rule]) => rule))].sort();
+  assert.deepEqual(flowRules, ['owner', 'state']);
+
+  const withFlowValid = elasticSpec({
+    flow: FLOW,
+    decisions: '- Owns: T1–T2, R1, unpaid, paid, refunded',
+    testing: [
+      '| id | covers | given | when | then | source | seam |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      '| S1 | T1, T2, R1 | 待支付订单 | 支付并退款 | 状态依次迁移且拒绝重复退款 | 业务规则 | 订单服务入口 |',
+    ].join('\n'),
+  });
+  assert.deepEqual(checkSpec(withFlowValid, true), []);
+  assert.deepEqual(checkSpec(elasticSpec(), true, '', true).map(([rule]) => rule), ['preview']);
+});

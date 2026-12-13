@@ -12,16 +12,20 @@
 //   INPUT: 发布后读回用 --parent <读回的原生父项>，父项为空传 ''；缺省不查父项
 //   TEST: node --test skills/to-spec/tests/check-spec.test.js
 // L5
-//   PARAM: 章节 = 模板的九个 "## " 标题，按模板顺序
+//   PARAM: 模式判定 = 含 "## Done Means" 标题时按弹性 Spec 检查；否则按存量 9 节 Spec 检查（兼容旧文）
+//   PARAM: 存量 9 节 = 模板的九个 "## " 标题，按模板顺序
+//   PARAM: 弹性 Spec 必填节 = Problem Statement、Done Means、Testing Decisions、Dependencies（按规范相对顺序；Solution、Business Flow、User Stories、Implementation Decisions、Out of Scope、Further Notes 按需挂载）
+//   PARAM: Done Means = 至少一条非空可执行完成谓词（`done means ...` 或非空列表/验收项）
 //   PARAM: 阻塞边 = Dependencies 节以 Blocked by / Blocks 加冒号开头的行，值可为“无”
-//   PARAM: T/R 定义 = Business Flow 节出现的 T<n>/R<n>；该节写 N/A 时可为空
+//   PARAM: T/R 定义 = Business Flow 节出现的 T<n>/R<n>；该节写 N/A 或弹性模式下省略时可为空
 //   PARAM: owner 行 = Implementation Decisions 里以 Owns/Owner/拥有 加冒号开头的行，
 //          取冒号后到 Participants/参与 之前的 T/R 编号与状态 id；T1–T3 展开为区间
 //   PARAM: 状态 id = Business Flow 里 `state "…" as <id>` 的 id 与 `a --> b` 两端，不含 [*]
 //   FAIL: 缺章节或顺序错 → sections
+//   FAIL: 弹性模式 Done Means 空白或无可执行完成谓词 → done-means
 //   FAIL: Dependencies 节缺 Blocked by: 或 Blocks: 行 → dependencies
 //   FAIL: 给了 --require-preview，Dependencies 缺合法的 Preview: v<N> sha256:<64 位小写十六进制> spec-sha256:<64 位小写十六进制> 行 → preview
-//   FAIL: Business Flow 既无 T/R 也无 N/A → business-flow
+//   FAIL: 存量模式 Business Flow 既无 T/R 也无 N/A → business-flow
 //   FAIL: T/R 没有 owner 行或出现在多条 owner 行 → owner
 //   FAIL: 状态 id 没有 owner 行或出现在多条 owner 行 → state
 //   FAIL: T/R 未出现在 Testing Decisions → testing
@@ -34,7 +38,7 @@
 const fs = require("node:fs");
 const { inspectPreviewLock } = require("../../spec-preview/lib/confirmed-body.cjs");
 
-const SECTIONS = [
+const LEGACY_SECTIONS = [
   "Problem Statement",
   "Solution",
   "Business Flow",
@@ -44,6 +48,24 @@ const SECTIONS = [
   "Dependencies",
   "Out of Scope",
   "Further Notes",
+];
+const ELASTIC_ORDER = [
+  "Problem Statement",
+  "Solution",
+  "Done Means",
+  "Business Flow",
+  "User Stories",
+  "Implementation Decisions",
+  "Testing Decisions",
+  "Dependencies",
+  "Out of Scope",
+  "Further Notes",
+];
+const ELASTIC_REQUIRED = [
+  "Problem Statement",
+  "Done Means",
+  "Testing Decisions",
+  "Dependencies",
 ];
 const EDGE_LINE = /^[\s>*-]*`?\**(Blocked by|Blocks)\**`?\s*[:：]/;
 const ID = /\b([TR])(\d+)\b/g;
@@ -127,14 +149,31 @@ function readScenarios(sections, required = false) {
 }
 
 // ---- 规则 ---------------------------------------------------------------
+const isElasticSpec = (sections) => sections.has("Done Means");
+
 function checkSections(sections) {
-  const present = [...sections.keys()].filter((name) => SECTIONS.includes(name));
-  const missing = SECTIONS.filter((name) => !sections.has(name));
-  const ordered = present.join("|") === SECTIONS.filter((n) => sections.has(n)).join("|");
+  const order = isElasticSpec(sections) ? ELASTIC_ORDER : LEGACY_SECTIONS;
+  const required = isElasticSpec(sections) ? ELASTIC_REQUIRED : LEGACY_SECTIONS;
+  const present = [...sections.keys()].filter((name) => order.includes(name));
+  const missing = required.filter((name) => !sections.has(name));
+  const ordered = present.join("|") === order.filter((n) => sections.has(n)).join("|");
   return [
     ...missing.map((name) => ["sections", `缺少章节 ## ${name}`]),
-    ...(ordered ? [] : [["sections", `章节顺序应为：${SECTIONS.join(" → ")}`]]),
+    ...(ordered ? [] : [["sections", `章节顺序应为：${order.join(" → ")}`]]),
   ];
+}
+
+function checkDoneMeans(sections) {
+  if (!isElasticSpec(sections)) return [];
+  const lines = (sections.get("Done Means") || "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("<!--"));
+  const hasPredicate = lines.some((line) => /\bdone\s+means\b/i.test(line));
+  if (!lines.length || !hasPredicate) {
+    return [["done-means", "Done Means 至少需要一条可执行完成谓词（包含 done means ...）"]];
+  }
+  return [];
 }
 
 function checkDependencies(sections) {
@@ -181,6 +220,7 @@ function ownerCounts(decisions) {
 }
 
 function checkTraceability(sections) {
+  if (isElasticSpec(sections) && !sections.has("Business Flow")) return [];
   const flow = sections.get("Business Flow") || "";
   const defined = ids(flow);
   if (defined.size === 0)
@@ -227,7 +267,7 @@ function checkParent(sections, parent) {
 
 function checkSpec(text, requireScenarios = false, parent, requirePreview = false) {
   const sections = splitSections(text);
-  return [...checkSections(sections), ...checkDependencies(sections), ...checkTraceability(sections), ...readScenarios(sections, requireScenarios).errors,
+  return [...checkSections(sections), ...checkDoneMeans(sections), ...checkDependencies(sections), ...checkTraceability(sections), ...readScenarios(sections, requireScenarios).errors,
     ...checkPaths(text), ...checkParent(sections, parent), ...(requirePreview ? checkPreview(sections) : [])];
 }
 

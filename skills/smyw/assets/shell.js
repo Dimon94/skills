@@ -3178,7 +3178,10 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
             h('span', { class: 'r-txt' }, SPEC.available ? '已载入 Spec 原文' : '未找到 Spec 原文')
           ),
           SPEC.available ? h('div', { class: 'f-row', style: 'cursor:default' },
-            h('span', { class: 'r-txt' }, `${(SPEC.transitions || []).length} 转移 · ${(SPEC.rules || []).length} 规则 · ${(SPEC.scenarios || []).length} 场景`)
+            h('span', { class: 'r-txt' }, [
+              ...(SPEC.businessFlow?.status !== 'omitted' ? [`${(SPEC.transitions || []).length} 转移`, `${(SPEC.rules || []).length} 规则`] : (SPEC.rules?.length ? [`${SPEC.rules.length} 规则`] : [])),
+              `${(SPEC.scenarios || []).length} 场景`,
+            ].join(' · '))
           ) : null
         ));
         secs.push(h('div', { class: 'p-sec', style: 'color:var(--text-3);font-size:11px;line-height:1.6' },
@@ -5260,7 +5263,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
 
   function renderSpecFlow() {
     const flow = SPEC.businessFlow;
-    if (!flow) return null;
+    if (!flow || flow.status === 'omitted') return null;
     return renderVerticalFlow(flow, {
       source: flow.status === 'raw-only' ? flow.source : SPEC.businessFlowMermaid || '',
       selected: state.specPick,
@@ -5279,8 +5282,10 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     const hero = h('div', { class: 'doc-hero' },
       h('div', null, h('h2', null, 'Spec 合同')),
       SPEC.available ? h('div', { class: 'stat' },
-        h('span', { class: gaps ? 'gap' : null, 'data-spec-count': 'transitions' }, gaps ? `${sourceCount - gaps}/${sourceCount} 转移 · 缺 ${gaps}` : `${sourceCount} 转移`), '·',
-        h('span', null, `${(SPEC.rules || []).length} 规则`), '·',
+        ...(flow && flow.status !== 'omitted' ? [
+          h('span', { class: gaps ? 'gap' : null, 'data-spec-count': 'transitions' }, gaps ? `${sourceCount - gaps}/${sourceCount} 转移 · 缺 ${gaps}` : `${sourceCount} 转移`), '·',
+          h('span', null, `${(SPEC.rules || []).length} 规则`), '·',
+        ] : (SPEC.rules?.length ? [h('span', null, `${SPEC.rules.length} 规则`), '·'] : [])),
         h('span', null, `${(SPEC.scenarios || []).length} 场景`)
       ) : null
     );

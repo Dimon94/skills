@@ -577,3 +577,23 @@ test('判定表独立解析与变异核验：与场景表分离、行号精确�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('弹性 Spec 省略 Business Flow 或写 N/A 标记为 omitted，坏图与非 N/A 说明保持 raw-only', (t) => {
+  const elastic = [
+    '## Problem Statement',
+    '作者的技能可能只存在于本地文件夹。',
+    '## Done Means',
+    '- done means 无网络选择文件夹入库后可读。',
+    '## Testing Decisions',
+    '| id | covers | given | when | then | source | seam |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| S1 | N/A | 空库 | 选目录入库 | 原件在原位 | #86 | 主窗口 |',
+    '## Dependencies',
+    'Repo: reefward',
+  ].join('\n');
+  assert.equal(project(t, elastic).businessFlow.status, 'omitted');
+  assert.equal(project(t, '## Problem Statement\n无状态\n## Business Flow\nN/A\n').businessFlow.status, 'omitted');
+  assert.equal(project(t, '## Problem Statement\n无状态\n## Business Flow\nN/A — 无跨步状态流转\n').businessFlow.status, 'omitted');
+  assert.equal(project(t, '## Business Flow\n只有说明\n').businessFlow.status, 'raw-only');
+  assert.equal(project(t, '## Business Flow\nN/A\n```mermaid\nstateDiagram-v2\n  a -> b: T1 坏\n```\n').businessFlow.status, 'raw-only');
+});

@@ -844,6 +844,8 @@ function agreedOutcomes(outcomes) {
   return outcomes.filter(({ state }) => codes.get(state).size === 1);
 }
 
+const omittedBusinessFlow = /^N\/A(?:\b|[\s—–\-:：，,。(（]|$)/i;
+
 function projectBusinessFlow(section, specDisplay) {
   const text = section?.lines.join('\n') ?? '';
   const blocks = [...text.matchAll(/```mermaid\s*?\n([\s\S]*?)```/g)];
@@ -857,9 +859,11 @@ function projectBusinessFlow(section, specDisplay) {
   const block = blocks.find(([, body]) => stateHeader.test(body));
   const firstLine = block ? section.firstLine + text.slice(0, block.index).split('\n').length : 0;
   const flow = readStateDiagram(block?.[1] ?? '', firstLine);
-  flow.status = flow.transitions.length ? 'projected' : 'raw-only';
+  const trimmed = text.trim();
+  const omitted = !section || (!blocks.length && omittedBusinessFlow.test(trimmed));
+  flow.status = flow.transitions.length ? 'projected' : omitted ? 'omitted' : 'raw-only';
   flow.sectionLine = section ? section.firstLine - 1 : 0;
-  flow.source = text.trim();
+  flow.source = trimmed;
   const counterexamples = parseCounterexamples(section);
   if (counterexamples.length) flow.counterexamples = counterexamples;
   indexTransitions(flow, specDisplay);
@@ -913,7 +917,7 @@ function projectMarkdown(rawMarkdown, specDisplay) {
     solution: '',
     businessFlowMermaid: null,
     transitions: [],
-    businessFlow: { status: 'raw-only', states: [], transitions: [], outcomes: [], issues: [], sectionLine: 0, source: '' },
+    businessFlow: { status: 'omitted', states: [], transitions: [], outcomes: [], issues: [], sectionLine: 0, source: '' },
     rules: [],
     scenarios: [],
     dependencies: [],

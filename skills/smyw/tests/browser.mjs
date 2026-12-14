@@ -611,12 +611,12 @@ try {
     }
   });
 
-  const openSpec = async (url, width, height) => {
+  const openSpec = async (url, width, height, ready = `!!document.querySelector('.vflow .vf-entry, .vflow[data-flow-status="raw-only"]')`) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url });
     await waitFor(`!!window.smyw && document.readyState === 'complete'`);
     await evalJs(`(async () => { await document.fonts.ready; window.smyw.setTab('spec'); })()`);
-    await waitFor(`!!document.querySelector('.vflow .vf-entry, .vflow[data-flow-status="raw-only"]')`);
+    await waitFor(ready);
   };
   const serveSpec = async (name, draft, plan) => {
     const dir = join(work, name);
@@ -1079,6 +1079,50 @@ try {
       assert.ok(fail.some((f) => f.startsWith('汇合连线应恰一组')), JSON.stringify(fail));
     } finally {
       await closeSpec(spec);
+    }
+  });
+
+  await test('弹性 Spec 省略 Business Flow 与 N/A 时不误报未能画出业务流程图', async () => {
+    const elasticDraft = [
+      '## Problem Statement',
+      '作者的技能可能只存在于本地文件夹。',
+      '## Done Means',
+      '- done means 无网络选择文件夹入库后可读。',
+      '## Testing Decisions',
+      '| id | covers | given | when | then | source | seam |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      '| S1 | N/A | 空库 | 选目录入库 | 原件在原位 | #86 | 主窗口 |',
+      '## Dependencies',
+      'Repo: reefward',
+    ].join('\n');
+    const naDraft = [
+      '## Problem Statement',
+      '仅单步表单。',
+      '## Business Flow',
+      'N/A — 无跨步状态流转',
+      '## Testing Decisions',
+      '| id | covers | given | when | then | source | seam |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      '| S1 | N/A | 空 | 提交 | 成功 | Spec | UI |',
+    ].join('\n');
+    for (const [slug, draft] of [['spec-elastic-no-flow', elasticDraft], ['spec-na-flow', naDraft]]) {
+      const { spec } = await serveSpec(slug, draft, { id: slug, title: '我的 Skill · 管理本地文件夹', version: 1, pages: [] });
+      try {
+        await openSpec(spec.url, 1440, 900, `!!document.querySelector('[data-spec-card="scenarios"]')`);
+        const snapshot = await evalJs(`({
+          flowCard: !!document.querySelector('[data-spec-card="flow"]'),
+          alertText: document.querySelector('.vf-alert')?.textContent || '',
+          heroStat: document.querySelector('.doc-hero .stat')?.textContent || '',
+          cards: [...document.querySelectorAll('#smyw-doc-scroll .doc-inner > .card .card-h .t')].map((el) => el.textContent),
+        })`);
+        assert.equal(snapshot.flowCard, false, `${slug} should not render empty flow error card`);
+        assert.equal(snapshot.alertText, '', `${slug} should not render vf-alert`);
+        assert.doesNotMatch(snapshot.heroStat, /0 转移/);
+        assert.match(snapshot.heroStat, /1 场景/);
+        assert.deepEqual(snapshot.cards.slice(0, 2), ['Problem Statement', 'Testing Decisions']);
+      } finally {
+        await closeSpec(spec);
+      }
     }
   });
 

@@ -197,6 +197,26 @@ test('prototype 适配器：识别 $prototype/UI.md 的 VARIANTS 数组与 ?vari
       const pageRes = await fetch(`${srv.baseUrl}/__smyw/local/index-b?variant=B`);
       assert.equal(pageRes.status, 200);
       assert.match(await pageRes.text(), /\/__smyw\/inject\.js/);
+
+      const aprRes = await fetch(`${srv.baseUrl}/__smyw/api/approve`, {
+        method: 'POST',
+        headers: { 'X-SMYW-Token': srv.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: 1,
+          feedbackMarkdown: '## 选定原型方案\n- 最终选择：方案 C',
+          selectedPrototype: { mode: 'single', pageId: 'index-c', variant: 'C', label: 'C (双栏分屏：队列 + 配额轨)', note: '队列与配额同屏更直观' }
+        })
+      });
+      const apr = await aprRes.json();
+      assert.equal(apr.ok, true);
+      const baseline = JSON.parse(readFileSync(apr.baselineFile, 'utf8'));
+      assert.deepEqual(baseline.selectedPrototype, {
+        mode: 'single',
+        pageId: 'index-c',
+        variant: 'C',
+        label: 'C (双栏分屏：队列 + 配额轨)',
+        note: '队列与配额同屏更直观'
+      });
     } finally {
       await srv.close();
     }

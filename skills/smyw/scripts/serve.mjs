@@ -753,7 +753,12 @@ export async function startLiveServer(opts = {}) {
           writeFileSync(reqFile, `# 方案已确认 (v${lastVersion})\n\n${body.feedbackMarkdown || ''}\n`);
           let baselineFile = null;
           if (adapter === 'prototype') {
-            baselineFile = freezeVisualBaseline({ inboxDir, version: lastVersion, baselineInputs }).file;
+            baselineFile = freezeVisualBaseline({
+              inboxDir,
+              version: lastVersion,
+              baselineInputs,
+              selectedPrototype: body.selectedPrototype || null
+            }).file;
           }
           messages.push(msg);
           broadcast('chat_message', msg);

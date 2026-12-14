@@ -141,6 +141,65 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     if (p && p.variant) return String(p.variant);
     return String(idx + 1);
   }
+  function isMultiPrototype() {
+    return prototypePages().length > 1;
+  }
+  function artboardSplitLabel(p, side) {
+    const chgCnt = Array.isArray(p.changes) ? p.changes.length : 0;
+    if (isPrototypeMode()) {
+      if (p.variant) {
+        return p.name && p.name.startsWith(p.variant) ? `方案 ${p.name}` : `方案 ${p.variant} · ${p.name || p.id}`;
+      }
+      return p.name || p.id;
+    }
+    return side === 'before'
+      ? `Before — ${p.name || p.id}`
+      : `After — ${p.name || p.id}${chgCnt ? ` · ${chgCnt} 处改动` : ''}`;
+  }
+  function selectedPrototypeSummary() {
+    const sel = state.selectedPrototype;
+    if (!sel) return '';
+    if (sel.mode === 'hybrid') return '组合方案';
+    if (sel.variant) return `方案 ${sel.variant}`;
+    return sel.label || sel.pageId || '';
+  }
+  function syncPrototypeChosenBadges() {
+    const sel = state.selectedPrototype;
+    document.querySelectorAll('.ab-frame').forEach((el) => {
+      const chosen = !!(sel && sel.mode === 'single' && el.dataset.abPage === sel.pageId && el.dataset.abSide === 'after');
+      el.classList.toggle('is-chosen', chosen);
+      const badge = el.querySelector('.ab-chosen-tag');
+      if (badge) badge.style.display = chosen ? '' : 'none';
+    });
+  }
+  function choosePrototype(choice, { focus = true } = {}) {
+    pushUndo();
+    const prevNote = (state.selectedPrototype && state.selectedPrototype.note) || '';
+    if (!choice) {
+      state.selectedPrototype = null;
+    } else if (choice === 'hybrid') {
+      const same = state.selectedPrototype && state.selectedPrototype.mode === 'hybrid';
+      state.selectedPrototype = same ? null : { mode: 'hybrid', pageId: '', variant: '', label: '组合方案', note: prevNote };
+    } else {
+      const pg = prototypePages().find((p) => p.id === choice);
+      if (!pg) return;
+      const same = state.selectedPrototype && state.selectedPrototype.mode === 'single' && state.selectedPrototype.pageId === pg.id;
+      state.selectedPrototype = same
+        ? null
+        : { mode: 'single', pageId: pg.id, variant: pg.variant || '', label: pg.name || pg.id, note: prevNote };
+      if (!same && focus) state.pageId = pg.id;
+    }
+    persist();
+    syncPrototypeChosenBadges();
+    syncFrameSelectionClasses();
+    renderLeftPanel();
+    renderRightPanel();
+    renderToolbar();
+    if (state.tab === 'feedback') updateStageSlot(true);
+    if (focus && state.selectedPrototype && state.selectedPrototype.mode === 'single' && state.tab === 'canvas' && state.mode === 'canvas') {
+      requestAnimationFrame(() => focusArtboard(state.selectedPrototype.pageId, 'after', 0.45));
+    }
+  }
   function selectPrototypePage(pageId, { interact = false } = {}) {
     const pages = prototypePages();
     const target = pages.find((p) => p.id === pageId) || pages[0];
@@ -213,6 +272,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     cmtDraft: { category: '位置/布局', severity: '建议', text: '' },
     comments: loadComments(sameSavedVer && Array.isArray(saved.comments) ? saved.comments : []),
     answers: saved.answers && typeof saved.answers === 'object' ? saved.answers : {},
+    selectedPrototype: saved.selectedPrototype && typeof saved.selectedPrototype === 'object' ? saved.selectedPrototype : null,
     tags: Array.isArray(saved.tags) ? saved.tags : [],
     styleRef: typeof saved.styleRef === 'string' ? saved.styleRef : '',
     globalNote: typeof saved.globalNote === 'string' ? saved.globalNote : '',
@@ -256,6 +316,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       planEdits: state.planEdits,
       comments: state.comments,
       answers: state.answers,
+      selectedPrototype: state.selectedPrototype,
       tags: state.tags,
       styleRef: state.styleRef,
       globalNote: state.globalNote
@@ -266,6 +327,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     state.planEdits = snap.planEdits || null;
     state.comments = Array.isArray(snap.comments) ? snap.comments : [];
     state.answers = snap.answers || {};
+    state.selectedPrototype = snap.selectedPrototype || null;
     state.tags = Array.isArray(snap.tags) ? snap.tags : [];
     state.styleRef = snap.styleRef || '';
     state.globalNote = snap.globalNote || '';
@@ -334,6 +396,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         editOps: state.editOps,
         planEdits: state.planEdits,
         answers: state.answers,
+        selectedPrototype: state.selectedPrototype,
         tags: state.tags,
         styleRef: state.styleRef,
         globalNote: state.globalNote
@@ -1948,6 +2011,18 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
   function buildFeedbackMarkdown() {
     const lines = [`# 方案评审反馈：${PLAN.title || '未命名方案'} (v${PLAN.version || 1})`, ''];
     if (state.live.approved) lines.push('> 用户已确认方案，可以进入代码实现阶段。', '');
+    if (state.selectedPrototype) {
+      const sel = state.selectedPrototype;
+      lines.push('## 选定原型方案');
+      if (sel.mode === 'hybrid') {
+        lines.push('- **最终选择**：组合方案（融合多套原型优点）');
+      } else {
+        const keyTxt = sel.variant ? `方案 ${sel.variant}` : sel.pageId;
+        lines.push(`- **最终选择**：${keyTxt}${sel.label && sel.label !== keyTxt ? ` · ${sel.label}` : ''}（pageId: \`${sel.pageId}\`）`);
+      }
+      if (sel.note && sel.note.trim()) lines.push(`- **选择理由 / 组合说明**：${sel.note.trim()}`);
+      lines.push('');
+    }
     if (state.tags.length) lines.push('## 整体感受', state.tags.map((t) => `- ${t}`).join('\n'), '');
     if (state.styleRef.trim()) lines.push('## 风格参考', state.styleRef.trim(), '');
     if (state.globalNote.trim()) lines.push('## 整体补充意见', state.globalNote.trim(), '');
@@ -2003,7 +2078,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     if (state.comments.length || state.editOps.length || state.planEdits) {
       const reply = LIVE_CHAT ? '吸收后调用 `bridge.mjs reply --absorbed <ids>`。' : '更新后在当前会话告知新版本。';
       lines.push('---', '请把「必须改」和画布直接修改落实到 `plan.json` 与 `patches/*.js`，并递增 `version`。' + reply + '请说明未采纳的建议，并先回答疑问。');
-    } else if (!state.tags.length && !state.globalNote.trim() && !answered.length) {
+    } else if (!state.tags.length && !state.globalNote.trim() && !answered.length && !state.selectedPrototype) {
       lines.push('（当前暂无直接编辑、批注或决策回答。）');
     }
     return lines.join('\n');
@@ -2232,12 +2307,23 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
   }
 
   async function approvePlan() {
+    if (isMultiPrototype() && !state.selectedPrototype) {
+      showToast('请先选择要采用的原型方案');
+      return;
+    }
     const version = Number(PLAN.version) || 1;
     try {
-      const res = await api('/approve', 'POST', { version, feedbackMarkdown: buildFeedbackMarkdown() });
+      const res = await api('/approve', 'POST', {
+        version,
+        feedbackMarkdown: buildFeedbackMarkdown(),
+        ...(state.selectedPrototype ? { selectedPrototype: state.selectedPrototype } : {})
+      });
       if (!res.ok) { showToast(res.error || '确认失败'); return; }
       if (version === (Number(PLAN.version) || 1)) state.live.approved = true;
-      showToast('已确认方案');
+      const chosenTxt = selectedPrototypeSummary();
+      showToast(chosenTxt ? `已确认采用 ${chosenTxt}` : '已确认方案');
+      renderLeftPanel();
+      if (state.tab === 'feedback') updateStageSlot(true);
       updateChatInPlace();
     } catch { showToast('确认失败'); }
   }
@@ -2394,32 +2480,84 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         ic('file-text', 13), h('span', { class: 'r-txt' }, '本方案无界面改动')
       ));
     } else if (protoMode) {
+      const selProto = state.selectedPrototype;
       midKids.push(h('div', { class: 'p-sec-h' },
         h('span', null, `原型方案 (${pages.length})`),
         pages.length > 1 ? h('button', {
-          class: 'link-btn',
-          title: '缩放到同时查看全部方案',
+          class: 'proto-fit-btn',
+          title: '缩放到同时查看全部方案 (⌘0)',
           onclick: () => { state.tab = 'canvas'; state.mode = 'canvas'; state.userMovedCam = false; render(); requestAnimationFrame(() => fitCanvas()); }
-        }, '全览') : null
+        }, ic('grid2', 11), '全览') : null
       ));
       pages.forEach((p, pi) => {
         const isOn = state.pageId === p.id;
+        const isChosen = !!(selProto && selProto.mode === 'single' && selProto.pageId === p.id);
         const cmtCnt = state.comments.filter((x) => x.page === p.id).length;
         midKids.push(h('div', {
-          class: 'f-row proto-nav-row' + (isOn ? ' on' : ''),
-          title: `${p.name || p.id} · 单击定位画板，点击右侧按钮 1:1 交互预览`,
+          class: 'f-row proto-nav-row' + (isOn ? ' on' : '') + (isChosen ? ' is-chosen' : ''),
+          title: `${p.name || p.id} · 单击定位画板`,
           onclick: () => selectPrototypePage(p.id)
         },
           h('span', { class: 'proto-badge' }, prototypeBadge(p, pi)),
           h('span', { class: 'r-txt' }, p.name || p.id),
-          cmtCnt ? h('span', { class: 'r-num', style: 'display:inline-flex;align-items:center;gap:2px' }, ic('comment', 11), String(cmtCnt)) : null,
-          h('button', {
-            class: 'ic-btn proto-play-btn',
-            title: '1:1 交互预览此方案',
-            onclick: (e) => { e.stopPropagation(); selectPrototypePage(p.id, { interact: true }); }
-          }, ic('play', 11))
+          h('span', { class: 'proto-row-end' },
+            isChosen ? h('span', { class: 'proto-chosen-pill' }, '已选') : null,
+            cmtCnt ? h('span', { class: 'proto-cmt-pill', title: `${cmtCnt} 条批注` }, ic('comment', 10), String(cmtCnt)) : null,
+            h('button', {
+              class: 'proto-play-btn',
+              title: '1:1 交互预览此方案',
+              onclick: (e) => { e.stopPropagation(); selectPrototypePage(p.id, { interact: true }); }
+            }, ic('play', 10))
+          )
         ));
       });
+      if (pages.length > 1) {
+        const chosenTxt = selectedPrototypeSummary();
+        midKids.push(h('div', { class: 'proto-decide-box' },
+          h('div', { class: 'proto-decide-h' },
+            h('span', null, '选定最终方案'),
+            chosenTxt ? h('span', { class: 'proto-decide-state on' }, chosenTxt) : h('span', { class: 'proto-decide-state' }, '待定')
+          ),
+          h('div', { class: 'proto-decide-grid' },
+            ...pages.map((p, pi) => {
+              const chosen = !!(selProto && selProto.mode === 'single' && selProto.pageId === p.id);
+              const label = p.variant ? `方案 ${p.variant}` : `方案 ${pi + 1}`;
+              return h('button', {
+                class: 'proto-pick-btn' + (chosen ? ' on' : ''),
+                title: p.name || label,
+                onclick: () => choosePrototype(p.id)
+              }, chosen ? ic('check', 11) : null, label);
+            }),
+            h('button', {
+              class: 'proto-pick-btn' + (selProto && selProto.mode === 'hybrid' ? ' on' : ''),
+              title: '融合多套方案的优点',
+              onclick: () => choosePrototype('hybrid', { focus: false })
+            }, selProto && selProto.mode === 'hybrid' ? ic('check', 11) : null, '组合')
+          ),
+          selProto ? h('input', {
+            class: 'f-in proto-decide-note',
+            placeholder: selProto.mode === 'hybrid' ? '说明组合方式（如 B 头部 + C 侧栏）…' : '可选：补充选择理由…',
+            value: selProto.note || '',
+            oninput: (e) => {
+              state.selectedPrototype = Object.assign({}, state.selectedPrototype, { note: e.target.value });
+              persist();
+              if (state.tab === 'feedback') {
+                const pre = document.getElementById('smyw-fb-out');
+                if (pre) pre.value = buildFeedbackMarkdown();
+              }
+            }
+          }) : null,
+          LIVE_TOKEN ? h('button', {
+            class: 'btn full' + (selProto ? ' pri' : ''),
+            disabled: state.live.approved || !selProto,
+            onclick: approvePlan
+          }, state.live.approved ? `已确认 · ${chosenTxt || '方案'}` : (selProto ? `确认采用 · ${chosenTxt}` : '请先点选上方方案')) : h('button', {
+            class: 'btn full' + (selProto ? ' pri' : ''),
+            disabled: !selProto,
+            onclick: copyFeedback
+          }, selProto ? `复制选定结论 · ${chosenTxt}` : '请先点选上方方案')
+        ));
+      }
     } else {
       midKids.push(
         h('div', { class: 'f-seg' },
@@ -4033,14 +4171,11 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     const ht = state.artboardHeights[p.id] || Number(p.height) || 960;
     const chgCnt = Array.isArray(p.changes) ? p.changes.length : 0;
     const protoMode = isPrototypeMode();
-    const splitLabel = protoMode
-      ? (p.variant ? (p.name && p.name.startsWith(p.variant) ? `方案 ${p.name}` : `方案 ${p.variant} · ${p.name || p.id}`) : (p.name || p.id))
-      : side === 'before'
-        ? `Before — ${p.name || p.id}`
-        : `After — ${p.name || p.id}${chgCnt ? ` · ${chgCnt} 处改动` : ''}`;
+    const splitLabel = artboardSplitLabel(p, side);
     const wipeLabel = `滑块对比 — ${p.name || p.id}${chgCnt ? ` · ${chgCnt} 处改动` : ''}`;
     const isSel = !!(state.pickedTarget && state.pickedTarget.kind === 'page' && state.pickedTarget.page === p.id && (state.pickedTarget.side || 'after') === side) || (protoMode && state.pageId === p.id);
-    return h('div', { class: 'ab-frame ' + side + (isSel ? ' is-selected' : ''), 'data-ab-page': p.id, 'data-ab-side': side, style: `width:${w}px` },
+    const isChosen = !!(protoMode && side === 'after' && state.selectedPrototype && state.selectedPrototype.mode === 'single' && state.selectedPrototype.pageId === p.id);
+    return h('div', { class: 'ab-frame ' + side + (isSel ? ' is-selected' : '') + (isChosen ? ' is-chosen' : ''), 'data-ab-page': p.id, 'data-ab-side': side, style: `width:${w}px` },
       h('div', {
         class: 'ab-head',
         title: `单击选中整个页面 · 双击居中缩放 (${p.path || p.html || p.id})`,
@@ -4058,6 +4193,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       },
         side === 'after' ? h('span', { class: 'ab-dot' }) : null,
         h('span', { class: 'ab-head-txt', 'data-split-label': splitLabel, 'data-wipe-label': wipeLabel }, splitLabel),
+        protoMode ? h('span', { class: 'ab-chosen-tag', style: isChosen ? '' : 'display:none' }, ic('check', 10), '已选方案') : null,
         protoMode ? h('button', {
           class: 'ab-head-act',
           title: '1:1 交互预览此方案',
@@ -4463,11 +4599,11 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       const chgCnt = Array.isArray(p.changes) ? p.changes.length : 0;
       const headTxt = world.querySelector(`[data-ab-page="${CSS.escape(p.id)}"][data-ab-side="after"] .ab-head-txt`);
       if (headTxt) {
-        const splitLbl = `After — ${p.name || p.id}${chgCnt ? ` · ${chgCnt} 处改动` : ''}`;
+        const splitLbl = artboardSplitLabel(p, 'after');
         const wipeLbl = `滑块对比 — ${p.name || p.id}${chgCnt ? ` · ${chgCnt} 处改动` : ''}`;
         headTxt.dataset.splitLabel = splitLbl;
         headTxt.dataset.wipeLabel = wipeLbl;
-        headTxt.textContent = state.compare === 'wipe' ? wipeLbl : splitLbl;
+        headTxt.textContent = (!isPrototypeMode() && state.compare === 'wipe') ? wipeLbl : splitLbl;
       }
     });
 
@@ -5493,6 +5629,59 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
           }, ic('bot', 13), '发给 Agent 执行') : LIVE_TOKEN ? renderApproveButton('btn pri') : null
         ),
 
+        // 0. Multi-Prototype Choice Card
+        isMultiPrototype() ? (() => {
+          const protoList = prototypePages();
+          const sel = state.selectedPrototype;
+          const chosenTxt = selectedPrototypeSummary();
+          return h('div', { class: 'card' },
+            h('div', { class: 'card-h', style: 'cursor:default' },
+              h('span', { class: 't' }, '选定原型方案'),
+              h('span', { class: 'stat' }, `${protoList.length} 套可选`),
+              h('div', { class: 'spacer' }),
+              chosenTxt ? h('span', { class: 'chg-tag added' }, `已选：${chosenTxt}`) : h('span', { class: 'chg-tag modified' }, '待选择')
+            ),
+            h('div', { class: 'dq', 'data-dq': '__prototype_choice__' },
+              h('span', { class: 'dq-n' + (sel ? ' done' : '') }, sel ? ic('check', 11) : '★'),
+              h('div', { class: 'dq-q' }, '确认最终采用哪套原型方案进入实现？（支持单选或组合多套优点）'),
+              h('div', { class: 'dq-opts' },
+                ...protoList.map((pg, pi) => {
+                  const on = !!(sel && sel.mode === 'single' && sel.pageId === pg.id);
+                  const cmtCnt = state.comments.filter((x) => x.page === pg.id).length;
+                  const lbl = pg.variant && pg.name && pg.name.startsWith(pg.variant)
+                    ? `方案 ${pg.name}`
+                    : (pg.variant ? `方案 ${pg.variant} · ${pg.name || pg.id}` : (pg.name || `方案 ${pi + 1}`));
+                  return h('button', {
+                    class: 'opt' + (on ? ' on' : ''),
+                    onclick: () => choosePrototype(pg.id, { focus: false })
+                  }, h('span', { class: 'rd' }), h('span', null, lbl), cmtCnt ? h('span', { class: 'rec' }, `${cmtCnt} 批注`) : null);
+                }),
+                h('button', {
+                  class: 'opt' + (sel && sel.mode === 'hybrid' ? ' on' : ''),
+                  onclick: () => choosePrototype('hybrid', { focus: false })
+                }, h('span', { class: 'rd' }), h('span', null, '组合方案（融合多套方案优点）'))
+              ),
+              h('div', { class: 'dq-custom' },
+                h('input', {
+                  class: 'f-in',
+                  placeholder: sel && sel.mode === 'hybrid' ? '请说明组合方式（例如：采用 B 的顶部摘要 + C 的双栏队列）…' : '可选：补充选择理由或需微调的细节…',
+                  value: (sel && sel.note) || '',
+                  oninput: (e) => {
+                    if (!state.selectedPrototype) {
+                      state.selectedPrototype = { mode: 'hybrid', pageId: '', variant: '', label: '组合方案', note: e.target.value };
+                    } else {
+                      state.selectedPrototype = Object.assign({}, state.selectedPrototype, { note: e.target.value });
+                    }
+                    persist();
+                    refreshPre();
+                    renderLeftPanel();
+                  }
+                })
+              )
+            )
+          );
+        })() : null,
+
         // 1. Decision Cards
         qs.length ? h('div', { class: 'card' },
           h('div', { class: 'card-h', style: 'cursor:default' },
@@ -5636,7 +5825,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
           class: 'danger-link' + (state.resetArmed ? ' armed' : ''),
           onclick: () => {
             if (!state.resetArmed) { state.resetArmed = true; updateStageSlot(true); setTimeout(() => { if (state.resetArmed) { state.resetArmed = false; updateStageSlot(true); } }, 3500); return; }
-            pushUndo(); state.resetArmed = false; state.editOps = []; state.planEdits = null; state.comments = []; state.answers = {}; state.tags = []; state.styleRef = ''; state.globalNote = '';
+            pushUndo(); state.resetArmed = false; state.editOps = []; state.planEdits = null; state.comments = []; state.answers = {}; state.selectedPrototype = null; state.tags = []; state.styleRef = ''; state.globalNote = '';
             persist(); syncDiskEdits(); replayAllEdits(); render();
             showToast('已重置全部修改与批注', true);
           }
@@ -5782,7 +5971,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     get state() { return state; },
     get plan() { return PLAN; },
     fitCanvas, zoomAt, setZoom, setMode, setEditing, setPicking, doUndo, doRedo, stepChange,
-    focusArtboard, focusChange, setCompare, toggleShowPanels, selectPrototypePage, stepPrototypePage,
+    focusArtboard, focusChange, setCompare, toggleShowPanels, selectPrototypePage, stepPrototypePage, choosePrototype,
     setTab(t) { state.tab = (t === 'canvas' && !hasUiPages()) ? defaultTab() : t; render(); },
     setDiff(on) { state.diffOn = !!on; persist(); postToFrames({ type: 'smyw:set-diff', on: state.diffOn }, 'after'); renderToolbar(); },
     setDim(on) { state.dimOn = !!on; persist(); postToFrames({ type: 'smyw:set-dim', on: state.dimOn }, 'after'); renderToolbar(); },

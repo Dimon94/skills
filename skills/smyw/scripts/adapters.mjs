@@ -502,13 +502,28 @@ function loadAuditAdapter(inputPath, emptySpec) {
   };
 }
 
-export function freezeVisualBaseline({ inboxDir, version, baselineInputs = [] }) {
+function normalizeSelectedPrototype(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const mode = raw.mode === 'hybrid' ? 'hybrid' : (raw.pageId || raw.variant ? 'single' : null);
+  if (!mode) return null;
+  return {
+    mode,
+    pageId: typeof raw.pageId === 'string' ? raw.pageId.trim() : '',
+    variant: typeof raw.variant === 'string' ? raw.variant.trim() : '',
+    label: typeof raw.label === 'string' ? raw.label.trim() : '',
+    note: typeof raw.note === 'string' ? raw.note.trim() : ''
+  };
+}
+
+export function freezeVisualBaseline({ inboxDir, version, baselineInputs = [], selectedPrototype = null }) {
   const file = join(inboxDir, `visual-baseline-v${version}.json`);
+  const selected = normalizeSelectedPrototype(selectedPrototype);
   const payload = {
     format: 'smyw-visual-baseline@1',
     adapter: 'prototype',
     version,
     frozenAt: new Date().toISOString(),
+    ...(selected ? { selectedPrototype: selected } : {}),
     pages: baselineInputs
   };
   writeFileSync(file, JSON.stringify(payload, null, 2) + '\n');

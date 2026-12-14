@@ -83,7 +83,7 @@ node scripts/autopilot.js frontier --map <map key or URL>
 
 Enqueue steps:
 
-1. Create an isolated worktree in the target repo and place it in the Epic's workspace via `place`. If the Epic has no workspace yet, `place` creates one using `--workspace-label`; up to 4 panes per tab in a 2×2 grid with automatic workspace/tab/pane naming:
+1. Create an isolated worktree in the target repo via [git-worktree](../git-worktree/SKILL.md) (`worktree.sh new <type>/<scope>`) and place it in the Epic's workspace via `place`. If the Epic has no workspace yet, `place` creates one using `--workspace-label`; up to 4 panes per tab in a 2×2 grid with automatic workspace/tab/pane naming:
    ```bash
    node scripts/autopilot.js place \
      [--backend <tui|core>] --epic <Epic key> --cwd <task-worktree-root> --issue <issue key or URL> \

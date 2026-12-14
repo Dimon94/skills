@@ -7,7 +7,7 @@ const { extractPatchTargets, extractWriteTargets } = require("../../test-discipl
 /* L3-L6 -- 主工作树写前拦截门禁（Claude / Codex / Pi 共享核心）
  * COORD: repo://skills/git-worktree/hooks/main-guard.cjs
  * IN: stdin 为 Claude/Codex PreToolUse JSON（tool_name、tool_input、cwd）；Pi 经 evaluateToolCall 复用同一核心。
- * OUT: 命中主工作树 main/master 的源码写入、apply_patch 或变异 git 命令时，输出 permissionDecision=deny 并退出码 2；其余放行并退出码 0。
+ * OUT: 命中主工作树 main/master 的源码写入、apply_patch、变异 git 命令或裸 git worktree add 时，输出 permissionDecision=deny 并退出码 2；其余放行并退出码 0。
  * INVARIANT: 写入目标与补丁路径解析复用 repo://skills/test-discipline/hooks/core.cjs 的 extractWriteTargets / extractPatchTargets。
  * INVARIANT: 放行 linked worktree 写入、/tmp 与 /dev/null 重定向、worktree.sh、只读查询与 git merge --ff-only / fetch / pull --ff-only。
  * FAIL: stdin 非法或非 Git 仓库时静默放行，不阻断无关工具；主树判定只看实时 git common-dir 与 HEAD 分支。
@@ -97,6 +97,9 @@ function gitCommandViolation(command, cwd) {
     const rest = tokens.slice(idx + 1);
     const info = mainWorktreeInfo(targetDir);
     if (!isProtectedMain(info)) continue;
+    if (sub === "worktree" && rest[0] === "add") {
+      return `主工作树 (${info.mainBranch}) 所在仓库禁止直接执行 git worktree add；请改用 bash ~/.agents/skills/git-worktree/scripts/worktree.sh new <type>/<scope>`;
+    }
     if (!isWithin(info.mainRoot, realPathSafe(targetDir))) continue;
 
     if (GIT_MUTATE_SUBCMD.test(sub)) {

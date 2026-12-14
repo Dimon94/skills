@@ -14,7 +14,7 @@ Every candidate receives the same prompt, so the prompt is the contract.
 
 1. State the deliverable shape each candidate must produce.
 2. Define 3–6 gradeable Rubric criteria for the Phase D judge; **do not show the Rubric to candidates**.
-3. **Select models and isolate outputs**: Read `~/.config/delivery-pipeline/model-roles.json` per [model selection in dimon-mode](../dimon-mode/SKILL.md#model-selection) and select 2–3 candidates (prefer cross-vendor or distinct reasoning configurations); if a model is unavailable, fall back within the same family or keep at least 2 runners and state so explicitly. Assign each candidate an isolated output location per `principle-separate-before-serializing-shared-state` (prefer a dedicated git worktree; otherwise `/tmp/arena-<slug>/candidate-<n>/`).
+3. **Select models and isolate outputs**: Read `~/.config/delivery-pipeline/model-roles.json` per [model selection in dimon-mode](../dimon-mode/SKILL.md#model-selection) and select 2–3 candidates (prefer cross-vendor or distinct reasoning configurations); if a model is unavailable, fall back within the same family or keep at least 2 runners and state so explicitly. Assign each candidate an isolated output location per `principle-separate-before-serializing-shared-state` (prefer a dedicated Task Worktree via [git-worktree](../git-worktree/SKILL.md) `worktree.sh new`; otherwise `/tmp/arena-<slug>/candidate-<n>/`).
 
 ## Phase B: Fan out
 

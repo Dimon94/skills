@@ -22,8 +22,9 @@ Present one Frame checkpoint before committing to a long-running task; reversibl
 
 Decompose into independently verifiable atomic units per `principle-foundational-thinking` and `principle-sequence-verifiable-units`. Sequence riskiest unknowns first, and build the verification harness and baseline (`parent vs head`) before features:
 
+- Before editing any repo file, create the Task Worktree via [git-worktree](../git-worktree/SKILL.md) (`bash ~/.agents/skills/git-worktree/scripts/worktree.sh new <type>/<scope>`); never run bare `git worktree add`.
 - Run `architect` for One-Way Door architecture decisions (and `arena` only on major contention); skip them for mechanical work whose shape is already clear.
-- Fan Out in parallel only across real Seams, with each writer in its own worktree (`principle-separate-before-serializing-shared-state`).
+- Fan Out in parallel only across real Seams, with each writer in its own `worktree.sh new` worktree (`principle-separate-before-serializing-shared-state`).
 - Record the designed phase list in the todo list, and append a row to `decisions.tsv` immediately as each step lands.
 
 ## Phase C: Run the Hypothesis Loop

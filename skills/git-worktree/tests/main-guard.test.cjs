@@ -47,6 +47,20 @@ test("PreToolUse 阻断主工作树 Write/Edit 与 Bash 写入/变异逃逸", ()
     { hook_event_name: "PreToolUse", cwd: main, tool_name: "Bash", tool_input: { command: "git add a.txt && git commit -m bad" } },
     { hook_event_name: "PreToolUse", cwd: main, tool_name: "Bash", tool_input: { command: "git stash" } },
     { hook_event_name: "PreToolUse", cwd: wt, tool_name: "Bash", tool_input: { command: `git -C '${main}' commit -m bad` } },
+    {
+      hook_event_name: "PreToolUse",
+      cwd: main,
+      tool_name: "Bash",
+      tool_input: {
+        command: `git fetch origin main && git worktree add -b feat/dd-870-keyword-discovery '${main}-dd-870' origin/main`,
+      },
+    },
+    {
+      hook_event_name: "PreToolUse",
+      cwd: wt,
+      tool_name: "Bash",
+      tool_input: { command: `git worktree add -b feat/escape '${main}-escape' main` },
+    },
   ];
 
   for (const ev of denyEvents) {
@@ -67,6 +81,8 @@ test("PreToolUse 放行 Linked Worktree 写入与主树只读/快进/worktree.sh
     { hook_event_name: "PreToolUse", cwd: main, tool_name: "Bash", tool_input: { command: "git fetch origin && git merge --ff-only origin/main" } },
     { hook_event_name: "PreToolUse", cwd: main, tool_name: "Bash", tool_input: { command: `git -C '${wt}' commit -m ok` } },
     { hook_event_name: "PreToolUse", cwd: main, tool_name: "Bash", tool_input: { command: `bash '${worktreeScript}' new feat/next` } },
+    { hook_event_name: "PreToolUse", cwd: main, tool_name: "Bash", tool_input: { command: "git worktree list --porcelain" } },
+    { hook_event_name: "PreToolUse", cwd: main, tool_name: "Bash", tool_input: { command: `git worktree remove '${wt}'` } },
     { hook_event_name: "PreToolUse", cwd: main, tool_name: "Bash", tool_input: { command: "git diff > /tmp/task.patch" } },
   ];
 

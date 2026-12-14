@@ -259,3 +259,71 @@ test('未知 --adapter 或空 decisions.tsv 显式 fail-close', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('prototype 版本管理：按 HTML 内容变化自动递增、重复重载与重启幂等、支持 meta 显式覆写并刷新基线哈希', async () => {
+  const dir = makeTempDir('proto-version');
+  const htmlPath = join(dir, 'index.html');
+  try {
+    writeFileSync(htmlPath, '<!doctype html><html><head><title>原型</title></head><body><h1>v1</h1></body></html>');
+
+    const checkOnly = loadPlan(dir, { adapter: 'prototype' });
+    assert.equal(checkOnly.plan.version, 1);
+    assert.equal(existsSync(join(dir, '.smyw-version.json')), false);
+
+    const srv1 = await startLiveServer({ planPath: dir, adapter: 'prototype' });
+    try {
+      const s1 = await (await fetch(`${srv1.baseUrl}/__smyw/api/state`, { headers: { 'X-SMYW-Token': srv1.token } })).json();
+      assert.equal(s1.version, 1);
+
+      const shellJs = await (await fetch(`${srv1.baseUrl}/__smyw/shell.js`)).text();
+      assert.match(shellJs, /落实到原型 HTML 文件/);
+
+      const sameReload = srv1.reloadFromDisk('watch');
+      assert.equal(sameReload.ok, true);
+      assert.equal(sameReload.version, 1);
+
+      writeFileSync(htmlPath, '<!doctype html><html><head><title>原型</title></head><body><h1>v2 layout</h1></body></html>');
+      const bumped = srv1.reloadFromDisk('watch');
+      assert.equal(bumped.ok, true);
+      assert.equal(bumped.version, 2);
+
+      const dupWatch = srv1.reloadFromDisk('watch');
+      assert.equal(dupWatch.version, 2);
+
+      const aprRes = await fetch(`${srv1.baseUrl}/__smyw/api/approve`, {
+        method: 'POST',
+        headers: { 'X-SMYW-Token': srv1.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 2, feedbackMarkdown: '确认 v2' })
+      });
+      const apr = await aprRes.json();
+      assert.equal(apr.ok, true);
+      assert.match(apr.baselineFile, /visual-baseline-v2\.json$/);
+      const baseline = JSON.parse(readFileSync(apr.baselineFile, 'utf8'));
+      assert.equal(baseline.version, 2);
+      assert.notEqual(baseline.pages[0].sha256, checkOnly.baselineInputs[0].sha256);
+    } finally {
+      await srv1.close();
+    }
+
+    const srv2 = await startLiveServer({ planPath: dir, adapter: 'prototype' });
+    try {
+      const s2 = await (await fetch(`${srv2.baseUrl}/__smyw/api/state`, { headers: { 'X-SMYW-Token': srv2.token } })).json();
+      assert.equal(s2.version, 2);
+
+      writeFileSync(
+        htmlPath,
+        '<!doctype html><html><head><meta content="5" name="smyw-version"><title>原型</title></head><body><h1>explicit v5</h1></body></html>'
+      );
+      const explicitReload = srv2.reloadFromDisk('watch');
+      assert.equal(explicitReload.version, 5);
+
+      writeFileSync(htmlPath, '<!doctype html><html><head><title>原型</title></head><body><h1>auto v6</h1></body></html>');
+      const nextAuto = srv2.reloadFromDisk('watch');
+      assert.equal(nextAuto.version, 6);
+    } finally {
+      await srv2.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

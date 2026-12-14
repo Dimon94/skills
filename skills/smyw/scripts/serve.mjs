@@ -14,7 +14,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { loadPlan, stableKey } from './lib.mjs';
-import { freezeVisualBaseline } from './adapters.mjs';
+import { freezeVisualBaseline, reconcilePrototypeVersion } from './adapters.mjs';
 import { startDaemon } from './daemon.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -98,6 +98,16 @@ export async function startLiveServer(opts = {}) {
 
   let { plan: currentPlan, spec, adapter = 'plan', audit = null, baselineInputs = [] } = loaded;
   const { planPath, planDir, specFile } = loaded;
+  if (adapter === 'prototype') {
+    currentPlan = {
+      ...currentPlan,
+      version: reconcilePrototypeVersion({
+        planDir,
+        explicitVersion: loaded.explicitVersion ?? null,
+        fingerprint: loaded.prototypeFingerprint || ''
+      })
+    };
+  }
   const review = () => ({ plan: currentPlan, spec, adapter, ...(audit ? { audit } : {}), rev });
   const planKey = stableKey(currentPlan.id || planPath);
   const liveFile = join(planDir, '.live.json');
@@ -409,7 +419,9 @@ export async function startLiveServer(opts = {}) {
       try {
         const w = watch(f, (eventType, filename) => {
           if (f === planDir) {
-            if (!filename || filename === basename(planPath) || filename === specFile) scheduleReload('file:' + (filename || f));
+            if (!filename || filename === basename(planPath) || filename === specFile || (adapter === 'prototype' && /\.html?$/i.test(filename))) {
+              scheduleReload('file:' + (filename || f));
+            }
             return;
           }
           if (eventType === 'rename') {
@@ -434,10 +446,22 @@ export async function startLiveServer(opts = {}) {
       broadcast('plan_error', { errors: next.errors });
       return { ok: false, changed: false, version: lastVersion, errors: next.errors };
     }
+    if (next.adapter === 'prototype') {
+      next.plan = {
+        ...next.plan,
+        version: reconcilePrototypeVersion({
+          planDir,
+          explicitVersion: next.explicitVersion ?? null,
+          fingerprint: next.prototypeFingerprint || ''
+        })
+      };
+    }
     const nextVer = Number(next.plan.version) || lastVersion;
     beforeUpdate?.(nextVer);
     currentPlan = next.plan;
     spec = next.spec;
+    audit = next.audit || null;
+    baselineInputs = next.baselineInputs || [];
     lastVersion = nextVer;
     rev++;
     syncWatchers();

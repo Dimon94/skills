@@ -2190,7 +2190,14 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     }
     if (state.comments.length || state.editOps.length || state.planEdits) {
       const reply = LIVE_CHAT ? '吸收后调用 `bridge.mjs reply --absorbed <ids>`。' : '更新后在当前会话告知新版本。';
-      lines.push('---', '请把「必须改」和画布直接修改落实到 `plan.json` 与 `patches/*.js`，并递增 `version`。' + reply + '请说明未采纳的建议，并先回答疑问。');
+      const applyByAdapter = {
+        prototype: '请把「必须改」和画布直接修改落实到原型 HTML 文件（保存后 `smyw` 自动递增版本，也可通过 `<meta name="smyw-version" content="N">` 显式指定）。',
+        statechart: '请把「必须改」和批注落实到状态图 / 判定表产物。',
+        audit: '请按以上批注核查对应决策行与证据指针并回复处理结论。',
+        plan: '请把「必须改」和画布直接修改落实到 `plan.json` 与 `patches/*.js`，并递增 `version`。'
+      };
+      const applyInstruction = applyByAdapter[PLAN.adapter] || applyByAdapter.plan;
+      lines.push('---', applyInstruction + reply + '请说明未采纳的建议，并先回答疑问。');
     } else if (!state.tags.length && !state.globalNote.trim() && !answered.length && !state.selectedPrototype) {
       lines.push('（当前暂无直接编辑、批注或决策回答。）');
     }

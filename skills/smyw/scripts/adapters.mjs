@@ -2,7 +2,7 @@
 // L3
 //   COORD: skills/smyw/scripts/adapters.mjs
 //   INPUT: 输入路径（plan.json / UI 原型 HTML 或目录 / /statechart .mmd 或目录 / decisions.tsv 或目录）与可选 --adapter
-//   OUTPUT: detectAdapter、loadAdapterInput、freezeVisualBaseline、renderAuditHtml
+//   OUTPUT: detectAdapter、loadAdapterInput、extractHtmlMetaVersion、computePrototypeFingerprint、reconcilePrototypeVersion、freezeVisualBaseline、renderAuditHtml
 //   POS: smyw 三适配器零仪式挂载层（ADR 0026）：将 UI 原型、/statechart、decisions.tsv 统一投影为审阅壳合同，
 //        不改动旧 plan.json / spec-preview 兼容路径
 //   TEST: node --test skills/smyw/tests/adapters.test.mjs
@@ -12,7 +12,7 @@
 //   FAIL: 未知适配器、路径不存在、无法识别输入形态或 TSV/状态图为空时 fail-close 返回明确错误
 // ==========================================================================
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 
 export const ADAPTERS = new Set(['plan', 'prototype', 'statechart', 'audit']);
@@ -77,6 +77,61 @@ export function detectAdapter(inputPath, explicitAdapter) {
 function extractHtmlTitle(html, fallback) {
   const m = /<title[^>]*>([^<]+)<\/title>/i.exec(html);
   return m ? m[1].trim() : fallback;
+}
+
+export function extractHtmlMetaVersion(html) {
+  const text = String(html || '');
+  for (const m of text.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/\bname\s*=\s*["']smyw-version["']/i.test(tag)) continue;
+    const contentMatch = /\bcontent\s*=\s*["']\s*v?(\d+)\s*["']/i.exec(tag);
+    if (!contentMatch) continue;
+    const parsed = Number.parseInt(contentMatch[1], 10);
+    if (Number.isSafeInteger(parsed) && parsed >= 1) return parsed;
+  }
+  return null;
+}
+
+export function computePrototypeFingerprint(baselineInputs) {
+  if (!Array.isArray(baselineInputs) || !baselineInputs.length) return '';
+  const canonical = [...baselineInputs]
+    .sort((a, b) => String(a.file).localeCompare(String(b.file)))
+    .map((item) => `${item.file}:${item.sha256}`)
+    .join('\n');
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
+export function reconcilePrototypeVersion({ planDir, explicitVersion = null, fingerprint = '' }) {
+  const stateFile = join(planDir, '.smyw-version.json');
+  let saved = null;
+  if (existsSync(stateFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(stateFile, 'utf8'));
+      if (Number.isSafeInteger(parsed?.version) && parsed.version >= 1 && typeof parsed?.fingerprint === 'string') {
+        saved = { version: parsed.version, fingerprint: parsed.fingerprint };
+      }
+    } catch {
+      saved = null;
+    }
+  }
+
+  let version;
+  if (Number.isSafeInteger(explicitVersion) && explicitVersion >= 1) {
+    version = explicitVersion;
+  } else if (!saved) {
+    version = 1;
+  } else if (fingerprint && saved.fingerprint && fingerprint !== saved.fingerprint) {
+    version = saved.version + 1;
+  } else {
+    version = saved.version;
+  }
+
+  if (!saved || saved.version !== version || saved.fingerprint !== fingerprint) {
+    const tmpFile = `${stateFile}.tmp.${process.pid}`;
+    writeFileSync(tmpFile, JSON.stringify({ version, fingerprint, updatedAt: new Date().toISOString() }, null, 2) + '\n');
+    renameSync(tmpFile, stateFile);
+  }
+  return version;
 }
 
 const VARIANT_KEY_RE = /^[A-Za-z0-9_-]{1,32}$/;
@@ -185,10 +240,15 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
 
   const pages = [];
   const baselineInputs = [];
+  let explicitVersion = null;
   for (const file of htmlFiles) {
     const full = join(planDir, file);
     const html = readFileSync(full, 'utf8');
     const title = extractHtmlTitle(html, file.replace(/\.html?$/i, ''));
+    const metaVersion = extractHtmlMetaVersion(html);
+    if (metaVersion !== null) {
+      explicitVersion = explicitVersion === null ? metaVersion : Math.max(explicitVersion, metaVersion);
+    }
     const baseId = file.replace(/\.html?$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-').toLowerCase();
     const variants = extractPrototypeVariants(html);
     baselineInputs.push({ id: baseId, file, sha256: sha256File(full) });
@@ -210,11 +270,12 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
     }
   }
 
+  const prototypeFingerprint = computePrototypeFingerprint(baselineInputs);
   const plan = {
     id: `prototype-${basename(planDir)}`,
     title: `${basename(planDir)} · UI 原型审阅`,
     summary: '零仪式挂载 UI 原型（支持并排变体对比、DOM 点选批注与确认后视觉基线冻结）',
-    version: 1,
+    version: explicitVersion ?? 1,
     stage: 'prototype',
     adapter: 'prototype',
     target: '.',
@@ -232,6 +293,8 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
     plan,
     spec: emptySpec,
     baselineInputs,
+    explicitVersion,
+    prototypeFingerprint,
     errors: [],
     warnings: [],
     summary: `✔ prototype 适配器已挂载 ${pages.length} 个视图（${htmlFiles.length} 个 HTML 文件）`

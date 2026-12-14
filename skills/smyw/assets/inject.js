@@ -254,6 +254,21 @@
         84%  { opacity: 1; }
         100% { opacity: 0; }
       }
+      .multi-box {
+        position: fixed; pointer-events: none;
+        border: calc(2px / var(--k, 1)) solid #0D99FF;
+        background: rgba(13, 153, 255, .10);
+        border-radius: calc(4px / var(--k, 1));
+        box-sizing: border-box;
+      }
+      .multi-badge {
+        position: absolute; top: calc(-10px / var(--k, 1)); left: calc(-10px / var(--k, 1));
+        min-width: calc(18px / var(--k, 1)); height: calc(18px / var(--k, 1));
+        padding: 0 calc(4px / var(--k, 1));
+        border-radius: 999px; background: #0D99FF; color: #fff;
+        font: 700 calc(10px / var(--k, 1))/calc(18px / var(--k, 1)) -apple-system, BlinkMacSystemFont, sans-serif;
+        text-align: center; box-shadow: 0 calc(1px / var(--k, 1)) calc(4px / var(--k, 1)) rgba(13, 153, 255, .35);
+      }
       @keyframes smyw-spot-lbl {
         0%   { opacity: 0; }
         8%   { opacity: 1; }
@@ -263,6 +278,7 @@
     </style>
     <svg class="dim-svg" id="dim-svg"></svg>
     <div class="layer" id="boxes"></div>
+    <div class="layer" id="multi-boxes"></div>
     <div class="layer" id="pins"></div>
     <div class="focus-spot" id="focus-spot"></div>
     <div class="focus-spot-lbl" id="focus-spot-lbl"></div>
@@ -276,7 +292,9 @@
 
   const dimSvg = shadow.getElementById('dim-svg');
   const boxesLayer = shadow.getElementById('boxes');
+  const multiBoxesLayer = shadow.getElementById('multi-boxes');
   const pinsLayer = shadow.getElementById('pins');
+  let multiSelectItems = [];
   const focusSpot = shadow.getElementById('focus-spot');
   const focusSpotLbl = shadow.getElementById('focus-spot-lbl');
   const pickBox = shadow.getElementById('pick-box');
@@ -576,9 +594,34 @@
     dimSvg.innerHTML = `<path d="${parts.join(' ')}" fill="rgba(255, 255, 255, 0.62)" fill-rule="evenodd"/>`;
   }
 
+  function renderMultiBoxes() {
+    multiBoxesLayer.innerHTML = '';
+    if (!multiSelectItems.length) return;
+    for (const item of multiSelectItems) {
+      if (!item || !item.selector) continue;
+      let el = null;
+      try { el = document.querySelector(item.selector); } catch {}
+      if (!el || el === host || !el.isConnected) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) continue;
+      const box = document.createElement('div');
+      box.className = 'multi-box';
+      box.style.left = r.left + 'px';
+      box.style.top = r.top + 'px';
+      box.style.width = r.width + 'px';
+      box.style.height = r.height + 'px';
+      const badge = document.createElement('span');
+      badge.className = 'multi-badge';
+      badge.textContent = String(item.index || '');
+      box.appendChild(badge);
+      multiBoxesLayer.appendChild(box);
+    }
+  }
+
   function layoutOverlay() {
     boxesLayer.innerHTML = '';
     pinsLayer.innerHTML = '';
+    renderMultiBoxes();
     const hotspots = [];
     const dimCutouts = [];
     const scrollX = window.scrollX || 0;
@@ -1736,7 +1779,7 @@
   }
 
   // ---- Selection & Safe Inline Text Edit ----
-  function notifyEditSelection(node) {
+  function notifyEditSelection(node, opts) {
     selectedEditEl = node;
     selectedEditLocator = node ? buildLocator(node) : null;
     scheduleLayout();
@@ -1748,6 +1791,7 @@
     const supportsVariant = node.tagName === 'BUTTON' || node.getAttribute('role') === 'button';
     post('smyw:edit-selected', {
       target: selectedEditLocator,
+      shiftKey: !!(opts && opts.shiftKey),
       label: elemLabel(node),
       tag: node.tagName.toLowerCase(),
       text: getEditableText(node),
@@ -2077,7 +2121,7 @@
     if (!target) return;
     e.stopImmediatePropagation();
     suppressClick = false;
-    internalDrag = { node: target, sx: e.clientX, sy: e.clientY, pid: e.pointerId, dragging: false };
+    internalDrag = { node: target, sx: e.clientX, sy: e.clientY, pid: e.pointerId, dragging: false, shift: !!e.shiftKey };
     try { document.documentElement.setPointerCapture(e.pointerId); } catch {}
   }, true);
 
@@ -2132,7 +2176,7 @@
     }
     // Select right on pointerup so disabled buttons are selectable too
     if (!cancel && editing && !inlineEditingEl) {
-      notifyEditSelection(drag.node);
+      notifyEditSelection(drag.node, { shiftKey: drag.shift || !!(e && e.shiftKey) });
     }
   }
   window.addEventListener('pointerup', (e) => { if (synthDepth > 0) return; endDrag(e, false); }, true);
@@ -2158,6 +2202,7 @@
         selector: cssPath(target),
         changeId: target.closest('[data-smyw-id]')?.getAttribute('data-smyw-id') || null,
         label: elemLabel(target),
+        shiftKey: !!e.shiftKey,
         rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }
       });
       return;
@@ -2454,6 +2499,9 @@
       scheduleLayout();
     } else if (d.type === 'smyw:set-picking') {
       setPicking(!!d.on);
+    } else if (d.type === 'smyw:set-multi-select') {
+      multiSelectItems = Array.isArray(d.items) ? d.items : [];
+      scheduleLayout();
     } else if (d.type === 'smyw:set-editing') {
       setEditing(!!d.on);
     } else if (d.type === 'smyw:edits-replay') {

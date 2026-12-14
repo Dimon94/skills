@@ -426,6 +426,31 @@ html, body, #app {
   display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
 }
 .ab-head-act:hover { border-color: var(--accent); color: var(--accent); }
+.multi-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.multi-head-t { font: 600 12px/18px var(--font); color: var(--accent); }
+.multi-chips { display: flex; flex-direction: column; gap: 4px; max-height: 148px; overflow: auto; }
+.multi-chip {
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px;
+  background: var(--accent-bg); color: var(--text); font: 500 11px/15px var(--font);
+}
+.multi-chip-n {
+  min-width: 16px; height: 16px; border-radius: 999px; background: var(--accent); color: #fff;
+  font: 700 10px/16px var(--font); text-align: center; flex: none;
+}
+.multi-chip-txt {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.multi-chip-pg {
+  font-style: normal; font-size: 10px; font-weight: 600; padding: 1px 4px; border-radius: 4px;
+  background: rgba(13, 153, 255, .14); color: var(--accent); flex: none;
+}
+.multi-chip-x {
+  width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent;
+  color: var(--text-2); cursor: pointer; display: grid; place-items: center; flex: none;
+}
+.multi-chip-x:hover { background: rgba(0, 0, 0, .08); color: var(--text); }
+.multi-hint { font: 400 10.5px/15px var(--font); color: var(--text-3); }
 .tb-dot {
   position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%;
   background: var(--user);

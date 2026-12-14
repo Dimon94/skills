@@ -268,6 +268,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     palette: [],
     paletteQuery: '',
     pickedTarget: null,
+    pickedTargets: [],
     specPick: null,
     cmtDraft: { category: '位置/布局', severity: '建议', text: '' },
     comments: loadComments(sameSavedVer && Array.isArray(saved.comments) ? saved.comments : []),
@@ -902,6 +903,80 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     return { map, metaMap };
   }
 
+  function pickedTargetKey(t) {
+    if (!t) return '';
+    return `${t.kind || 'node'}|${t.side || 'after'}|${t.page || ''}|${t.panel || ''}|${t.selector || ''}|${t.flowId || ''}|${t.stepId || ''}|${t.modId || ''}|${t.itemId || ''}`;
+  }
+  function syncMultiSelectOverlays() {
+    const active = state.pickedTargets.filter((t) => (t.kind || 'node') === 'node' && t.selector);
+    const show = active.length > 1 || (state.picking && active.length === 1);
+    allFrames(null, null).forEach((f) => {
+      const fPage = f.dataset.smywPage || '';
+      const fSide = f.dataset.smywFrame || 'after';
+      const fPanel = f.dataset.smywPanel || '';
+      if (!show) {
+        postToFrame(f, { type: 'smyw:set-multi-select', items: [] });
+        return;
+      }
+      const items = [];
+      active.forEach((t, idx) => {
+        if ((t.page || '') === fPage && (t.side || 'after') === fSide && (t.panel || '') === fPanel) {
+          items.push({ selector: t.selector, index: idx + 1 });
+        }
+      });
+      postToFrame(f, { type: 'smyw:set-multi-select', items });
+    });
+  }
+  function setPickedTargets(list) {
+    const seen = new Set();
+    const next = [];
+    for (const item of (list || [])) {
+      if (!item) continue;
+      const k = pickedTargetKey(item);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      next.push(item);
+    }
+    state.pickedTargets = next;
+    state.pickedTarget = next.length ? next[next.length - 1] : null;
+    syncMultiSelectOverlays();
+  }
+  function togglePickedTarget(target) {
+    if (!target) return;
+    const base = state.pickedTargets.length
+      ? state.pickedTargets.filter((t) => (t.kind || 'node') === 'node')
+      : (state.pickedTarget && (state.pickedTarget.kind || 'node') === 'node' ? [state.pickedTarget] : []);
+    const key = pickedTargetKey(target);
+    const exists = base.some((t) => pickedTargetKey(t) === key);
+    const next = exists ? base.filter((t) => pickedTargetKey(t) !== key) : [...base, target];
+    setPickedTargets(next);
+  }
+  function expandNodeComments(comments) {
+    const out = [];
+    for (const c of (comments || [])) {
+      if (c.kind && c.kind !== 'node') continue;
+      if (Array.isArray(c.targets) && c.targets.length) {
+        for (const t of c.targets) {
+          out.push(Object.assign({}, c, {
+            side: t.side || c.side || 'after',
+            page: t.page || c.page,
+            panel: t.panel || '',
+            changeId: t.changeId ?? c.changeId,
+            selector: t.selector || c.selector,
+            label: t.label || c.label
+          }));
+        }
+      } else {
+        out.push(c);
+      }
+    }
+    return out;
+  }
+  function commentTouchesPage(c, pageId) {
+    if (c.page === pageId) return true;
+    return Array.isArray(c.targets) && c.targets.some((t) => t.page === pageId);
+  }
+
   function syncSingleCanvasFrame(f, p, maps, panels, isCanvas, k, nodeCmts) {
     const side = f.dataset.smywFrame || 'after';
     const panelId = f.dataset.smywPanel || '';
@@ -963,8 +1038,9 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       if (!p) return;
       const isCanvas = state.tab === 'canvas' && state.mode === 'canvas';
       const k = (isCanvas && state.cam) ? state.cam.k : 1;
-      const nodeCmts = state.comments.filter((c) => !c.kind || c.kind === 'node');
+      const nodeCmts = expandNodeComments(state.comments);
       syncSingleCanvasFrame(onlyFrame, p, buildPageMaps(p), effectivePanels(p), isCanvas, k, nodeCmts);
+      syncMultiSelectOverlays();
       return;
     }
 
@@ -975,13 +1051,14 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
 
     const isCanvas = state.tab === 'canvas' && state.mode === 'canvas';
     const k = (isCanvas && state.cam) ? state.cam.k : 1;
-    const nodeCmts = state.comments.filter((c) => !c.kind || c.kind === 'node');
+    const nodeCmts = expandNodeComments(state.comments);
     const pages = pageFilter ? (PLAN.pages || []).filter((p) => p.id === pageFilter) : (PLAN.pages || []);
     pages.forEach((p) => {
       const maps = buildPageMaps(p);
       const panels = effectivePanels(p);
       allFrames(null, p.id).forEach((f) => syncSingleCanvasFrame(f, p, maps, panels, isCanvas, k, nodeCmts));
     });
+    syncMultiSelectOverlays();
   }
 
   function triggerPinSpotlight(pageId, changeId, dur = 3000) {
@@ -1442,7 +1519,11 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       state.pickedTarget.stepId === target.stepId &&
       state.pickedTarget.modId === target.modId &&
       state.pickedTarget.itemId === target.itemId;
-    state.pickedTarget = target;
+    if (opts.append) {
+      togglePickedTarget(target);
+    } else {
+      setPickedTargets([target]);
+    }
     setRightCollapsed(false);
     if (!same) {
       state.cmtDraft.category = target.kind === 'flow' ? '流程逻辑' : target.kind === 'backend' ? '数据/接口' : '位置/布局';
@@ -1712,9 +1793,16 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       }
       state.editSelected = d.target ? Object.assign({ page: framePage, panel: framePanel || '' }, d) : null;
       if (state.editSelected) {
-        if (state.rightTab !== 'agent' && state.rightTab !== 'comment') state.rightTab = 'design';
-        setRightCollapsed(false);
-        state.pickedTarget = { kind: 'node', side: 'after', page: framePage, panel: framePanel || '', changeId: d.target.chg || null, selector: d.target.sel, label: d.label };
+        const nodeTarget = { kind: 'node', side: 'after', page: framePage, panel: framePanel || '', changeId: d.target.chg || null, selector: d.target.sel, label: d.label };
+        if (d.shiftKey) {
+          state.rightTab = 'comment';
+          setRightCollapsed(false);
+          togglePickedTarget(nodeTarget);
+        } else {
+          if (state.rightTab !== 'agent' && state.rightTab !== 'comment') state.rightTab = 'design';
+          setRightCollapsed(false);
+          setPickedTargets([nodeTarget]);
+        }
       }
       syncFrameSelectionClasses();
       renderRightPanel();
@@ -1840,18 +1928,33 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     } else if (d.type === 'smyw:select-change') {
       selectChangeFromPin(framePage, d.id);
     } else if (d.type === 'smyw:picked') {
-      state.picking = false;
-      state.rightTab = 'comment';
-      postToFrames({ type: 'smyw:set-picking', on: false }, null);
-      syncCanvasUi();
-      renderToolbar();
-      openTargetDrawer({
+      const nodeTarget = {
         kind: 'node', side: frameSide, page: framePage, panel: framePanel || '', changeId: d.changeId || null,
         selector: d.selector, label: (frameSide === 'before' ? '[改动前] ' : '') + d.label
-      });
+      };
+      state.rightTab = 'comment';
+      if (d.shiftKey) {
+        openTargetDrawer(nodeTarget, { append: true });
+      } else {
+        state.picking = false;
+        postToFrames({ type: 'smyw:set-picking', on: false }, null);
+        syncCanvasUi();
+        renderToolbar();
+        openTargetDrawer(nodeTarget);
+      }
     } else if (d.type === 'smyw:open-comment') {
       const hit = state.comments.find((c) => c.id === d.id);
-      if (hit) { state.rightTab = 'comment'; openTargetDrawer({ kind: 'node', side: hit.side || 'after', page: hit.page, changeId: hit.changeId, selector: hit.selector, label: hit.label }); }
+      if (hit) {
+        state.rightTab = 'comment';
+        if (Array.isArray(hit.targets) && hit.targets.length > 1) {
+          setPickedTargets(hit.targets.map((t) => Object.assign({ kind: 'node' }, t)));
+          setRightCollapsed(false);
+          renderLeftPanel();
+          renderRightPanel();
+        } else {
+          openTargetDrawer({ kind: 'node', side: hit.side || 'after', page: hit.page, changeId: hit.changeId, selector: hit.selector, label: hit.label });
+        }
+      }
     }
   });
 
@@ -1877,9 +1980,9 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       updateStageSlot(true);
       return;
     }
-    if (state.editSelected || state.pickedTarget) {
+    if (state.editSelected || state.pickedTarget || state.pickedTargets.length) {
       state.editSelected = null;
-      state.pickedTarget = null;
+      setPickedTargets([]);
       state.selectedChangeId = null;
       postToFrames({ type: 'smyw:edit-select', locator: null }, 'after');
       syncFrameSelectionClasses();
@@ -2054,6 +2157,16 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       if (uiCmts.length) {
         lines.push(`## 界面元素批注（${uiCmts.length} 条）`);
         uiCmts.forEach((c, i) => {
+          if (Array.isArray(c.targets) && c.targets.length > 1) {
+            lines.push(`${i + 1}. [${c.severity} · ${c.category}] 联合批注（${c.targets.length} 个控件）`);
+            c.targets.forEach((t, ti) => {
+              const tp = (PLAN.pages || []).find((x) => x.id === t.page);
+              const tLoc = t.selector ? ` (\`${t.selector}\`)` : '';
+              lines.push(`   - 控件 ${ti + 1}：页面「${tp ? tp.name : t.page}」· ${t.label}${tLoc}`);
+            });
+            lines.push(`   意见：${c.text}`);
+            return;
+          }
           const p = (PLAN.pages || []).find((x) => x.id === c.page);
           const location = c.selector ? ` (\`${c.selector}\`)` : '';
           lines.push(`${i + 1}. [${c.severity} · ${c.category}] 页面「${p ? p.name : c.page}」(${c.side === 'before' ? '改动前' : '改动后'}) · ${c.label}${location}`);
@@ -2399,7 +2512,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       state.tab = t;
       state.composer = null;
       if (state.pickedTarget && ((t === 'flows' && state.pickedTarget.kind !== 'flow') || (t === 'backend' && state.pickedTarget.kind !== 'backend') || t === 'spec' || t === 'feedback')) {
-        state.pickedTarget = null;
+        setPickedTargets([]);
       }
       render();
     };
@@ -2492,7 +2605,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       pages.forEach((p, pi) => {
         const isOn = state.pageId === p.id;
         const isChosen = !!(selProto && selProto.mode === 'single' && selProto.pageId === p.id);
-        const cmtCnt = state.comments.filter((x) => x.page === p.id).length;
+        const cmtCnt = state.comments.filter((x) => commentTouchesPage(x, p.id)).length;
         midKids.push(h('div', {
           class: 'f-row proto-nav-row' + (isOn ? ' on' : '') + (isChosen ? ' is-chosen' : ''),
           title: `${p.name || p.id} · 单击定位画板`,
@@ -2645,12 +2758,16 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
   }
 
   // ---- Floating Right Panel (Header + Design / Comment / Agent Tabs) ----
-  function targetComments(tgt) {
-    if (!tgt) return [];
-    const k = tgt.kind || 'node';
+  function targetComments(tgt, multiList) {
+    const list = Array.isArray(multiList) && multiList.length ? multiList : (tgt ? [tgt] : []);
+    if (!list.length) return [];
+    const k = (list[0].kind || 'node');
     return state.comments.filter((c) => {
       if ((c.kind || 'node') !== k) return false;
-      if (k === 'node') return c.page === tgt.page && c.selector === tgt.selector && (c.side || 'after') === (tgt.side || 'after');
+      if (k === 'node') {
+        const cTargets = Array.isArray(c.targets) && c.targets.length ? c.targets : [c];
+        return list.some((item) => cTargets.some((ct) => ct.page === item.page && ct.selector === item.selector && (ct.side || 'after') === (item.side || 'after')));
+      }
       if (k === 'page') return c.page === tgt.page && (c.side || 'after') === (tgt.side || 'after');
       if (k === 'panel') return c.page === tgt.page && (c.panel || '') === (tgt.panel || '');
       if (k === 'flow') return c.flowId === tgt.flowId && c.stepId === tgt.stepId;
@@ -3643,23 +3760,25 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
   }
 
   function renderCommentTab() {
+    const activeNodes = state.pickedTargets.filter((t) => (t.kind || 'node') === 'node');
     const tgt = state.pickedTarget;
     if (!tgt) {
       return [
         h('div', { class: 'p-sec' },
-          h('div', { style: 'color:var(--text-2);line-height:1.6' }, '点击画布上的角标、流程步骤或数据库字段，或按 C 点选任意页面元素来写批注。'),
+          h('div', { style: 'color:var(--text-2);line-height:1.6' }, '点击画布控件、按 C 点选元素，或按住 Shift 复选多个控件（支持跨方案）同时批注。'),
           h('button', { class: 'btn full', style: 'margin-top:6px', onclick: () => setPicking(true) }, ic('comment', 14), '点选页面元素')
         )
       ];
     }
     const kind = tgt.kind || 'node';
-    const related = targetComments(tgt);
+    const isMulti = kind === 'node' && activeNodes.length > 1;
+    const related = targetComments(tgt, isMulti ? activeNodes : null);
     const cats = kind === 'flow' ? ['流程逻辑', '顺序/角色', '缺少步骤', '冗余可删']
       : kind === 'backend' ? ['数据/接口', '字段命名', '性能/索引', '权限/安全'] : NODE_CATS;
     if (!cats.includes(state.cmtDraft.category)) state.cmtDraft.category = cats[0];
 
     const ta = h('textarea', {
-      class: 'f-ta', placeholder: '写下具体修改意见…', value: state.cmtDraft.text,
+      class: 'f-ta', placeholder: isMulti ? `写下针对这 ${activeNodes.length} 个控件的统一修改意见…` : '写下具体修改意见…', value: state.cmtDraft.text,
       oninput: (e) => { state.cmtDraft.text = e.target.value; }
     });
 
@@ -3667,19 +3786,34 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       const txt = state.cmtDraft.text.trim();
       if (!txt) return;
       pushUndo();
+      const targetsPayload = isMulti
+        ? activeNodes.map((t) => ({
+            side: t.side || 'after', page: t.page, panel: t.panel || '',
+            changeId: t.changeId || null, selector: t.selector || '', label: t.label || ''
+          }))
+        : undefined;
+      const summaryLabel = isMulti
+        ? `${activeNodes[0].label} 等 ${activeNodes.length} 个控件`
+        : tgt.label;
       state.comments.push({
         id: 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
         kind, side: tgt.side || 'after', page: tgt.page, panel: tgt.panel || '', changeId: tgt.changeId, selector: tgt.selector,
+        ...(targetsPayload ? { targets: targetsPayload } : {}),
         flowId: tgt.flowId, stepId: tgt.stepId, modId: tgt.modId, itemId: tgt.itemId,
-        label: tgt.label, category: state.cmtDraft.category, severity: state.cmtDraft.severity, text: txt
+        label: summaryLabel, category: state.cmtDraft.category, severity: state.cmtDraft.severity, text: txt
       });
       state.cmtDraft.text = '';
+      if (state.picking) {
+        state.picking = false;
+        postToFrames({ type: 'smyw:set-picking', on: false }, null);
+      }
       persist();
       syncFramesState();
       renderLeftPanel();
       renderRightPanel();
+      renderToolbar();
       if (state.tab === 'flows' || state.tab === 'backend' || state.tab === 'feedback') updateStageSlot(true);
-      showToast('已添加批注', true);
+      showToast(isMulti ? `已为 ${activeNodes.length} 个控件添加联合批注` : '已添加批注', true);
     };
 
     const sevs = [
@@ -3688,10 +3822,38 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       { v: '建议', cls: 'tip' }
     ];
 
+    const pageTagFor = (pid) => {
+      const pg = (PLAN.pages || []).find((x) => x.id === pid);
+      if (!pg) return '';
+      return pg.variant ? `方案 ${pg.variant}` : (pg.name || pg.id);
+    };
+
     return [
       h('div', { class: 'p-sec' },
-        h('div', { style: 'font:600 12px/17px var(--font)' }, tgt.label),
-        tgt.selector ? h('div', { style: 'font:400 10.5px/14px var(--mono);color:var(--text-3);word-break:break-all' }, tgt.selector) : null,
+        isMulti ? h('div', { class: 'multi-head' },
+          h('span', { class: 'multi-head-t' }, `已复选 ${activeNodes.length} 个控件`),
+          h('button', {
+            class: 'proto-fit-btn',
+            onclick: () => { setPickedTargets([]); renderRightPanel(); }
+          }, '清空')
+        ) : h('div', { style: 'font:600 12px/17px var(--font)' }, tgt.label),
+        isMulti ? h('div', { class: 'multi-chips' }, activeNodes.map((item, idx) => h('div', { class: 'multi-chip', title: item.selector || '' },
+          h('span', { class: 'multi-chip-n' }, String(idx + 1)),
+          h('span', { class: 'multi-chip-txt' },
+            (PLAN.pages || []).length > 1 && item.page ? h('em', { class: 'multi-chip-pg' }, pageTagFor(item.page)) : null,
+            item.label || item.selector
+          ),
+          h('button', {
+            class: 'multi-chip-x',
+            title: '移出此控件',
+            onclick: () => {
+              const key = pickedTargetKey(item);
+              setPickedTargets(activeNodes.filter((x) => pickedTargetKey(x) !== key));
+              renderRightPanel();
+            }
+          }, ic('x', 10))
+        ))) : (tgt.selector ? h('div', { style: 'font:400 10.5px/14px var(--mono);color:var(--text-3);word-break:break-all' }, tgt.selector) : null),
+        kind === 'node' ? h('div', { class: 'multi-hint' }, '按住 Shift 点击画布可复选 / 取消多个控件（支持跨方案）') : null,
         h('div', { class: 'f-seg', style: 'margin-top:4px' }, sevs.map((s) => h('button', {
           class: state.cmtDraft.severity === s.v ? 'on' : '',
           onclick: () => { state.cmtDraft.severity = s.v; renderRightPanel(); }
@@ -3700,7 +3862,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
           cats.map((x) => h('option', { value: x, selected: x === state.cmtDraft.category }, x))
         ),
         ta,
-        h('button', { class: 'btn pri full', onclick: addComment }, '添加批注'),
+        h('button', { class: 'btn pri full', onclick: addComment }, isMulti ? `添加联合批注 (${activeNodes.length} 个控件)` : '添加批注'),
         LIVE_CHAT ? h('button', {
           class: 'btn full',
           onclick: () => {
@@ -3715,7 +3877,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         h('div', { class: 'p-sec-h' }, h('span', null, `已有批注 (${related.length})`)),
         ...related.map((c) => h('div', { class: 'cmt-item' },
           h('div', { class: 'cmt-item-h' },
-            h('span', null, `${c.severity} · ${c.category}`),
+            h('span', null, `${c.severity} · ${c.category}${Array.isArray(c.targets) && c.targets.length > 1 ? ` · ${c.targets.length} 控件` : ''}`),
             h('button', {
               class: 'ic-btn danger', style: 'width:20px;height:20px',
               onclick: () => {
@@ -3761,7 +3923,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         }, state.attachEdits ? `附带 ${editCntLbl} ✓` : `不附带编辑 (${state.editOps.length || 1})`) : null,
         state.pickedTarget ? h('button', {
           class: 'ic-btn', style: 'width:18px;height:18px;flex-shrink:0', title: '清除选中目标',
-          onclick: () => { state.editSelected = null; state.pickedTarget = null; postToFrames({ type: 'smyw:edit-select', locator: null }, 'after'); syncFrameSelectionClasses(); renderRightPanel(); }
+          onclick: () => { state.editSelected = null; setPickedTargets([]); postToFrames({ type: 'smyw:edit-select', locator: null }, 'after'); syncFrameSelectionClasses(); renderRightPanel(); }
         }, ic('x', 11)) : null
       ),
       h('div', { class: 'chat-foot' }, input, h('button', { class: 'chat-send', title: '发送', onclick: () => sendLiveChat() }, ic('arrow-up', 14)))
@@ -3990,10 +4152,9 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
               sublabel: pg.path || pg.html || ''
             });
           }
-        } else if (state.editSelected || state.pickedTarget) {
-          // Clicking empty canvas background clears selection, just like Figma
+        } else if (state.editSelected || state.pickedTarget || state.pickedTargets.length) {
           state.editSelected = null;
-          state.pickedTarget = null;
+          setPickedTargets([]);
           state.selectedChangeId = null;
           postToFrames({ type: 'smyw:edit-select', locator: null }, 'after');
           syncFrameSelectionClasses();
@@ -5320,6 +5481,13 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       render();
       selectDocTarget({ kind: 'backend', modId: c.modId, itemId: c.itemId || '', label: c.label, openComment: true });
       requestAnimationFrame(() => document.querySelector(`.doc-view [data-sk="be:${CSS.escape(c.modId || '')}:${CSS.escape(c.itemId || '')}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    } else if (Array.isArray(c.targets) && c.targets.length > 1) {
+      state.tab = 'canvas';
+      state.rightTab = 'comment';
+      setPickedTargets(c.targets.map((t) => Object.assign({ kind: 'node' }, t)));
+      setRightCollapsed(false);
+      render();
+      focusChange(c.changeId, c.page, c.selector);
     } else {
       openTargetDrawer({ kind: 'node', side: c.side || 'after', page: c.page, changeId: c.changeId, selector: c.selector, label: c.label, openComment: true });
       focusChange(c.changeId, c.page, c.selector);
@@ -5748,7 +5916,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
                 h('span', { class: 'fi-ic' }, ic(srcIc, 13)),
                 h('div', { class: 'fi-head' },
                   h('span', { class: 'fi-t' }, c.label || '批注'),
-                  h('span', { class: 'fi-m' }, `${c.severity} · ${c.category}`)
+                  h('span', { class: 'fi-m' }, `${c.severity} · ${c.category}${Array.isArray(c.targets) && c.targets.length > 1 ? ` · ${c.targets.length} 个控件` : ''}`)
                 ),
                 h('div', { class: 'fi-act' },
                   h('button', { class: 'ic-btn', style: 'width:22px;height:22px', title: '定位', onclick: (e) => { e.stopPropagation(); jumpToComment(c); } }, ic('arrow-up-right', 13)),

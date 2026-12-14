@@ -1,9 +1,9 @@
 // ==========================================================================
 // L3: As-Built UI Baseline（DESIGN.md）初始化、合入后刷新与零悬空引用校验唯一 owner。
 // L4: resolveDesignFiles 定位仓根 DESIGN.md 或 AGENTS.md「设计基线：」指针；
-//     checkDesignBaseline 逐条核验引用的组件、Token 与路由路径在仓库内存在；
+//     checkDesignBaseline 全文校验 repo:// 与本地链接，并仅在 3 个 As-Built 托管节校验反引号路径；
 //     initDesign 在缺失时生成零悬空模板；
-//     refreshDesign 仅刷新现状坐标区块并逐字节保留「视觉与交互约束」节，先检后写。
+//     refreshDesign 仅刷新现状坐标区块并逐字节保留非托管节（含 Design Intent 与「视觉与交互约束」），先检后写。
 // L5: 任一越界或不存在的路径抛出 PreviewError('DesignBaselineError', detail)，不破坏原文件。
 // L6: 解析指针 → 扫描真实仓内坐标 → 合并保留约束节 → 写前零悬空校验 → 落盘并复检。
 // ==========================================================================
@@ -12,9 +12,10 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { PreviewError } from './preview-error.mjs';
 
 const INDEX_LINE = /^设计基线\s*[:：]\s*(.+)$/m;
-const REPO_REF = /repo:\/\/([^\s`'"<>),，、;；]+)/g;
+const REPO_REF = /repo:\/\/([^\s`'"<>),，、;；。）」】]+)/g;
 const BACKTICK_PATH = /`((?:[\w.-]+\/)+[\w.-]+(?:\/|(?:\.[a-zA-Z0-9]+))?)`/g;
 const MD_LINK = /\[[^\]]+\]\(([^)#\s]+)(?:#[^)]*)?\)/g;
+const MANAGED_HEADINGS = new Set(['UI 技术栈与源码坐标', 'Design Tokens', '页面与路由清单']);
 
 function assertInsideRepo(repoRoot, target, rawRef, designFile) {
   const root = resolve(repoRoot);
@@ -48,12 +49,26 @@ export function resolveDesignFiles(repoRoot) {
   return existsSync(rootDesign) ? [rootDesign] : [];
 }
 
+function extractManagedBody(markdown) {
+  const lines = String(markdown || '').split(/\r?\n/);
+  const kept = [];
+  let inManaged = false;
+  for (const line of lines) {
+    if (line.startsWith('## ')) {
+      inManaged = MANAGED_HEADINGS.has(line.slice(3).trim());
+      continue;
+    }
+    if (inManaged) kept.push(line);
+  }
+  return kept.join('\n');
+}
+
 function extractDeclaredPaths(markdown) {
   const refs = new Set();
-  // 跳过围栏代码块中的示例，避免误判非路径代码片段
   const stripped = String(markdown || '').replace(/```[\s\S]*?```/g, '');
   for (const [, p] of stripped.matchAll(REPO_REF)) refs.add({ raw: `repo://${p}`, rel: p, fromRoot: true });
-  for (const [, p] of stripped.matchAll(BACKTICK_PATH)) {
+  const managedBody = extractManagedBody(stripped);
+  for (const [, p] of managedBody.matchAll(BACKTICK_PATH)) {
     if (/^https?:\/\//i.test(p) || p.startsWith('repo://')) continue;
     refs.add({ raw: p, rel: p, fromRoot: false });
   }
@@ -160,7 +175,6 @@ export function initDesign(repoRoot, appDir = '') {
   return targetFile;
 }
 
-const MANAGED_HEADINGS = new Set(['UI 技术栈与源码坐标', 'Design Tokens', '页面与路由清单']);
 const SOURCE_DIR_NAMES = new Set(['src', 'app', 'pages', 'components', 'styles', 'assets', 'skills', 'views', 'layouts']);
 const TOKEN_FILE_RE = /(?:tokens?\.(?:json|ts|js|css|scss)|theme\.(?:json|ts|js|css|scss)|tailwind\.config\.(?:js|cjs|mjs|ts)|\.(?:css|scss|less))$/i;
 const ROUTE_FILE_RE = /(?:^|\/)(?:pages|routes|app)\/[^/]+\.(?:tsx?|jsx?|vue|svelte|html)$|^index\.html$/i;

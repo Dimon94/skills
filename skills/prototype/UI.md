@@ -28,7 +28,7 @@ Default to **3 variants**, max 5; beyond that you get noise rather than structur
 
 ### 2. Set Direction with a Lightweight Reference / Moodboard in Open Design Space
 
-When visual style, information density, or layout direction is not yet settled (open UI design space), **lock the direction before building side-by-side variants** so you do not waste multiple prototypes on the wrong direction. Explicitly skip and state why if a clear `DESIGN.md` baseline exists or the user already specified the direction.
+When visual style, information density, or layout direction is not yet settled (open UI design space), **lock the direction before building side-by-side variants** so you do not waste multiple prototypes on the wrong direction. If the project lacks a `DESIGN.md`, run [atelier](../atelier/SKILL.md) Mode A (Reference Decomposition + platform slice) to initialize one first; explicitly skip the moodboard and state why if a clear `DESIGN.md` baseline already exists or the user already specified the direction. Apply `atelier` Mode B's Craft Floor and 5-step critique (blind test, single focal hero, 200% zoom self-audit, pull-back check) when evaluating variants.
 
 - Collect 2-4 comparable products or mature UI references covering layout skeleton, information hierarchy, color/typography feel, and primary interactions.
 - Create a lightweight reference / moodboard page in the scratch directory (e.g., `moodboard.html` or a screenshot board), annotating only two things per reference: 1-2 specific elements to borrow, and what to explicitly reject.

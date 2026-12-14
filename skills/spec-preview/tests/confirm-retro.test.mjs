@@ -1,3 +1,4 @@
+import { checkDesignBaseline } from '../design-baseline.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -279,4 +280,63 @@ test('S7 refresh-design 遇到约束节悬空引用或越界指针报 DesignBase
   assert.equal(badRefresh.status, 1);
   assert.match(badRefresh.stderr, /^DesignBaselineError\t/);
   assert.equal(readFileSync(designPath, 'utf8'), brokenOriginal, '失败时不得破坏原 DESIGN.md');
+});
+
+test('S8 Design Intent 非托管节反引号斜杠字面量不误报，托管节反引号悬空路径与全文 repo:// 悬空仍阻断', (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'confirm-retro-s8-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const cache = join(work, 'cache');
+  const appRepo = join(work, 'repo');
+  mkdirSync(join(appRepo, 'src'), { recursive: true });
+  const env = { ...process.env, HOME: work, XDG_CACHE_HOME: cache, SMYW_DIR: realSmyw };
+
+  assert.equal(runCli(appRepo, env, 'init-design').status, 0);
+  const designPath = join(appRepo, 'DESIGN.md');
+  const intentSection = [
+    '## Design Intent',
+    '',
+    '- 描边色 `bg-black/10`、字阶行高 `16/24`、字体栈 `Inter/SF Pro`、透明度 `oklch(0 0 0 / 0.1)`。',
+    '- 真实源码参考 repo://src。',
+  ].join('\n');
+  writeFileSync(
+    designPath,
+    `${readFileSync(designPath, 'utf8').trimEnd()}\n\n${intentSection}\n`,
+  );
+
+  const okRefresh = runCli(appRepo, env, 'refresh-design');
+  assert.equal(okRefresh.status, 0, okRefresh.stderr);
+  assert.ok(readFileSync(designPath, 'utf8').includes(intentSection));
+
+  const danglingManaged = [
+    '# As-Built UI Baseline（DESIGN.md）',
+    '',
+    '## UI 技术栈与源码坐标',
+    '',
+    '- `src/non-existent.tsx`',
+    '',
+    intentSection,
+    '',
+  ].join('\n');
+  writeFileSync(designPath, danglingManaged);
+  assert.throws(
+    () => checkDesignBaseline(appRepo),
+    (err) => err?.code === 'DesignBaselineError' && /src\/non-existent\.tsx/.test(err.message),
+  );
+
+  const danglingLink = [
+    '# As-Built UI Baseline（DESIGN.md）',
+    '',
+    '## UI 技术栈与源码坐标',
+    '',
+    '- repo://src',
+    '',
+    '## Design Intent',
+    '',
+    '- 参见 [缺失规范](docs/missing.md)',
+    '',
+  ].join('\n');
+  writeFileSync(designPath, danglingLink);
+  const badLink = runCli(appRepo, env, 'refresh-design');
+  assert.equal(badLink.status, 1);
+  assert.match(badLink.stderr, /^DesignBaselineError\t/);
 });

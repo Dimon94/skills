@@ -47,7 +47,9 @@
 - **Write-Set Disjointness**：同一波次多张并发 ticket 的写入目标互不相交，可无冲突并行开发。
 - **Tech Lead**：分配合同、核收各片证据并组织 MMF 验收的人。
 - **Developer**：按派发合同实现并交回本片证据的人。
-- **As-Built UI Baseline**：目标项目以真实源码、组件与 Design Tokens 为唯一真相源的 UI 现状基线，落点为 `DESIGN.md`（多应用仓经仓根 `AGENTS.md` 的 `设计基线：` 指针索引）。
+- **As-Built UI Baseline**：目标项目 `DESIGN.md` 中以真实源码、组件与 Design Tokens 为唯一真相源的描述性现状半区，由 `spec-preview` 托管刷新与零悬空校验（多应用仓经仓根 `AGENTS.md` 的 `设计基线：` 指针索引）。
+- **Design Intent**：目标项目 `DESIGN.md` 中的规范性设计意图半区，记录目标平台、信息密度、风格原型、语义 Token 意图与反模式护栏，由 `atelier` 初始化并在 `spec-preview refresh-design` 时逐字节保留。
+- **Craft Floor**：跨平台不可妥协的通用界面手艺与交互底线（如操作区零 Layout Shift、单一视觉主角、光学对齐与反 AI 模板默认态），区别于随产品定位变化的风格原型。
 - **Wireflow**：描述多页面、弹层（`panels[]`）与流程步骤（`flows[]`）之间触发与跳转关系的机械可校验交互连线。
 - **Harness Engineering**：把约束 agent 的机制分为前馈引导（Guides）与反馈传感器（Sensors），并优先将推理型规则下沉为确定性计算型检查的工程实践。
 - **Context File Ablation Study**：通过系统性移除或缩减仓库指令与 Skill 文本，在隔离条件下实测其对任务结果与推理成本净影响的消融实验。
@@ -205,8 +207,16 @@
 : _Avoid_: 开发者、worker、lane（指人时）。
 
 **As-Built UI Baseline**
-: 目标项目以真实源码、组件与 Design Tokens 为唯一真相源的 UI 现状基线，记录在 `DESIGN.md`（单应用放仓根，多应用仓按应用目录放置并在仓根 `AGENTS.md` 以 `设计基线：repo://...` 单行指针索引）。其中引用的组件路径、Token 源文件与页面路由必须在目标仓库内可解析（零悬空引用）；改版预览以此取材，不在代码外维护脱离源码的高保真母稿。
+: 目标项目 `DESIGN.md` 中以真实源码、组件与 Design Tokens 为唯一真相源的描述性现状半区（单应用放仓根，多应用仓按应用目录放置并在仓根 `AGENTS.md` 以 `设计基线：repo://...` 单行指针索引），由 `spec-preview` 负责托管三节的合入后刷新与零悬空引用校验（`repo://` 与本地链接全文校验，反引号路径限于三个托管节）。改版预览以此取材，不在代码外维护脱离源码的高保真母稿。
 : _Avoid_: UI 母稿、Figma 母稿、静态设计稿、设计基线副本。
+
+**Design Intent**
+: 目标项目 `DESIGN.md` 中与 **As-Built UI Baseline** 共存的规范性设计意图半区，承载产品使用瞬间、目标平台惯例、信息密度、风格原型、平台无关语义 Token 意图与显式排除项；由 `atelier` 初始化与演进，`spec-preview refresh-design` 逐字节保留。
+: _Avoid_: 风格备忘录、纯口头审美要求、脱离 `DESIGN.md` 的第二份设计规范。
+
+**Craft Floor**
+: 适用于所有平台与风格原型的通用界面手艺与可用性底线，包括操作区位置连续性（零 Layout Shift）、单一视觉主角与主操作、材质克制、光学对齐与去 AI 模板反模式。它是默认生效的卫生底线，不把个人风格偏好硬化为唯一模板。
+: _Avoid_: 固定模板风、个人审美硬编码、主观形容词规范。
 
 **Wireflow**
 : 预览方案中描述页面、弹层（`panels[]` 的 `from` / `fromSelector` / `parent`）与流程步骤（`flows[].steps[]` 的 `page` / `target`）之间触发与联动关系的机械可校验交互连线。多页面或含弹层方案由 `smyw --check` 与 `spec-preview build` 强制校验无悬空、无环且不可省略。

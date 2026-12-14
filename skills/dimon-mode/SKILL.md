@@ -175,7 +175,8 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | Quick catch-up summary of session progress and pending decisions after time away | `ketchup` (user-invoked) |
 | Reconstruct recent working context across chat history, live state, and shared record ("where did I leave off") | `recall` (user-invoked) |
 | TypeScript / TSX best practices | `typescript-best-practices` |
-| Design disagreements decidable by running code (behavior, timing, state model, UI structure) | `prototype` (for open-ended UI, produce a moodboard first, then side-by-side variants) |
+| Initialize or evolve cross-platform `DESIGN.md` (Web / iOS / Android / Desktop) and apply UI taste, Craft Floor, and critique standards | `atelier` |
+| Design disagreements decidable by running code (behavior, timing, state model, UI structure) | `prototype` (for open-ended UI, read `DESIGN.md` or run `atelier` first, then build side-by-side variants) |
 | Zero-ceremony visual and decision review (UI prototypes, `/statechart`, `decisions.tsv` morning audit, or legacy `plan.json`) | `smyw` (`--adapter prototype\|statechart\|audit\|plan`) |
 | Check state transition rules, draw statecharts, visualize bugs as state paths | `statechart` (user-invoked) |
 | Benchmark against or replicate a reference product | Follow `playbooks/replicate-reference.md` |

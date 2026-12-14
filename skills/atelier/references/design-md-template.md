@@ -1,0 +1,65 @@
+# Dual-Zone `DESIGN.md` Template
+
+Use this structure when initializing or reshaping `DESIGN.md`. It preserves full compatibility with `spec-preview`:
+
+- **Managed As-Built Sections** (`UI 技术栈与源码坐标`, `Design Tokens`, `页面与路由清单`): refreshed automatically by `spec-preview refresh-design` after merge. Only real repo paths (`repo://...`) or plain-text placeholders for greenfield projects.
+- **Preserved Design Intent Sections** (`Design Intent` and `视觉与交互约束`): preserved byte-for-byte across `refresh-design`. Slash literals inside backticks (e.g. `16/24`, `bg-black/10`, `Inter/SF Pro`) are safe here; any `repo://` or relative Markdown link must still resolve inside the repo.
+
+## Single-App / App-Level Template
+
+```markdown
+# As-Built UI Baseline（DESIGN.md）
+
+> 本文件采用双半区结构：前三节为 `spec-preview` 托管的 **As-Built UI Baseline**（只写仓内真实路径，零悬空引用）；其后为 `atelier` 初始化并长期保留的 **Design Intent** 与 **视觉与交互约束**。
+
+## UI 技术栈与源码坐标
+
+- 暂未检测到前端源码目录（绿地项目保留本占位；新增真实组件后由 `spec-preview refresh-design` 自动回填）
+
+## Design Tokens
+
+- 待补充真实 Token 源文件坐标（如 CSS 变量表、SwiftUI Color/Theme 或 Compose Theme）
+
+## 页面与路由清单
+
+- 待补充真实页面入口坐标与路由映射
+
+## Design Intent
+
+### 1. Product Moment & Aesthetic Direction
+- **Target Platform**: `Web` | `iOS` | `Android` | `Desktop`（单应用写一个，多端同仓各自立档）
+- **Information Density**: `Compact Tool` | `Balanced App` | `Editorial Breathing`
+- **Style Archetype**: <e.g., Quiet Utility / Editorial Precision / Tactile Glass>
+- **Usage Moment**: <一句话具体使用瞬间，例：工作日上午打开桌面端，3 秒内定位阻塞票据并一键推进>
+- **Feeling → Scene → Treatment**:
+  - 感受：<2-3 个可感状态，避免“高级/优雅”空词>
+  - 联想画面：<具象材质、光线与空间参考>
+  - 视觉手法：<底色冷暖、层次手段、材质边界>
+- **Explicit Rejections**: <明确禁止的装饰与反模式，例：禁止暗黑霓虹发光、禁止同质圆角卡片墙、禁止全屏毛玻璃>
+
+### 2. Semantic Design Tokens (Platform-Agnostic Intent)
+- **Surfaces**: canvas / elevated / sunken / overlay（说明冷暖倾向与层级拉开方式，而非单一框架类名）
+- **Ink & Contrast**: primary / secondary / muted / inverse（正文与控件边界满足 WCAG AA）
+- **Accent & Semantic**: primary action / destructive / success / warning（每屏仅一个最高权重主操作）
+- **Typography**: display / heading / body / mono（字阶区分、中英文混排节奏、数字使用等宽 tabular）
+- **Shape & Elevation**: radius scale + nested concentric rule；elevation via layered shadow vs. structural border
+- **Motion & Continuity**: easing intent、duration band、reduced-motion fallback
+
+### 3. Platform-Idiomatic Rules
+- 摘录自命中平台的 3–5 条项目级强约束（导航模型、返回/退出手势、热区/快捷键、安全区或窗口形态）。
+
+## 视觉与交互约束
+
+- **Craft Floor**: 操作区域保持位置一致与连续性（仅进度/变化区域允许伸缩）；单屏单一视觉主角；数学居中按视觉居中微调；AI/动态流式交互按阅读节奏选逐词或逐句入场。
+- **Anti-Pattern Guardrails**: 首稿未通过遮名测试或落入默认模板时整版推翻重来；局部精修显式声明“仅改目标区域，不动已验收部分”。
+- **改版基线**: 棕地改版优先复用现有真实组件与 Token，不凭空重画平行设计系统。
+```
+
+## Multi-App Monorepo Strategy
+
+When one repository hosts multiple platforms (e.g. `apps/web`, `apps/ios`, `apps/android`, `apps/desktop`):
+
+1. Create `<app-dir>/DESIGN.md` per platform app and register each in root `AGENTS.md`:
+   `设计基线：repo://apps/web/DESIGN.md、repo://apps/ios/DESIGN.md`
+2. Keep **brand personality, semantic color roles, and tone** consistent across all app `DESIGN.md` files (reference a shared brand doc via `repo://` if one exists).
+3. Diverge deliberately in **Section 3 (Platform-Idiomatic Rules)** and **Information Density** so iOS feels like iOS, Android feels like Android, and Desktop feels like a native power tool.

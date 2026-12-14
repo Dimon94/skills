@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPlan } from '../scripts/lib.mjs';
+import { extractPrototypeVariants } from '../scripts/adapters.mjs';
 import { startLiveServer } from '../scripts/serve.mjs';
 
 function makeTempDir(prefix) {
@@ -148,6 +149,83 @@ test('audit 适配器：直挂 decisions.tsv + Attention，按行标记批注坐
     rmSync(dir, { recursive: true, force: true });
     rmSync(outside, { force: true });
   }
+});
+
+test('prototype 适配器：识别 $prototype/UI.md 的 VARIANTS 数组与 ?variant=A|B|C 注释并保留方案名', async () => {
+  const dir = makeTempDir('proto-ui-md');
+  try {
+    writeFileSync(
+      join(dir, 'index.html'),
+      [
+        '<!doctype html><html><head><title>选词漏斗原型</title></head><body>',
+        '<!-- Three variants switched via ?variant=A|B|C -->',
+        '<script>',
+        'const VARIANTS = [',
+        "  { key: 'A', name: 'A (经营矩阵总览)' },",
+        "  { key: 'B', name: 'B (漏斗工作台 + 标签页)' },",
+        "  { key: 'C', name: 'C (双栏分屏：队列 + 配额轨)' }",
+        '];',
+        '</script></body></html>'
+      ].join('\n')
+    );
+    const loaded = loadPlan(dir, { adapter: 'prototype' });
+    assert.equal(loaded.adapter, 'prototype');
+    assert.deepEqual(loaded.errors, []);
+    assert.equal(loaded.plan.pages.length, 3);
+    assert.deepEqual(loaded.plan.pages.map((p) => p.id), ['index-a', 'index-b', 'index-c']);
+    assert.deepEqual(loaded.plan.pages.map((p) => p.variant), ['A', 'B', 'C']);
+    assert.deepEqual(loaded.plan.pages.map((p) => p.name), [
+      'A (经营矩阵总览)',
+      'B (漏斗工作台 + 标签页)',
+      'C (双栏分屏：队列 + 配额轨)'
+    ]);
+    assert.deepEqual(loaded.plan.pages.map((p) => p.path), [
+      '/index.html?variant=A',
+      '/index.html?variant=B',
+      '/index.html?variant=C'
+    ]);
+
+    const srv = await startLiveServer({ planPath: dir, adapter: 'prototype' });
+    try {
+      const shellRes = await fetch(`${srv.baseUrl}/__smyw/`);
+      const shellHtml = await shellRes.text();
+      assert.equal(shellRes.status, 200);
+      assert.match(shellHtml, /index-a/);
+      assert.match(shellHtml, /index-b/);
+      assert.match(shellHtml, /index-c/);
+
+      const pageRes = await fetch(`${srv.baseUrl}/__smyw/local/index-b?variant=B`);
+      assert.equal(pageRes.status, 200);
+      assert.match(await pageRes.text(), /\/__smyw\/inject\.js/);
+    } finally {
+      await srv.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('extractPrototypeVariants：覆盖管道枚举、字符串数组、includes、switch 与 data-variant-label', () => {
+  assert.deepEqual(
+    extractPrototypeVariants('<!-- ?variant=A|B|C -->'),
+    [{ key: 'A', label: '' }, { key: 'B', label: '' }, { key: 'C', label: '' }]
+  );
+  assert.deepEqual(
+    extractPrototypeVariants(`<script>const prototypeVariants = ['compact', 'split', 'board'];</script>`),
+    [{ key: 'compact', label: '' }, { key: 'split', label: '' }, { key: 'board', label: '' }]
+  );
+  assert.deepEqual(
+    extractPrototypeVariants(`<script>let cur = ['X', 'Y'].includes(params.get('variant')) ? params.get('variant') : 'X';</script>`),
+    [{ key: 'X', label: '' }, { key: 'Y', label: '' }]
+  );
+  assert.deepEqual(
+    extractPrototypeVariants(`<script>switch (variant) { case '1': break; case '2': break; }</script>`),
+    [{ key: '1', label: '' }, { key: '2', label: '' }]
+  );
+  assert.deepEqual(
+    extractPrototypeVariants(`<button data-variant="A" data-variant-label="紧凑视图">A</button><button data-variant="B" data-variant-label="分栏视图">B</button>`),
+    [{ key: 'A', label: '紧凑视图' }, { key: 'B', label: '分栏视图' }]
+  );
 });
 
 test('未知 --adapter 或空 decisions.tsv 显式 fail-close', () => {

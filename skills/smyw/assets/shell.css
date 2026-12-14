@@ -341,6 +341,31 @@ html, body, #app {
 .tb-btn.tool-on { background: var(--accent); color: #fff; }
 .tb-btn.toggle-on { background: var(--accent-bg); color: var(--accent); }
 .tb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 5px; }
+.tb-proto-btn {
+  height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: transparent;
+  color: var(--text); font: 500 12px/1 var(--font); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.tb-proto-btn:hover { background: var(--bg-hover); }
+.tb-proto-btn.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.tb-proto-btn.pri { background: var(--accent); color: #fff; }
+.tb-proto-btn.pri:hover { background: var(--accent-hover); }
+.proto-nav-row { gap: 8px; }
+.proto-badge {
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px;
+  background: var(--bg-hover); color: var(--text-2);
+  font: 600 11px/20px var(--font); text-align: center; flex: none;
+}
+.proto-nav-row.on .proto-badge { background: var(--accent); color: #fff; }
+.proto-play-btn { width: 22px; height: 22px; flex: none; opacity: .7; }
+.proto-play-btn:hover { opacity: 1; }
+.ab-head-act {
+  margin-left: 6px; height: 20px; padding: 0 7px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--panel); color: var(--text-2); font: 500 10.5px/1 var(--font);
+  display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+}
+.ab-head-act:hover { border-color: var(--accent); color: var(--accent); }
 .tb-dot {
   position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%;
   background: var(--user);
@@ -360,6 +385,7 @@ html, body, #app {
 .cv-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .cv-world.moving { will-change: transform; }
 .cv-pages { display: flex; flex-direction: column; gap: 180px; padding: 80px; }
+.cv-pages.is-prototype-row { flex-direction: row; gap: 72px; align-items: flex-start; }
 
 .ab-group { display: flex; flex-direction: column; gap: 20px; }
 .ab-tree { display: flex; align-items: flex-start; gap: 168px; position: relative; }

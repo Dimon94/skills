@@ -131,6 +131,46 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
   function hasUiPages() {
     return Array.isArray(PLAN.pages) && PLAN.pages.length > 0;
   }
+  function isPrototypeMode() {
+    return PLAN.adapter === 'prototype';
+  }
+  function prototypePages() {
+    return isPrototypeMode() && Array.isArray(PLAN.pages) ? PLAN.pages : [];
+  }
+  function prototypeBadge(p, idx) {
+    if (p && p.variant) return String(p.variant);
+    return String(idx + 1);
+  }
+  function selectPrototypePage(pageId, { interact = false } = {}) {
+    const pages = prototypePages();
+    const target = pages.find((p) => p.id === pageId) || pages[0];
+    if (!target) return;
+    state.tab = 'canvas';
+    state.pageId = target.id;
+    if (interact) {
+      state.mode = 'interact';
+      state.editing = false;
+      state.picking = false;
+      persist();
+      render();
+      return;
+    }
+    if (state.mode === 'interact') {
+      persist();
+      render();
+      return;
+    }
+    render();
+    syncFrameSelectionClasses();
+    requestAnimationFrame(() => focusArtboard(target.id, 'after', 0.45));
+  }
+  function stepPrototypePage(delta) {
+    const pages = prototypePages();
+    if (pages.length < 2) return;
+    const idx = Math.max(0, pages.findIndex((p) => p.id === state.pageId));
+    const next = pages[(idx + delta + pages.length) % pages.length];
+    selectPrototypePage(next.id);
+  }
   function defaultTab() {
     if (SPEC.available) return 'spec';
     if (hasUiPages()) return 'canvas';
@@ -632,7 +672,13 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     if (panel && panel.id) q.set('__smyw_panel', panel.id);
     if (panel && side === 'before' && panel.beforePath) return `${panel.beforePath}${panel.beforePath.includes('?') ? '&' : '?'}${q.toString()}`;
     if (panel && panel.path) return `${panel.path}${panel.path.includes('?') ? '&' : '?'}${q.toString()}`;
-    if (page.html) return `/__smyw/local/${encodeURIComponent(page.id)}?${q.toString()}`;
+    if (page.html) {
+      const qs = page.path && page.path.includes('?') ? page.path.slice(page.path.indexOf('?') + 1) : '';
+      const merged = new URLSearchParams(qs);
+      if (page.variant && !merged.has('variant')) merged.set('variant', page.variant);
+      for (const [k, v] of q.entries()) merged.set(k, v);
+      return `/__smyw/local/${encodeURIComponent(page.id)}?${merged.toString()}`;
+    }
     const rawPath = page.path || '/';
     return `${rawPath}${rawPath.includes('?') ? '&' : '?'}${q.toString()}`;
   }
@@ -1819,6 +1865,11 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       e.preventDefault(); state.userMovedCam = false; fitCanvas();
     } else if (e.key === 'Escape') {
       handleEscape();
+    } else if (!mod && !e.altKey && isPrototypeMode() && state.tab === 'canvas' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (prototypePages().length > 1) {
+        e.preventDefault();
+        stepPrototypePage(e.key === 'ArrowRight' ? 1 : -1);
+      }
     } else if (!mod && !e.altKey && state.tab === 'canvas' && state.mode === 'canvas') {
       if (k === 'v' || k === 'e') { if (state.picking) setPicking(false); else if (!state.editing) setEditing(true); }
       else if (k === 'c') setPicking(!state.picking);
@@ -2269,21 +2320,21 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
 
     if (!hasUiPages() && state.tab === 'canvas') state.tab = defaultTab();
 
-    // Pages section (Figma Pages style): Spec 合同优先，有界面改动时紧接界面方案
+    const protoMode = isPrototypeMode();
     const pagesSec = h('div', { class: 'p-sec' },
-      h('div', { class: 'p-sec-h' }, h('span', null, hasUiPages() ? '页面' : '审阅视图')),
-      h('button', { class: 'f-row' + (state.tab === 'spec' ? ' on' : ''), onclick: () => switchTab('spec') },
+      h('div', { class: 'p-sec-h' }, h('span', null, protoMode ? '原型审阅' : (hasUiPages() ? '页面' : '审阅视图'))),
+      !protoMode ? h('button', { class: 'f-row' + (state.tab === 'spec' ? ' on' : ''), onclick: () => switchTab('spec') },
         ic('file-text', 14), h('span', { class: 'r-txt' }, 'Spec 合同'), h('span', { class: 'r-tag' }, '只读')
-      ),
-      hasUiPages() ? h('button', { class: 'f-row' + (state.tab === 'canvas' ? ' on' : ''), onclick: () => switchTab('canvas') },
-        ic('layout', 14), h('span', { class: 'r-txt' }, '界面方案'), h('span', { class: 'r-num' }, String(totalChg))
       ) : null,
-      h('button', { class: 'f-row' + (state.tab === 'flows' ? ' on' : ''), onclick: () => switchTab('flows') },
+      hasUiPages() ? h('button', { class: 'f-row' + (state.tab === 'canvas' ? ' on' : ''), onclick: () => switchTab('canvas') },
+        ic('layout', 14), h('span', { class: 'r-txt' }, protoMode ? '原型方案' : '界面方案'), h('span', { class: 'r-num' }, String(protoMode ? pages.length : totalChg))
+      ) : null,
+      !protoMode ? h('button', { class: 'f-row' + (state.tab === 'flows' ? ' on' : ''), onclick: () => switchTab('flows') },
         ic('flow', 14), h('span', { class: 'r-txt' }, '流程变化'), h('span', { class: 'r-num' }, String(flows.length))
-      ),
-      h('button', { class: 'f-row' + (state.tab === 'backend' ? ' on' : ''), onclick: () => switchTab('backend') },
+      ) : null,
+      !protoMode ? h('button', { class: 'f-row' + (state.tab === 'backend' ? ' on' : ''), onclick: () => switchTab('backend') },
         ic('db', 14), h('span', { class: 'r-txt' }, '后端与数据'), h('span', { class: 'r-num' }, String(backend.length))
-      ),
+      ) : null,
       h('button', { class: 'f-row' + (state.tab === 'feedback' ? ' on' : ''), onclick: () => switchTab('feedback') },
         ic('inbox', 14), h('span', { class: 'r-txt' }, '反馈与决策'),
         h('span', { class: 'r-num' }, String(state.comments.length + state.editOps.length + (unanswered ? ` · ${unanswered}问` : '')))
@@ -2342,6 +2393,33 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       midKids.push(h('div', { class: 'f-row', style: 'cursor:default;color:var(--text-3)' },
         ic('file-text', 13), h('span', { class: 'r-txt' }, '本方案无界面改动')
       ));
+    } else if (protoMode) {
+      midKids.push(h('div', { class: 'p-sec-h' },
+        h('span', null, `原型方案 (${pages.length})`),
+        pages.length > 1 ? h('button', {
+          class: 'link-btn',
+          title: '缩放到同时查看全部方案',
+          onclick: () => { state.tab = 'canvas'; state.mode = 'canvas'; state.userMovedCam = false; render(); requestAnimationFrame(() => fitCanvas()); }
+        }, '全览') : null
+      ));
+      pages.forEach((p, pi) => {
+        const isOn = state.pageId === p.id;
+        const cmtCnt = state.comments.filter((x) => x.page === p.id).length;
+        midKids.push(h('div', {
+          class: 'f-row proto-nav-row' + (isOn ? ' on' : ''),
+          title: `${p.name || p.id} · 单击定位画板，点击右侧按钮 1:1 交互预览`,
+          onclick: () => selectPrototypePage(p.id)
+        },
+          h('span', { class: 'proto-badge' }, prototypeBadge(p, pi)),
+          h('span', { class: 'r-txt' }, p.name || p.id),
+          cmtCnt ? h('span', { class: 'r-num', style: 'display:inline-flex;align-items:center;gap:2px' }, ic('comment', 11), String(cmtCnt)) : null,
+          h('button', {
+            class: 'ic-btn proto-play-btn',
+            title: '1:1 交互预览此方案',
+            onclick: (e) => { e.stopPropagation(); selectPrototypePage(p.id, { interact: true }); }
+          }, ic('play', 11))
+        ));
+      });
     } else {
       midKids.push(
         h('div', { class: 'f-seg' },
@@ -3658,8 +3736,36 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     }
     slot.style.display = 'flex';
     const pages = PLAN.pages || [];
+    const protoMode = isPrototypeMode();
     const anyHasBefore = pages.some((pg) => !pg.html);
     const totalPanels = pages.reduce((n, p) => n + effectivePanels(p).length, 0);
+
+    if (protoMode) {
+      mount(slot,
+        h('button', { class: 'tb-btn' + (state.editing ? ' tool-on' : ''), title: '选择与编辑 (V) · 拖拽空白/双指/空格平移', onclick: () => { if (state.picking) setPicking(false); else setEditing(true); } }, ic('pointer', 16), state.editOps.length ? h('span', { class: 'tb-dot' }) : null),
+        h('button', { class: 'tb-btn' + (state.picking ? ' tool-on' : ''), title: '点选批注 (C)', onclick: () => setPicking(!state.picking) }, ic('comment', 16)),
+        pages.length > 1 ? h('div', { class: 'tb-sep' }) : null,
+        pages.length > 1 ? h('button', { class: 'tb-btn', title: '上一套方案 (←)', onclick: () => stepPrototypePage(-1) }, ic('chevron-left', 15)) : null,
+        ...(pages.length > 1 ? pages.map((pg, idx) => h('button', {
+          class: 'tb-proto-btn' + (state.pageId === pg.id ? ' on' : ''),
+          title: pg.name || pg.id,
+          onclick: () => selectPrototypePage(pg.id)
+        }, pg.variant ? `方案 ${pg.variant}` : (pg.name || `方案 ${idx + 1}`))) : []),
+        pages.length > 1 ? h('button', { class: 'tb-btn', title: '下一套方案 (→)', onclick: () => stepPrototypePage(1) }, ic('chevron-right', 15)) : null,
+        pages.length > 1 ? h('button', {
+          class: 'tb-proto-btn',
+          title: '全览并排对比 (⌘0)',
+          onclick: () => { state.userMovedCam = false; fitCanvas(); }
+        }, ic('grid2', 13), '全览') : null,
+        h('div', { class: 'tb-sep' }),
+        h('button', {
+          class: 'tb-proto-btn pri',
+          title: '进入 1:1 交互预览',
+          onclick: () => selectPrototypePage(state.pageId || (pages[0] && pages[0].id), { interact: true })
+        }, ic('play', 12), '交互预览')
+      );
+      return;
+    }
 
     mount(slot,
       h('button', { class: 'tb-btn' + (state.editing ? ' tool-on' : ''), title: '选择与编辑 (V) · 拖拽空白/双指/空格平移', onclick: () => { if (state.picking) setPicking(false); else setEditing(true); } }, ic('pointer', 16), state.editOps.length ? h('span', { class: 'tb-dot' }) : null),
@@ -3795,7 +3901,8 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     if (vp) vp.classList.toggle('has-el-sel', !!state.editSelected);
     const tgt = state.pickedTarget;
     document.querySelectorAll('.ab-frame').forEach((el) => {
-      const on = !!(tgt && tgt.kind === 'page' && el.dataset.abPage === tgt.page && el.dataset.abSide === (tgt.side || 'after'));
+      const on = !!(tgt && tgt.kind === 'page' && el.dataset.abPage === tgt.page && el.dataset.abSide === (tgt.side || 'after'))
+        || (isPrototypeMode() && el.dataset.abPage === state.pageId && el.dataset.abSide === 'after');
       el.classList.toggle('is-selected', on);
     });
     document.querySelectorAll('.pn-node').forEach((el) => {
@@ -3922,11 +4029,14 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     const w = Math.max(960, Number(p.viewport) || 1400);
     const ht = state.artboardHeights[p.id] || Number(p.height) || 960;
     const chgCnt = Array.isArray(p.changes) ? p.changes.length : 0;
-    const splitLabel = side === 'before'
-      ? `Before — ${p.name || p.id}`
-      : `After — ${p.name || p.id}${chgCnt ? ` · ${chgCnt} 处改动` : ''}`;
+    const protoMode = isPrototypeMode();
+    const splitLabel = protoMode
+      ? (p.variant ? (p.name && p.name.startsWith(p.variant) ? `方案 ${p.name}` : `方案 ${p.variant} · ${p.name || p.id}`) : (p.name || p.id))
+      : side === 'before'
+        ? `Before — ${p.name || p.id}`
+        : `After — ${p.name || p.id}${chgCnt ? ` · ${chgCnt} 处改动` : ''}`;
     const wipeLabel = `滑块对比 — ${p.name || p.id}${chgCnt ? ` · ${chgCnt} 处改动` : ''}`;
-    const isSel = !!(state.pickedTarget && state.pickedTarget.kind === 'page' && state.pickedTarget.page === p.id && (state.pickedTarget.side || 'after') === side);
+    const isSel = !!(state.pickedTarget && state.pickedTarget.kind === 'page' && state.pickedTarget.page === p.id && (state.pickedTarget.side || 'after') === side) || (protoMode && state.pageId === p.id);
     return h('div', { class: 'ab-frame ' + side + (isSel ? ' is-selected' : ''), 'data-ab-page': p.id, 'data-ab-side': side, style: `width:${w}px` },
       h('div', {
         class: 'ab-head',
@@ -3934,16 +4044,23 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         onpointerdown: (e) => e.stopPropagation(),
         onclick: (e) => {
           e.stopPropagation();
+          state.pageId = p.id;
           selectCanvasFrame({
             kind: 'page', side, page: p.id, panel: '', selector: '',
-            label: `${side === 'before' ? '[改动前] ' : ''}页面 · ${p.name || p.id}`,
+            label: protoMode ? `原型 · ${p.name || p.id}` : `${side === 'before' ? '[改动前] ' : ''}页面 · ${p.name || p.id}`,
             sublabel: p.path || p.html || ''
           });
         },
         ondblclick: (e) => { e.stopPropagation(); focusArtboard(p.id, side); }
       },
         side === 'after' ? h('span', { class: 'ab-dot' }) : null,
-        h('span', { class: 'ab-head-txt', 'data-split-label': splitLabel, 'data-wipe-label': wipeLabel }, splitLabel)
+        h('span', { class: 'ab-head-txt', 'data-split-label': splitLabel, 'data-wipe-label': wipeLabel }, splitLabel),
+        protoMode ? h('button', {
+          class: 'ab-head-act',
+          title: '1:1 交互预览此方案',
+          onpointerdown: (e) => e.stopPropagation(),
+          onclick: (e) => { e.stopPropagation(); selectPrototypePage(p.id, { interact: true }); }
+        }, ic('play', 10), '1:1 预览') : null
       ),
       h('div', { class: 'ab-body', 'data-ab-body': p.id, style: `width:${w}px;height:${ht}px` },
         h('div', { class: 'ab-shield', title: '拖动平移 · 双击进入交互预览' }),
@@ -4399,8 +4516,9 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     ensureWireSvgLayers(wireSvg);
     const cls = 'stage' + (!state.picking && !state.editing ? ' pan-mode' : '') + (state.picking ? ' is-picking' : '') + (state.editing ? ' is-editing' : '') + (state.spacePan ? ' space-pan' : '');
 
+    const pagesClass = 'cv-pages' + (isPrototypeMode() && pages.length > 1 ? ' is-prototype-row' : '');
     return h('main', { class: cls, id: 'cv-vp' },
-      h('div', { class: 'cv-world', id: 'cv-world' }, wireSvg, h('div', { class: 'cv-pages' }, ...groups))
+      h('div', { class: 'cv-world', id: 'cv-world' }, wireSvg, h('div', { class: pagesClass }, ...groups))
     );
   }
 
@@ -4409,16 +4527,24 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     if (!p) return h('main', { class: 'ia-stage' }, '没有可交互的页面');
     const side = p.html ? 'after' : state.interactSide;
     const pages = PLAN.pages || [];
+    const protoMode = isPrototypeMode();
     return h('main', { class: 'ia-stage' },
       h('div', { class: 'ia-pill' },
-        h('span', null, '交互预览'),
-        pages.length > 1 ? h('select', { onchange: (e) => { state.pageId = e.target.value; render(); } },
+        h('span', null, protoMode ? '原型交互' : '交互预览'),
+        protoMode && pages.length > 1 ? h('button', { title: '上一套方案 (←)', onclick: () => stepPrototypePage(-1) }, ic('chevron-left', 12)) : null,
+        ...(protoMode && pages.length > 1 ? pages.map((pg, idx) => h('button', {
+          class: pg.id === p.id ? 'on' : '',
+          title: pg.name || pg.id,
+          onclick: () => selectPrototypePage(pg.id)
+        }, pg.variant ? `方案 ${pg.variant}` : (pg.name || `方案 ${idx + 1}`))) : []),
+        protoMode && pages.length > 1 ? h('button', { title: '下一套方案 (→)', onclick: () => stepPrototypePage(1) }, ic('chevron-right', 12)) : null,
+        !protoMode && pages.length > 1 ? h('select', { onchange: (e) => { state.pageId = e.target.value; render(); } },
           pages.map((pg) => h('option', { value: pg.id, selected: pg.id === state.pageId }, pg.name || pg.id))
         ) : null,
         !p.html ? h('button', { class: side === 'after' ? 'on' : '', onclick: () => { state.interactSide = 'after'; persist(); render(); } }, '改动后') : null,
         !p.html ? h('button', { class: side === 'before' ? 'on' : '', onclick: () => { state.interactSide = 'before'; persist(); render(); } }, '改动前') : null,
         h('button', { title: '重置页面', onclick: () => softReloadInteractFrame() }, ic('rotate', 13)),
-        h('button', { title: '返回画布 (Esc)', onclick: () => setMode('canvas') }, ic('x', 13), '退出')
+        h('button', { title: '返回画布 (Esc)', onclick: () => setMode('canvas') }, ic('x', 13), protoMode ? '并排画布' : '退出')
       ),
       h('div', { class: 'ia-body' },
         h('iframe', { name: `smyw:${side}:${p.id}`, 'data-smyw-frame': side, 'data-smyw-page': p.id, 'data-smyw-interact': '1', src: frameUrl(p, side) })
@@ -5651,7 +5777,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     get state() { return state; },
     get plan() { return PLAN; },
     fitCanvas, zoomAt, setZoom, setMode, setEditing, setPicking, doUndo, doRedo, stepChange,
-    focusArtboard, focusChange, setCompare, toggleShowPanels,
+    focusArtboard, focusChange, setCompare, toggleShowPanels, selectPrototypePage, stepPrototypePage,
     setTab(t) { state.tab = (t === 'canvas' && !hasUiPages()) ? defaultTab() : t; render(); },
     setDiff(on) { state.diffOn = !!on; persist(); postToFrames({ type: 'smyw:set-diff', on: state.diffOn }, 'after'); renderToolbar(); },
     setDim(on) { state.dimOn = !!on; persist(); postToFrames({ type: 'smyw:set-dim', on: state.dimOn }, 'after'); renderToolbar(); },

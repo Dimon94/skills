@@ -79,11 +79,79 @@ function extractHtmlTitle(html, fallback) {
   return m ? m[1].trim() : fallback;
 }
 
-function extractPrototypeVariants(html) {
-  const found = new Set();
-  for (const m of html.matchAll(/data-variant\s*=\s*["']([^"']+)["']/gi)) found.add(m[1].trim());
-  for (const m of html.matchAll(/[?&]variant=([A-Za-z0-9_-]+)/g)) found.add(m[1].trim());
-  return [...found];
+const VARIANT_KEY_RE = /^[A-Za-z0-9_-]{1,32}$/;
+
+function addVariant(map, rawKey, rawLabel) {
+  const key = String(rawKey || '').trim();
+  if (!VARIANT_KEY_RE.test(key)) return;
+  const label = String(rawLabel || '').trim();
+  const prev = map.get(key);
+  if (!prev) {
+    map.set(key, { key, label });
+  } else if (!prev.label && label) {
+    prev.label = label;
+  }
+}
+
+function extractObjectField(objText, fieldNames) {
+  for (const name of fieldNames) {
+    const re = new RegExp(`(?:^|[,{\\s])${name}\\s*:\\s*(['"\`])([^'"\`]+)\\1`);
+    const m = re.exec(objText);
+    if (m) return m[2].trim();
+  }
+  return '';
+}
+
+export function extractPrototypeVariants(html) {
+  const map = new Map();
+  const text = String(html || '');
+
+  const arrayDeclRe = /(?:const|let|var)\s+[A-Za-z0-9_$]*variant[A-Za-z0-9_$]*\s*=\s*\[([\s\S]*?)\]/gi;
+  for (const m of text.matchAll(arrayDeclRe)) {
+    const body = m[1];
+    const objMatches = [...body.matchAll(/\{([^{}]*)\}/g)];
+    if (objMatches.length) {
+      for (const om of objMatches) {
+        const key = extractObjectField(om[1], ['key', 'id', 'value', 'variant']);
+        const label = extractObjectField(om[1], ['name', 'label', 'title']);
+        addVariant(map, key, label);
+      }
+    } else {
+      for (const sm of body.matchAll(/(['"`])([A-Za-z0-9_-]{1,32})\1/g)) {
+        addVariant(map, sm[2], '');
+      }
+    }
+  }
+
+  for (const m of text.matchAll(/<[^>]*\bdata-variant\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
+    const tag = m[0];
+    const labelMatch = /\bdata-(?:variant-label|label)\s*=\s*["']([^"']+)["']/i.exec(tag);
+    addVariant(map, m[1], labelMatch ? labelMatch[1] : '');
+  }
+
+  for (const m of text.matchAll(/[?&]variant=([A-Za-z0-9_-]+(?:\|[A-Za-z0-9_-]+)*)/g)) {
+    for (const part of m[1].split('|')) addVariant(map, part, '');
+  }
+
+  if (map.size < 2) {
+    const includesRe = /\[([^\]]+)\]\.includes\([^)]*variant[^)]*\)/gi;
+    for (const m of text.matchAll(includesRe)) {
+      for (const sm of m[1].matchAll(/(['"`])([A-Za-z0-9_-]{1,32})\1/g)) {
+        addVariant(map, sm[2], '');
+      }
+    }
+  }
+
+  if (map.size < 2) {
+    const switchRe = /switch\s*\([^)]*variant[^)]*\)\s*\{([\s\S]*?)\}/gi;
+    for (const m of text.matchAll(switchRe)) {
+      for (const cm of m[1].matchAll(/\bcase\s+(['"`])([A-Za-z0-9_-]{1,32})\1\s*:/g)) {
+        addVariant(map, cm[2], '');
+      }
+    }
+  }
+
+  return [...map.values()];
 }
 
 function loadPrototypeAdapter(inputPath, emptySpec) {
@@ -126,16 +194,19 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
     baselineInputs.push({ id: baseId, file, sha256: sha256File(full) });
     if (variants.length > 1) {
       for (const v of variants) {
+        const displayName = v.label || `${title} · 方案 ${v.key}`;
         pages.push({
-          id: `${baseId}-${v.toLowerCase()}`,
-          name: `${title} · 变体 ${v}`,
-          path: `/${file}?variant=${encodeURIComponent(v)}`,
+          id: `${baseId}-${v.key.toLowerCase()}`,
+          name: displayName,
+          path: `/${file}?variant=${encodeURIComponent(v.key)}`,
           html: file,
-          variant: v
+          sourceFile: file,
+          variant: v.key,
+          variantLabel: v.label || `方案 ${v.key}`
         });
       }
     } else {
-      pages.push({ id: baseId, name: title, path: `/${file}`, html: file });
+      pages.push({ id: baseId, name: title, path: `/${file}`, html: file, sourceFile: file });
     }
   }
 

@@ -199,6 +199,15 @@ function planLane(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   ledger.model_plans[plan.plan_id].review_scope = last ? { mode: 'incremental', base: last.head, prior: last.digest } : { mode: 'full' };
   const file = reviewResultFile(ledgerPath, '<lane_id>');
   const example = { lane: '<lane_id>', axis: flags.axis, head: '<head>', outcome: 'pass', openFindings: 0 };
+  if (flags.axis === 'verifier') {
+    example.attestation = {
+      parent: '<parent_head>',
+      head: '<head>',
+      charter: { paths: ['<覆盖路径>'], uncovered: [] },
+      artifacts: [{ path: '<trace文件路径>', sha256: '<64位sha256>' }],
+      assertions: { visible: ['<可见状态断言>'], sideEffects: ['<副作用断言或 none: 理由>'] },
+    };
+  }
   if (last) Object.assign(example, { base: last.head, prior: last.digest });
   const scope = last
     ? [`本轮是增量复审：${flags.axis} 轴已审到 ${last.head}。只审 ${last.head}..<head> 的改动，逐条核对上轮 P0/P1 反例及其同类是否关闭；` +
@@ -297,6 +306,27 @@ function reviewAxis(leaf) {
   return leaf.model_route?.key?.match(/^review\.(?:implementation|whole-change)\.(standards|spec|verifier)$/)?.[1];
 }
 
+function verifyAttestationOnDisk(attestation, expectedHead, searchDirs = []) {
+  const shape = lanes.validateAttestationShape(attestation, expectedHead);
+  if (!shape.ok) return shape;
+  for (const art of attestation.artifacts) {
+    const candidates = path.isAbsolute(art.path)
+      ? [art.path]
+      : searchDirs.filter(Boolean).map(dir => path.resolve(dir, art.path));
+    const resolved = candidates.find(p => {
+      try { return fs.statSync(p).isFile(); } catch { return false; }
+    });
+    if (!resolved) return { ok: false, reason: `Execution Trace Artifact 不存在或无法读取：${art.path}` };
+    const bytes = fs.readFileSync(resolved);
+    if (bytes.length === 0) return { ok: false, reason: `Execution Trace Artifact 为空：${art.path}` };
+    const actualSha = crypto.createHash('sha256').update(bytes).digest('hex');
+    if (actualSha !== art.sha256.toLowerCase()) {
+      return { ok: false, reason: `Execution Trace Artifact SHA-256 摘要不匹配：${art.path}` };
+    }
+  }
+  return { ok: true };
+}
+
 // 增量复审的 base 与 prior 以派审时登记的范围为准；结果文件须原样回填，漏写或改写即无效。
 function collectReviews(ledger, lane) {
   const reviews = [], invalidReviews = [], openLeaves = [], owners = {};
@@ -318,10 +348,22 @@ function collectReviews(ledger, lane) {
       invalidReviews.push({ id: leaf.id, axis, file: leaf.result_file, legacy: !leaf.review_scope });
       continue;
     }
+    let verifiedAttestation;
+    if (axis === 'verifier' && record.outcome === 'pass') {
+      const check = verifyAttestationOnDisk(record.attestation, record.head, [path.dirname(leaf.result_file), lane.tree?.path]);
+      if (!check.ok) {
+        invalidReviews.push({ id: leaf.id, axis, file: leaf.result_file, legacy: false, reason: check.reason });
+        continue;
+      }
+      verifiedAttestation = { ...record.attestation, verified: true };
+    }
     threads.add(leaf.thread_id);
     const { head, base, prior, outcome, reason, openFindings } = record;
     const digest = crypto.createHash('sha256').update(fs.readFileSync(leaf.result_file)).digest('hex');
-    reviews.push({ axis, lane: leaf.id, head, base, prior, digest, outcome, reason, openFindings, created_at: leaf.created_at });
+    reviews.push({
+      axis, lane: leaf.id, head, base, prior, digest, outcome, reason, openFindings, created_at: leaf.created_at,
+      ...(verifiedAttestation && { attestation: verifiedAttestation }),
+    });
   }
   return { reviews, invalidReviews, openLeaves, owners };
 }
@@ -783,4 +825,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { runCli, parseArgs, defaultDeps };
+module.exports = { runCli, parseArgs, defaultDeps, verifyAttestationOnDisk };

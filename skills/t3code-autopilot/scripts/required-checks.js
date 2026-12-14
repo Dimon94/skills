@@ -73,7 +73,7 @@ function sha256(text) {
 function parseCoverage(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return { problem: 'coverage.json 不是合法 JSON' }; }
-  const { fingerprint, covers, run, pass, harness = [] } = raw ?? {};
+  const { fingerprint, covers, run, pass, harness = [], deps = [] } = raw ?? {};
   if (typeof fingerprint !== 'string' || !DIGEST.test(fingerprint)) return { problem: 'fingerprint 不是 64 位十六进制摘要；用 required-checks.js fingerprint --skill <名字> 生成' };
   if (!Array.isArray(covers) || !covers.length || covers.some(c => !canonicalPath(c))) {
     return { problem: 'covers 必须是非空的规范仓库相对路径列表（不以 ./ 或 / 开头，不含 .. 或重复斜杠）' };
@@ -81,7 +81,8 @@ function parseCoverage(text) {
   if (!Array.isArray(run) || !run.length || run.some(a => typeof a !== 'string' || !a)) return { problem: 'run 必须是非空参数数组' };
   if (typeof pass !== 'string' || !pass) return { problem: 'pass 必须是末行的固定文本' };
   if (!Array.isArray(harness) || harness.some(c => !canonicalPath(c))) return { problem: 'harness 必须是规范仓库相对路径列表' };
-  return { coverage: { fingerprint, covers, run, pass, harness }, hash: sha256(text) };
+  if (!Array.isArray(deps) || deps.some(c => !canonicalPath(c))) return { problem: 'deps 必须是规范仓库相对路径列表' };
+  return { coverage: { fingerprint, covers, run, pass, harness, deps }, hash: sha256(text) };
 }
 
 function canonicalPath(c) {
@@ -137,6 +138,7 @@ function weakening(repo, baseTree, dir, coverage, changed) {
   if (dropped.length) return `covers 或 harness 缩小：${dropped.join(', ')}`;
   if (JSON.stringify(before.run) !== JSON.stringify(coverage.run)) return 'run 命令被改动';
   if (before.pass !== coverage.pass) return 'pass 文本被改动';
+  if (JSON.stringify(before.deps ?? []) !== JSON.stringify(coverage.deps ?? [])) return 'deps 依赖挂载列表被改动';
   return null;
 }
 
@@ -163,7 +165,7 @@ function solve(repo, base, head) {
     const hits = changed.filter(f => covered(f, coverage.covers));
     const own = changed.filter(f => f.startsWith(`${skill.dir}/`) || covered(f, coverage.harness));
     if (!hits.length && !own.length) continue;
-    const entry = { name: skill.name, hits, run: coverage.run, pass: coverage.pass, coverageHash: hash };
+    const entry = { name: skill.name, hits, run: coverage.run, pass: coverage.pass, deps: coverage.deps, coverageHash: hash };
     const weakened = weakening(repo, before, skill.dir, coverage, changed);
     if (weakened) {
       checks.push({ ...entry, status: 'invalid', reason: `覆盖记录被削弱（${weakened}），需人工确认（Type 1），由人在目标分支单独提交` });
@@ -186,6 +188,15 @@ function execute(repo, head, check, timeoutMs = 30 * 60 * 1000) {
   try {
     const tar = execFileSync('git', ['-C', repo, 'archive', '--format=tar', head], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: BUFFER * 4 });
     execFileSync('tar', ['-xf', '-', '-C', tree], { input: tar, stdio: ['pipe', 'ignore', 'pipe'], maxBuffer: BUFFER });
+    for (const dep of check.deps ?? []) {
+      const clean = dep.endsWith('/') ? dep.slice(0, -1) : dep;
+      const src = path.resolve(repo, clean);
+      const dst = path.join(tree, clean);
+      if (fs.existsSync(dst)) throw new Error(`deps 路径 ${dep} 已存在于归档快照，禁止覆盖已提交内容`);
+      if (!fs.existsSync(src)) throw new Error(`deps 路径 ${dep} 在仓库工作树中不存在`);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.symlinkSync(src, dst);
+    }
     return run(tree, head, check, timeoutMs);
   } finally {
     fs.rmSync(tree, { recursive: true, force: true });

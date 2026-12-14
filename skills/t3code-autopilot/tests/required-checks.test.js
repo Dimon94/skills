@@ -264,3 +264,52 @@ test('两个根目录下同名验证 Skill：拒绝求解', () => {
   r.write('skills/formal-verify-core/SKILL.md', '---\nname: formal-verify-core\n---\n');
   assert.throws(() => solve(r.dir, r.base, r.commit('dup')), /重名/);
 });
+
+test('coverage.json 声明 deps 时可复用未跟踪依赖目录，仍隔离脏源码并防单次改动篡改 deps', () => {
+  const r = repo();
+  const appSkill = '.agents/skills/verify-demo';
+  r.write('.gitignore', 'node_modules/\n');
+  r.write('src/core.js', 'module.exports = 2;\n');
+  r.write(`${appSkill}/SKILL.md`, '---\nname: verify-demo\n---\n');
+  r.write(`${appSkill}/check.js`,
+    'const dep = require("fake-dep"); const v = require(process.cwd() + "/src/core.js"); if (v !== 2 || dep() !== "ok") process.exit(1); console.log("OK");\n');
+  r.commit('init');
+  const covObj = {
+    fingerprint: fingerprint(r.dir, r.git('rev-parse', 'HEAD'), ['src/core.js']),
+    covers: ['src/core.js'],
+    harness: [`${appSkill}/check.js`],
+    deps: ['node_modules'],
+    run: ['node', `${appSkill}/check.js`],
+    pass: 'OK',
+  };
+  r.write(`${appSkill}/coverage.json`, JSON.stringify(covObj, null, 2));
+  const base = r.commit('confirm coverage');
+
+  r.write('node_modules/fake-dep/index.js', 'module.exports = () => "ok";\n');
+  r.write('src/core.js', 'module.exports = 2;\n// comment\n');
+  const head = r.commit('touch covered');
+  r.write(`${appSkill}/coverage.json`, JSON.stringify({
+    ...covObj,
+    fingerprint: fingerprint(r.dir, head, ['src/core.js']),
+  }, null, 2));
+  const head2 = r.commit('refresh fp');
+  // 工作树写入脏破坏，验证 execute 仍跑已提交的 head2 + 挂载 node_modules
+  r.write('src/core.js', 'module.exports = 999;\n');
+
+  const check = only(resolve(r.dir, base, head2));
+  assert.equal(check.status, 'pass', JSON.stringify(check));
+
+  // 单次改动篡改 deps 必须被 Type 1 拦截
+  r.write('src/core.js', 'module.exports = 2;\n');
+  r.write(`${appSkill}/coverage.json`, JSON.stringify({ ...covObj, fingerprint: fingerprint(r.dir, head2, ['src/core.js']), deps: ['node_modules', '.venv'] }, null, 2));
+  const tampered = only(solve(r.dir, head2, r.commit('tamper deps')));
+  assert.equal(tampered.status, 'invalid');
+  assert.match(tampered.reason, /deps/);
+});
+
+test('coverage.json 中非法 deps 路径判定 invalid', () => {
+  const r = verified();
+  const cov = JSON.parse(require('node:fs').readFileSync(require('node:path').join(r.dir, SKILL, 'coverage.json'), 'utf8'));
+  r.write(`${SKILL}/coverage.json`, JSON.stringify({ ...cov, deps: ['../outside'] }, null, 2));
+  assert.equal(only(solve(r.dir, r.base, r.commit('bad deps'))).status, 'invalid');
+});

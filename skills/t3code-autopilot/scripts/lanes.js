@@ -654,6 +654,44 @@ const sameKey = (a, b) => ['head', 'planDigest', 'specLock', 'reviews'].every(k 
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 const isElasticSpec = spec => spec?.elastic === true && !nonempty(spec.planSha) && !nonempty(spec.specSha);
+const COMMIT_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
+const DIGEST_HEX = /^[0-9a-f]{64}$/i;
+const VERIFIER_EXEMPTIONS = new Set(['docs-only', 'legacy-two-axis']);
+
+function validateAttestationShape(att, expectedHead) {
+  if (!att || typeof att !== 'object') return { ok: false, reason: '缺 Verifiable Attestation 对象' };
+  if (!COMMIT_SHA.test(att.parent || '') || !COMMIT_SHA.test(att.head || '')) {
+    return { ok: false, reason: 'attestation.parent 与 attestation.head 必须为完整提交哈希' };
+  }
+  if (expectedHead && att.head !== expectedHead) return { ok: false, reason: `attestation.head (${att.head}) 与当前 head (${expectedHead}) 不一致` };
+  if (att.parent === att.head) return { ok: false, reason: 'attestation.parent 不得与 attestation.head 相同' };
+  const paths = att.charter?.paths;
+  if (!Array.isArray(paths) || !paths.length || !paths.every(nonempty)) {
+    return { ok: false, reason: 'Session Charter 须列出至少一条已覆盖路径 (charter.paths)' };
+  }
+  const uncovered = att.charter?.uncovered ?? [];
+  if (!Array.isArray(uncovered) || uncovered.some(u => !nonempty(u?.item) || !nonempty(u?.reason))) {
+    return { ok: false, reason: 'charter.uncovered 每项须包含非空 item 与 reason' };
+  }
+  if (!Array.isArray(att.artifacts) || !att.artifacts.length ||
+      att.artifacts.some(a => !nonempty(a?.path) || !DIGEST_HEX.test(a?.sha256 || ''))) {
+    return { ok: false, reason: 'Execution Trace Artifact 列表为空或含非法 path / 64 位 sha256' };
+  }
+  const visible = att.assertions?.visible;
+  const sideEffects = att.assertions?.sideEffects;
+  if (!Array.isArray(visible) || !visible.length || !visible.every(nonempty)) {
+    return { ok: false, reason: 'attestation.assertions.visible 须含至少一条可见状态断言' };
+  }
+  if (!Array.isArray(sideEffects) || !sideEffects.length || !sideEffects.every(nonempty)) {
+    return { ok: false, reason: 'attestation.assertions.sideEffects 须含至少一条副作用断言（无副作用请显式写 none: <reason>）' };
+  }
+  return { ok: true };
+}
+
+function hasVerifierExemption(spec) {
+  const ex = spec?.verifierExemption;
+  return Boolean(ex && VERIFIER_EXEMPTIONS.has(ex.kind) && nonempty(ex.reason));
+}
 
 function evidenceKey(facts) {
   const { spec, treeHead, verdict, reviews } = facts;
@@ -713,10 +751,16 @@ function reviewBlocks(facts, add, submit) {
   const verifierCurrent = reviews.filter(r => r.axis === 'verifier' && r.head === treeHead);
   if (verifierCurrent.length > 0) {
     const [record] = verifierCurrent;
-    if (verifierCurrent.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || record.outcome !== 'pass' || !reviewChain(reviews, record)) {
-      add('review', 'verifier 需要唯一的当前提交独立验真、零未处理 P0/P1、通过结论，增量复审须经 base 接回整段验真', 'review',
-        `按 verifier Review lane 的 result_file 补齐当前 head 的 JSON 结论，再运行 ${submit}`);
+    const attCheck = validateAttestationShape(record.attestation, treeHead);
+    const attVerified = attCheck.ok && record.attestation?.verified !== false;
+    if (verifierCurrent.length !== 1 || !nonempty(record.lane) || record.openFindings !== 0 || record.outcome !== 'pass' || !reviewChain(reviews, record) || !attVerified) {
+      const detail = !attCheck.ok ? `（${attCheck.reason}）` : record.attestation?.verified === false ? '（磁盘 Execution Trace Artifact 核验失败）' : '';
+      add('review', `verifier 需要唯一的当前提交独立验真、零未处理 P0/P1、通过结论与有效 Verifiable Attestation${detail}，增量复审须经 base 接回整段验真`, 'review',
+        `按 verifier Review lane 的 result_file 补齐当前 head 的 JSON 结论与 Verifiable Attestation，再运行 ${submit}`);
     }
+  } else if (isElasticSpec(spec) && !hasVerifierExemption(spec)) {
+    add('review', '弹性 Spec 要求当前 head 的独立 verifier 实证（Verifiable Attestation）；禁止静默回退旧双轴，仅 docs-only/legacy-two-axis 豁免须显式声明 verifierExemption', 'review',
+      `为当前 head 派发独立 verifier 并提交 Verifiable Attestation，再运行 ${submit}`);
   } else {
     for (const axis of ['standards', 'spec']) {
       const current = reviews.filter(r => r.axis === axis && r.head === treeHead);
@@ -734,12 +778,12 @@ function reviewBlocks(facts, add, submit) {
     }
   }
   const hasVerifier = verifierCurrent.length > 0;
-  for (const { id, axis, file, legacy } of facts.invalidReviews) {
+  for (const { id, axis, file, legacy, reason } of facts.invalidReviews) {
     const axisCovered = axis ? reviews.some(record => record.axis === axis && record.head === treeHead) : !file;
     if ((!file || legacy) && (hasVerifier || axisCovered)) continue;
     const fix = file ? `由当前 head 的独立审查者补正 result_file ${shellArg(file, 'RESULT_FILE')}`
       : `为当前 head 登记独立 ${axis} Review lane，填写其 result_file`;
-    add('review', `Review ${id} 缺可核实的结果文件`, 'review', `${fix}，再运行 ${submit}`);
+    add('review', `Review ${id} 缺可核实的结果文件${reason ? `（${reason}）` : ''}`, 'review', `${fix}，再运行 ${submit}`);
   }
 }
 
@@ -846,7 +890,7 @@ function decide(lane, target, facts) {
 }
 
 module.exports = {
-  axisRounds,
+  axisRounds, validateAttestationShape,
   decide, digest, evidenceKey, sameKey, STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_SPEC_ALIGN_REPLIES, MAX_SPEC_ALIGN_STALLS, ESCALATION_KINDS,
   isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
   recordHandoff, ackHandoff, readWake, validTimestamp, recordStalledDelivery, topCallbackPrompt, canHandoff,

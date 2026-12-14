@@ -164,6 +164,14 @@ test('autopilot CLI 透传 decisions / topology，model-routing 支持 verifier 
 
     // lanes.evaluateMmfGate：单轴 verifier 在当前 head 上 pass 且 0 openFindings 时不要求旧双轴 standards/spec
     const head = '1'.repeat(40);
+    const parent = '2'.repeat(40);
+    const validAttestation = {
+      parent,
+      head,
+      charter: { paths: ['S1: 主路径'], uncovered: [] },
+      artifacts: [{ path: 'trace.json', sha256: 'f'.repeat(64) }],
+      assertions: { visible: ['界面显示已停止'], sideEffects: ['decisions.tsv 新增一行'] },
+    };
     const spec = { version: 1, planSha: 'a'.repeat(64), specSha: 'b'.repeat(64), tickets: ['DD-1'], mode: 'waived', scenarios: ['S1'] };
     const lane = {
       id: 'mmf-1', stage: 'mmf', tag: 'MMF', issue: 'DD-1', tree: dir,
@@ -181,7 +189,7 @@ test('autopilot CLI 透传 decisions / topology，model-routing 支持 verifier 
       manifest: { tickets: ['DD-1'], mode: 'waived' },
       verdict: { verdict: 'pass', head, planDigest: 'c'.repeat(64), gaps: [], scenarios: [{ id: 'S1' }], checks: [] },
       requiredChecks: [],
-      reviews: [{ axis: 'verifier', lane: 'rev-v1', head, outcome: 'pass', openFindings: 0, created_at: '2026-12-13T11:59:00Z' }],
+      reviews: [{ axis: 'verifier', lane: 'rev-v1', head, outcome: 'pass', openFindings: 0, attestation: validAttestation, created_at: '2026-12-13T11:59:00Z' }],
       invalidReviews: [],
       compare: { file: path.join(dir, 'compare.json'), version: 1, sha256: 'd'.repeat(64) },
     };
@@ -197,7 +205,304 @@ test('autopilot CLI 透传 decisions / topology，model-routing 支持 verifier 
     const elasticDecision = lanes.decide(lane, 'awaiting_merge', elasticFacts);
     assert.equal(elasticDecision.kind, 'advance', JSON.stringify(elasticDecision));
     assert.equal(elasticDecision.delivery.key.specLock, `elastic:${'e'.repeat(64)}`);
+
+    // 负向用例 1：verifier 缺 Verifiable Attestation 必须 block
+    const noAtt = lanes.decide(lane, 'awaiting_merge', {
+      ...elasticFacts,
+      reviews: [{ axis: 'verifier', lane: 'rev-v1', head, outcome: 'pass', openFindings: 0, created_at: '2026-12-13T11:59:00Z' }],
+    });
+    assert.equal(noAtt.kind, 'blocked');
+    assert.ok(noAtt.blocks.some((b) => b.gate === 'review' && /Verifiable Attestation|attestation/i.test(b.missing)));
+
+    // 负向用例 2：attestation 缺副作用断言或 artifact sha256 非法或 parent === head 均必须 block
+    for (const badAtt of [
+      { ...validAttestation, parent: head },
+      { ...validAttestation, head: '3'.repeat(40) },
+      { ...validAttestation, charter: { paths: [], uncovered: [] } },
+      { ...validAttestation, artifacts: [{ path: 'trace.json', sha256: 'not-a-sha' }] },
+      { ...validAttestation, assertions: { visible: ['ok'], sideEffects: [] } },
+    ]) {
+      const bad = lanes.decide(lane, 'awaiting_merge', {
+        ...elasticFacts,
+        reviews: [{ axis: 'verifier', lane: 'rev-v1', head, outcome: 'pass', openFindings: 0, attestation: badAtt, created_at: '2026-12-13T11:59:00Z' }],
+      });
+      assert.equal(bad.kind, 'blocked', JSON.stringify(badAtt));
+    }
+
+    // 负向用例 3：弹性 Spec 无 verifier 且无显式豁免时，禁止静默回退旧双轴 standards/spec
+    const twoAxisReviews = [
+      { axis: 'standards', lane: 'rev-st', head, outcome: 'pass', openFindings: 0, created_at: '2026-12-13T11:58:00Z' },
+      { axis: 'spec', lane: 'rev-sp', head, outcome: 'pass', openFindings: 0, created_at: '2026-12-13T11:59:00Z' },
+    ];
+    const twoAxisVerdict = {
+      ...facts.verdict,
+      checks: [{ name: 'Standards', status: 'pass' }, { name: 'Spec', status: 'pass' }],
+    };
+    const silentFallback = lanes.decide(lane, 'awaiting_merge', {
+      ...elasticFacts,
+      verdict: twoAxisVerdict,
+      reviews: twoAxisReviews,
+    });
+    assert.equal(silentFallback.kind, 'blocked');
+    assert.ok(silentFallback.blocks.some((b) => b.gate === 'review' && /verifier|静默回退/i.test(b.missing)));
+
+    // 显式声明 docs-only verifierExemption 时允许走旧双轴兼容轨道；pure-library 不可豁免（须走公开 API 实证）
+    const pureLibExempt = lanes.decide(lane, 'awaiting_merge', {
+      ...elasticFacts,
+      spec: { ...elasticFacts.spec, verifierExemption: { kind: 'pure-library', reason: '试图跳过公开 API 实证' } },
+      verdict: twoAxisVerdict,
+      reviews: twoAxisReviews,
+    });
+    assert.equal(pureLibExempt.kind, 'blocked');
+
+    const explicitExempt = lanes.decide(lane, 'awaiting_merge', {
+      ...elasticFacts,
+      spec: { ...elasticFacts.spec, verifierExemption: { kind: 'docs-only', reason: '纯文档改动无运行态产品' } },
+      verdict: twoAxisVerdict,
+      reviews: twoAxisReviews,
+    });
+    assert.equal(explicitExempt.kind, 'advance', JSON.stringify(explicitExempt));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('autopilot.verifyAttestationOnDisk 核验 Execution Trace Artifact 存在、非空且 SHA-256 匹配', () => {
+  const { verifyAttestationOnDisk } = require('../scripts/autopilot.js');
+  const dir = tempDir('att-disk');
+  try {
+    const head = '1'.repeat(40);
+    const parent = '2'.repeat(40);
+    const traceFile = path.join(dir, 'trace.json');
+    const content = Buffer.from(JSON.stringify({ steps: [{ action: 'click', ok: true }] }));
+    fs.writeFileSync(traceFile, content);
+    const sha = require('node:crypto').createHash('sha256').update(content).digest('hex');
+
+    const okAtt = {
+      parent,
+      head,
+      charter: { paths: ['S1'], uncovered: [] },
+      artifacts: [{ path: 'trace.json', sha256: sha }],
+      assertions: { visible: ['ok'], sideEffects: ['none: read-only check'] },
+    };
+    assert.equal(verifyAttestationOnDisk(okAtt, head, [dir]).ok, true);
+
+    // 篡改内容后必须失败
+    fs.writeFileSync(traceFile, 'tampered');
+    const tampered = verifyAttestationOnDisk(okAtt, head, [dir]);
+    assert.equal(tampered.ok, false);
+    assert.match(tampered.reason, /sha256|摘要/i);
+
+    // 空文件必须失败
+    fs.writeFileSync(traceFile, '');
+    const emptySha = require('node:crypto').createHash('sha256').update('').digest('hex');
+    const emptyRes = verifyAttestationOnDisk({ ...okAtt, artifacts: [{ path: 'trace.json', sha256: emptySha }] }, head, [dir]);
+    assert.equal(emptyRes.ok, false);
+    assert.match(emptyRes.reason, /空/);
+
+    // 不存在的文件必须失败
+    const missing = verifyAttestationOnDisk({ ...okAtt, artifacts: [{ path: 'missing.json', sha256: sha }] }, head, [dir]);
+    assert.equal(missing.ok, false);
+    assert.match(missing.reason, /不存在|无法读取/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('E2E: 双槽 Ephemeral Environment 差分验真 → Verifiable Attestation + smyw audit 挂载 + Mutant 负向报红', async () => {
+  const net = require('node:net');
+  const http = require('node:http');
+  const crypto = require('node:crypto');
+  const { spawn, spawnSync } = require('node:child_process');
+  const { verifyAttestationOnDisk } = require('../scripts/autopilot.js');
+  const lanes = require('../scripts/lanes.js');
+  const { resolve: resolveRequired, fingerprint } = require('../scripts/required-checks.js');
+
+  const freePort = () => new Promise((res, rej) => {
+    const s = net.createServer();
+    s.unref();
+    s.on('error', rej);
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); });
+  });
+  const getJson = (port, urlPath) => new Promise((res, rej) => {
+    http.get({ host: '127.0.0.1', port, path: urlPath }, (r) => {
+      let body = '';
+      r.on('data', (c) => { body += c; });
+      r.on('end', () => res(JSON.parse(body)));
+    }).on('error', rej);
+  });
+
+  const repo = tempDir('e2e-verifiable');
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+  const write = (rel, text) => {
+    const p = path.join(repo, rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text);
+  };
+  const slots = [];
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'e2e@example.com');
+    git('config', 'user.name', 'E2E');
+
+    const appSource = (ver) => `
+      const http = require('node:http');
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const port = Number(process.env.VERIFY_PORT || 0);
+      const dataDir = process.env.VERIFY_DATA_DIR || process.cwd();
+      fs.mkdirSync(dataDir, { recursive: true });
+      const srv = http.createServer((req, res) => {
+        const logFile = path.join(dataDir, 'events.log');
+        fs.appendFileSync(logFile, '${ver}:' + req.url + '\\n');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ version: '${ver}', slot: process.env.VERIFY_SLOT }));
+      });
+      if (require.main === module) srv.listen(port, '127.0.0.1', () => console.log('READY:' + port));
+      module.exports = { version: '${ver}' };
+    `;
+    const skillDir = '.agents/skills/verify-miniapp';
+    write('app.js', appSource('v1'));
+    write(`${skillDir}/SKILL.md`, '---\nname: verify-miniapp\n---\n');
+    write(`${skillDir}/check.js`,
+      'const app = require(process.cwd() + "/app.js"); if (app.version !== "v2") { console.log("VERIFY: FAIL"); process.exit(1); } console.log("VERIFY: PASS");\n');
+    git('add', '-A');
+    git('commit', '-qm', 'parent v1');
+    const parentSha = git('rev-parse', 'HEAD');
+
+    write('app.js', appSource('v2'));
+    git('add', 'app.js');
+    git('commit', '-qm', 'head v2');
+    const headSha = git('rev-parse', 'HEAD');
+
+    const cov = {
+      fingerprint: fingerprint(repo, headSha, ['app.js']),
+      covers: ['app.js'],
+      harness: [`${skillDir}/check.js`],
+      run: ['node', `${skillDir}/check.js`],
+      pass: 'VERIFY: PASS',
+    };
+    write(`${skillDir}/coverage.json`, JSON.stringify(cov, null, 2));
+    git('add', '-A');
+    git('commit', '-qm', 'confirm coverage');
+    const verifiedHead = git('rev-parse', 'HEAD');
+
+    // 双槽位 Ephemeral Environment 并排拉起 parent 与 head
+    const startSlot = async (slot, sha) => {
+      const slotDir = path.join(repo, `.ephemeral-${slot}`);
+      const dataDir = path.join(slotDir, 'data');
+      fs.mkdirSync(dataDir, { recursive: true });
+      const appFile = path.join(slotDir, 'app.js');
+      fs.writeFileSync(appFile, git('show', `${sha}:app.js`));
+      const port = await freePort();
+      const child = spawn(process.execPath, [appFile], {
+        detached: true,
+        env: { ...process.env, VERIFY_SLOT: slot, VERIFY_PORT: String(port), VERIFY_DATA_DIR: dataDir },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      await new Promise((res, rej) => {
+        const t = setTimeout(() => rej(new Error(`slot ${slot} start timeout`)), 3000);
+        child.stdout.on('data', (d) => { if (String(d).includes('READY:')) { clearTimeout(t); res(); } });
+        child.on('exit', (c) => { clearTimeout(t); rej(new Error(`slot ${slot} exited ${c}`)); });
+      });
+      return { slot, port, slotDir, dataDir, pid: child.pid };
+    };
+
+    const sParent = await startSlot('parent', parentSha);
+    const sHead = await startSlot('head', verifiedHead);
+    slots.push(sParent, sHead);
+
+    const [visParent, visHead] = await Promise.all([getJson(sParent.port, '/status'), getJson(sHead.port, '/status')]);
+    const sideParent = fs.readFileSync(path.join(sParent.dataDir, 'events.log'), 'utf8').trim();
+    const sideHead = fs.readFileSync(path.join(sHead.dataDir, 'events.log'), 'utf8').trim();
+
+    const auditDir = tempDir('e2e-audit');
+    const traceFile = path.join(auditDir, 'trace.json');
+    const tracePayload = Buffer.from(JSON.stringify({
+      parent: { sha: parentSha, visible: visParent, sideEffect: sideParent },
+      head: { sha: verifiedHead, visible: visHead, sideEffect: sideHead },
+    }, null, 2));
+    fs.writeFileSync(traceFile, tracePayload);
+    const traceSha = crypto.createHash('sha256').update(tracePayload).digest('hex');
+
+    // 进程组清理后确认双进程已停且证据仍存留
+    for (const s of slots) {
+      try { process.kill(-s.pid, 'SIGTERM'); } catch {}
+      fs.rmSync(s.slotDir, { recursive: true, force: true });
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    for (const s of slots) {
+      let alive = true;
+      try { process.kill(s.pid, 0); } catch { alive = false; }
+      assert.equal(alive, false, `slot ${s.slot} process leaked`);
+    }
+    assert.ok(fs.existsSync(traceFile));
+    assert.equal(git('status', '--porcelain'), '');
+
+    // 写入 decisions.tsv 并由 smyw --adapter audit --check 零错误校验
+    const tsvPath = path.join(auditDir, 'decisions.tsv');
+    appendDecision(tsvPath, {
+      slice: 'MMF-1',
+      decision: 'parent vs head 差分验真通过',
+      status: 'pass',
+      reason: 'v1→v2 可见输出与落盘副作用均一致',
+      evidence: 'trace.json',
+    });
+    const smywServe = path.resolve(__dirname, '../../smyw/scripts/serve.mjs');
+    const smywCheck = spawnSync(process.execPath, [smywServe, tsvPath, '--adapter', 'audit', '--check'], { encoding: 'utf8' });
+    assert.equal(smywCheck.status, 0, smywCheck.stderr || smywCheck.stdout);
+
+    // 通过 Verifiable Attestation 磁盘核验与 lanes.decide 弹性 Spec 准入
+    const attestation = {
+      parent: parentSha,
+      head: verifiedHead,
+      charter: { paths: ['GET /status: parent(v1) vs head(v2)'], uncovered: [] },
+      artifacts: [{ path: 'trace.json', sha256: traceSha }],
+      assertions: { visible: ['parent=v1, head=v2'], sideEffects: ['events.log 隔离写入各自数据目录'] },
+    };
+    const diskCheck = verifyAttestationOnDisk(attestation, verifiedHead, [auditDir]);
+    assert.equal(diskCheck.ok, true, JSON.stringify(diskCheck));
+
+    const gateDecision = lanes.decide(
+      { id: 'mmf-e2e', stage: 'mmf', tag: 'MMF', issue: 'DD-1', tree: repo, dispatch: { spec: 'DD-1', waves: [['DD-1']] } },
+      'awaiting_merge',
+      {
+        now: '2026-12-13T12:00:00Z',
+        spec: { elastic: true, mode: 'waived', tickets: ['DD-1'], scenarios: ['S1'], specDigest: 'e'.repeat(64) },
+        waves: [['DD-1']],
+        branch: 'feat/dd-1',
+        epicKey: 'DD-999',
+        treeHead: verifiedHead,
+        dispatchPending: [],
+        openLeaves: [],
+        manifest: { tickets: ['DD-1'], mode: 'waived' },
+        verdict: { verdict: 'pass', head: verifiedHead, planDigest: 'c'.repeat(64), gaps: [], scenarios: [{ id: 'S1' }], checks: [] },
+        requiredChecks: [],
+        reviews: [{ axis: 'verifier', lane: 'rev-e2e', head: verifiedHead, outcome: 'pass', openFindings: 0, attestation: { ...attestation, verified: true }, created_at: '2026-12-13T11:59:00Z' }],
+        invalidReviews: [],
+        compare: null,
+      },
+    );
+    assert.equal(gateDecision.kind, 'advance', JSON.stringify(gateDecision));
+
+    // Mutant 负向证明：破坏 app.js 行为并刷新指纹后，required-checks.js 必须确定性 fail
+    write('app.js', appSource('mutant-broken'));
+    git('add', 'app.js');
+    git('commit', '-qm', 'inject mutant');
+    const mutantSha = git('rev-parse', 'HEAD');
+    write(`${skillDir}/coverage.json`, JSON.stringify({ ...cov, fingerprint: fingerprint(repo, mutantSha, ['app.js']) }, null, 2));
+    git('add', `${skillDir}/coverage.json`);
+    git('commit', '-qm', 'refresh fp for mutant');
+    const mutantHead = git('rev-parse', 'HEAD');
+    const mutantRes = resolveRequired(repo, verifiedHead, mutantHead);
+    assert.equal(mutantRes.checks.length, 1);
+    assert.equal(mutantRes.checks[0].status, 'fail', JSON.stringify(mutantRes.checks[0]));
+
+    fs.rmSync(auditDir, { recursive: true, force: true });
+  } finally {
+    for (const s of slots) {
+      try { process.kill(-s.pid, 'SIGKILL'); } catch {}
+    }
+    fs.rmSync(repo, { recursive: true, force: true });
   }
 });

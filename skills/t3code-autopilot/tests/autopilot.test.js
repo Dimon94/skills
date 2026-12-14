@@ -2109,7 +2109,19 @@ test('独立 MMF（--epic 与 --issue 相同）在 spec_signoff 放行后可直�
 
 function reviewRound(h, id, axis, record, extra = []) {
   const finish = h.leaf('review', id, axis, ...extra);
-  write(`${path.resolve(h.ledger)}.${id}.json`, { lane: id, axis, outcome: 'block', openFindings: 1, ...record });
+  const payload = { lane: id, axis, outcome: 'block', openFindings: 1, ...record };
+  if (axis === 'verifier' && payload.outcome === 'pass' && !('attestation' in record)) {
+    const traceFile = `${path.resolve(h.ledger)}.${id}.trace.json`;
+    write(traceFile, { parent: '2'.repeat(40), head: payload.head, steps: [{ action: 'verify', ok: true }] });
+    payload.attestation = {
+      parent: '2'.repeat(40),
+      head: payload.head,
+      charter: { paths: ['S1: 主路径'], uncovered: [] },
+      artifacts: [{ path: path.basename(traceFile), sha256: digestOf(traceFile) }],
+      assertions: { visible: ['结果符合预期'], sideEffects: ['none: test fixture'] },
+    };
+  }
+  write(`${path.resolve(h.ledger)}.${id}.json`, payload);
   finish();
 }
 

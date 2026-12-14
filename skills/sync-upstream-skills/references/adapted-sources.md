@@ -48,6 +48,7 @@ Provenance registry for repo-owned skills adapted from upstream sources. Used st
 | interrogate | cursor/plugins | `pstack/skills/interrogate` | `67f6abcbeaa4b549c30f7fd7074424b3f747dcab` | <https://github.com/cursor/plugins/blob/67f6abcbeaa4b549c30f7fd7074424b3f747dcab/pstack/skills/interrogate/SKILL.md> |
 | figure-it-out | cursor/plugins | `pstack/skills/figure-it-out` | `67f6abcbeaa4b549c30f7fd7074424b3f747dcab` | <https://github.com/cursor/plugins/blob/67f6abcbeaa4b549c30f7fd7074424b3f747dcab/pstack/skills/figure-it-out/SKILL.md> |
 | no-prose | cursor/plugins | `pstack/skills/no-prose` | `67f6abcbeaa4b549c30f7fd7074424b3f747dcab` | <https://github.com/cursor/plugins/blob/67f6abcbeaa4b549c30f7fd7074424b3f747dcab/pstack/skills/no-prose/SKILL.md> |
+| recall | cursor/plugins | `pstack/skills/recall` | `67f6abcbeaa4b549c30f7fd7074424b3f747dcab` | <https://github.com/cursor/plugins/blob/67f6abcbeaa4b549c30f7fd7074424b3f747dcab/pstack/skills/recall/SKILL.md> |
 | vercel-react-best-practices | vercel-labs/agent-skills | `skills/react-best-practices` | `5a37a6329fbad3666c3207392a6a7c0110e92efb` | <https://github.com/vercel-labs/agent-skills/blob/5a37a6329fbad3666c3207392a6a7c0110e92efb/skills/react-best-practices/SKILL.md> |
 | supabase-postgres-best-practices | supabase/agent-skills | `skills/supabase-postgres-best-practices` | `c9be0e931b7930f7d02126d04774d904c381e7d7` | <https://github.com/supabase/agent-skills/blob/c9be0e931b7930f7d02126d04774d904c381e7d7/skills/supabase-postgres-best-practices/SKILL.md> |
 

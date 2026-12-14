@@ -172,6 +172,7 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | Cross-Judge and Ablation experiments (prevent leakage, remove position bias) | Follow `playbooks/eval.md` |
 | Audit and compress agent Prose prompts (sink deterministic logic into code) | `no-prose` (user-invoked) |
 | Quick catch-up summary of session progress and pending decisions after time away | `ketchup` (user-invoked) |
+| Reconstruct recent working context across chat history, live state, and shared record ("where did I leave off") | `recall` (user-invoked) |
 | TypeScript / TSX best practices | `typescript-best-practices` |
 | Design disagreements decidable by running code (behavior, timing, state model, UI structure) | `prototype` (for open-ended UI, produce a moodboard first, then side-by-side variants) |
 | Zero-ceremony visual and decision review (UI prototypes, `/statechart`, `decisions.tsv` morning audit, or legacy `plan.json`) | `smyw` (`--adapter prototype\|statechart\|audit\|plan`) |

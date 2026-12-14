@@ -1,123 +1,87 @@
-# 合入收尾合同
+# Merge Closeout Contract
 
-`git-push-pr`、`git-rebase-main` 与 `gh-merge-pr` 在推进前执行预览门。
-`git-rebase-main` 与 `gh-merge-pr` 绑定任务时读取第 1 节，合入及最小验证成功后核验预览附件，再执行第 2–5 节。
-本文件拥有预览附件、直接 Issue、源分支和本次临时工作树的收尾规则。调用方提供落地证据。
+`git-push-pr`, `git-rebase-main`, and `gh-merge-pr` run the Preview Gate before advancing.
+`git-rebase-main` and `gh-merge-pr` read section 1 when binding the task, verify preview attachments after the merge and minimal verification succeed, and then execute sections 2–5.
+This file owns the closeout rules for preview attachments, direct issues, source branches, and temporary worktrees created in this run. Callers supply the landing evidence.
 
-## 预览门
+## Preview Gate
 
-- **单层确认不重复**：所有任务（含 [T3Code Autopilot](../../t3code-autopilot/SKILL.md#3-分诊) 调度的 MMF）合入前一律走下列预览门人工确认；同一已审 head 已在当前对比页或变更预览取得用户确认且代码未变化时，直接复用该次确认结果，不在推送与合并间重复索取第二次确认。
-- 关联 Spec 有 `Preview:` 锁定行时，在推送 PR 分支、合并 PR 或快进本地 `main` 前调用
-  [`spec-preview`](../../spec-preview/SKILL.md) 的
-  `compare <repo> <issue> <version> <sha256> <as-built-file> <verdicts-json>`。
-  版本与 SHA-256 取自锁定行，逐项结论取自 code-review 的 Spec 轴。
-  收到 `MissingEvidence` 时补齐证据。收到 `PreviewLockMismatch` 时重新核对锁定行。
-  两种情况均暂停推进。生成后用 smyw `serve.mjs` 打开返回的 `compare/plan.json` 交给需求作者，
-  由需求作者在页面上明确接受偏差、缺失或计划外改动，或退回。等用户明确确认当前对比页后再推送或合入。
-  用户退回时继续实现，重新生成对比页并交回确认。
-  合入后，在第 2 步关闭直接 Issue 前，通过 Linear MCP 把 `compare/plan-v<N>.json`（确认版）和
-  `compare/plan.json`（实现版）附到 Spec Issue。下载两份附件后，运行
-  `node <git-rebase-main>/scripts/closeout-preview.mjs <repo> <issue> <files-json>`。
-  [收尾脚本](../scripts/closeout-preview.mjs)核对附件字节后删除本地预览目录。
-  `files-json` 是两个下载路径组成的 JSON 数组，顺序任意。上传、读回或核验失败时记 `BLOCKED`，保留本地目录。
-  需要追溯时，从 Spec Issue 下载两份附件，调用 `restore <repo> <issue> <files-json>` 重建 `compare/plan.json`。
-- 无 `Preview:` 锁定行时，在推送 PR 分支、合并 PR 或快进本地 `main` 前调用 [`spec-preview`](../../spec-preview/SKILL.md)
-  的 `delta <repo> <issue> <items-json>`。页面和节点附改前、改后截图。流程和后端附
-  两侧的代码坐标。bug 修复另附改前失败、改后通过的检查输出。
-  收到 `MissingEvidence` 时补齐证据，暂停合入。生成后用 smyw `serve.mjs` 打开返回的 `plan.json` 交给用户。
-  等用户明确确认当前预览后再合入或推送。用户退回时继续实现，更新预览并重新提交确认。
-  合入后在第 2 步关闭直接 Issue 前，把 `plan-v1.json` 附到该 Issue，下载附件并核对
-  字节一致，再删除本地预览目录。附件上传或读回失败时记 `BLOCKED`，保留本地预览目录。
-- **合入后刷新 As-Built UI Baseline**：代码合入主干后、在第 2 步关闭直接 Issue 前，若目标仓库存在 `DESIGN.md`（单应用仓根，或仓根 `AGENTS.md` 的 `设计基线：` 指针），运行 [`spec-preview`](../../spec-preview/SKILL.md) 的 `refresh-design [app-dir]` 刷新现状坐标区块并逐字节保留「视觉与交互约束」节，随后通过 `checkDesignBaseline` 零悬空引用校验。刷新或校验报 `DesignBaselineError` 时记 `BLOCKED`，保留现场并停止后续关闭动作。
+- **Single-layer confirmation without duplicates**: Every task (including MMFs scheduled by [T3Code Autopilot](../../t3code-autopilot/SKILL.md#3-triage)) must pass the human confirmation Preview Gate below before merging. If the same reviewed head already received user confirmation on the current comparison page or change preview and the code has not changed, reuse that confirmation directly without asking a second time between push and merge.
+- When the linked Spec has a `Preview:` lock line, before pushing the PR branch, merging the PR, or fast-forwarding local `main`, invoke [`spec-preview`](../../spec-preview/SKILL.md) with `compare <repo> <issue> <version> <sha256> <as-built-file> <verdicts-json>`.
+  Take the version and SHA-256 from the lock line and the per-item verdicts from `code-review`'s Spec axis.
+  On `MissingEvidence`, supply the missing evidence. On `PreviewLockMismatch`, re-verify the lock line.
+  Pause advancement in both cases. Once generated, open the returned `compare/plan.json` with smyw `serve.mjs` for the requirement author, who explicitly accepts deviations, omissions, or unplanned changes on the page—or sends it back. Wait for explicit confirmation of the current comparison page before pushing or merging.
+  If sent back, continue implementation, regenerate the comparison page, and resubmit for confirmation.
+  After merging and before closing direct issues in step 2, attach `compare/plan-v<N>.json` (confirmed) and `compare/plan.json` (as-built) to the Spec Issue via Linear MCP. Download both attachments and run `node <git-rebase-main>/scripts/closeout-preview.mjs <repo> <issue> <files-json>`.
+  The [closeout script](../scripts/closeout-preview.mjs) verifies attachment bytes and removes the local preview directory.
+  `files-json` is a JSON array of the two downloaded paths in any order. On upload, Read-Back, or verification failure, record `BLOCKED` and keep the local directory.
+  For traceability, download both attachments from the Spec Issue and run `restore <repo> <issue> <files-json>` to rebuild `compare/plan.json`.
+- When there is no `Preview:` lock line, before pushing the PR branch, merging the PR, or fast-forwarding local `main`, invoke [`spec-preview`](../../spec-preview/SKILL.md) with `delta <repo> <issue> <items-json>`. Attach before/after screenshots for pages and UI nodes, before/after code coordinates for flows and backend changes, and before-fail / after-pass check output for bug fixes.
+  On `MissingEvidence`, supply the missing evidence and pause merging. Once generated, open the returned `plan.json` with smyw `serve.mjs` for the user.
+  Wait for explicit user confirmation of the current preview before merging or pushing. If sent back, continue implementation, update the preview, and resubmit for confirmation.
+  After merging and before closing direct issues in step 2, attach `plan-v1.json` to that issue, download the attachment and verify byte parity, then remove the local preview directory. On upload or Read-Back failure, record `BLOCKED` and keep the local preview directory.
+- **Post-merge As-Built UI Baseline refresh**: After code lands on mainline and before closing direct issues in step 2, if the target repo has a `DESIGN.md` (single-app repo root, or a `设计基线：` pointer in repo-root `AGENTS.md`), run [`spec-preview`](../../spec-preview/SKILL.md) `refresh-design [app-dir]` to refresh the as-built coordinates section while preserving the `## 视觉与交互约束` section byte-for-byte, then pass `checkDesignBaseline` zero-dangling-reference verification. If refresh or verification throws `DesignBaselineError`, record `BLOCKED`, preserve the workspace, and stop subsequent closeout actions.
 
-## 1. 固定收尾范围
+## 1. Pin Closeout Scope
 
-用户要求执行完整合入流程时，收尾属于同一次任务授权；沿用会话中已有授权，不逐步重复
-索取。仅 Review 或仅同步分支的请求保持原范围。项目另有确认口令或权限要求时遵从其要求，
-缺少授权的对象记 `BLOCKED` 并点名所需授权。
+When the user requests the full merge workflow, closeout is covered by the same task authorization; reuse existing session authorization instead of asking step by step. Review-only or branch-sync-only requests stay within their original scope. Honor any project-specific confirmation passphrases or permission requirements; mark any unauthorized object `BLOCKED` and name the required authorization.
 
-建立对象清单，删除后仍能从主工作区访问它：
+Build an object inventory accessible from the Main Worktree even after temporary trees are deleted:
 
-- 直接 Issue 的 tracker、仓库或项目、ID、验收标准。来自用户绑定的任务或 PR 的明确关闭
-  关系（`Closes` / `Fixes` / `Resolves` 及其变体），核对正文与平台关联，保留跨仓库身份。
-  Parent、sibling、blocker 和仅被提及的 Issue 保持只读。关系不明记 `Unknown`，阻断收尾。
-- 本地源分支与预期 HEAD、源远端及其仓库 URL 与远端预期 HEAD；目标分支、落地 HEAD 和包含关系。
-  两端 SHA 分别记录；远端预期 HEAD 必须属于本次已落地的提交集。经历本地 rebase 时，
-  在 rebase 前固定原源 HEAD，并证明远端预期 HEAD 是其祖先。PR 还需记录 Review Packet
-  head、`MERGED` 状态与 merge SHA。Fork 分支只在用户拥有或明确获授权时删除。
-- 主工作区、任务工作树、本次创建的 Review 工作树，以及各自 branch/path/HEAD。任务工作树
-  标明回收 owner：`worktree.sh ls` 列出的树归 `git-worktree`，其余临时树归本合同第 3 节。
-  确实没有 Issue、远端源分支或临时树时逐项记 `not applicable` 并给出查询依据。用户明确要求保留的对象记录保留指令。
+- Direct issues: tracker, repo or project, ID, and acceptance criteria. Derive from the user-bound task or explicit PR closing references (`Closes` / `Fixes` / `Resolves` and variants); cross-check PR body and platform links, preserving cross-repo identity. Keep parent, sibling, blocker, and merely referenced issues read-only. If the relationship is unclear, record `Unknown` and block closeout.
+- Local source branch and expected HEAD; source remote, its repo URL, and expected remote HEAD; target branch, landed HEAD, and ancestry containment. Record both SHAs separately; the expected remote HEAD must belong to the landed commit set. After a local rebase, pin the pre-rebase source HEAD and prove the expected remote HEAD is its ancestor. For PRs, also record the Review Packet head, `MERGED` state, and merge SHA. Delete fork branches only when owned by the user or explicitly authorized.
+- Main Worktree, Task Worktree, any Review worktree created for this run, and each one's branch, path, and HEAD. Mark the reclamation owner for each Task Worktree: trees listed by `worktree.sh ls` belong to `git-worktree`; all other temporary trees belong to section 3 of this contract.
+  When no issue, remote source branch, or temporary tree exists, record `not applicable` per item with query evidence. Record explicit retention instructions for any object the user asked to keep.
 
-完成标准：每个对象都已确定归属、授权与预期终态；没有猜测的 ID、remote 或路径。
-以下步骤按顺序执行，任一步阻断就停止后续写入，保留现场与已完成结果。
+Done when: every object has confirmed ownership, authorization, and expected final state, with zero guessed IDs, remotes, or paths.
+Execute the following steps in order; if any step blocks, stop further writes and preserve both the working state and completed results.
 
-## 2. 关闭直接 Issue
+## 2. Close Direct Issues
 
-逐项对照验收标准与落地后的验证证据。要求部署或外部验收的 Issue，只有本地合入证据
-仍不足以关闭。写回落地 commit / PR、验证结果和剩余风险，再读取当前状态：
+Verify each acceptance criterion against post-landing verification evidence. For issues requiring deployment or external acceptance, local merge evidence alone is insufficient to close them. Write back the landed commit/PR, verification results, and remaining risks, then read the current state:
 
-- 已关闭：记录平台读回，接受 PR 自动关闭，不重复 mutation。
-- 仍打开且验收通过：通过目标 tracker 关闭，再读回 closed / completed 状态。GitHub 使用
-  显式仓库的 `gh issue close <id> --repo <owner/repo>` 和
-  `gh issue view <id> --repo <owner/repo> --json state`；其他
-  tracker 使用其状态转换接口。归档不能代替完成状态。
-- 验收、身份、权限或读回缺失：记 `BLOCKED`，保留该 Issue，不用合并状态冒充验收通过。
+- Already closed: record platform Read-Back, accept PR auto-close, and do not repeat the mutation.
+- Still open and acceptance passed: close via the target tracker, then read back the closed/completed state. On GitHub, use explicit repo flags: `gh issue close <id> --repo <owner/repo>` and `gh issue view <id> --repo <owner/repo> --json state`; on other trackers, use their state transition API. Archiving does not substitute for a completed state.
+- Missing acceptance, identity, permission, or Read-Back: record `BLOCKED` and leave the issue open—never treat merged status as passing acceptance.
 
-完成标准：每个应关闭的直接 Issue 都有 closed-state readback；无对应 Issue 有查询依据。
+Done when: every direct issue eligible for closure has closed-state Read-Back, or query evidence proving none applies.
 
-## 3. 回收本次临时工作树
+## 3. Reclaim Temporary Worktrees
 
-核对任务源 HEAD 已进入目标历史。Squash / rebase merge 可用同一 PR 的已审 head、
-`MERGED` 与目标包含 merge SHA 证明落地；仅凭 PR 编号或 Issue 已关闭不足以回收。
+Verify the task source HEAD is in the target history. For squash/rebase merges, prove landing via the same PR's reviewed head, `MERGED` state, and target containment of the merge SHA; PR number or closed issue status alone is insufficient for reclamation.
 
-停止本任务服务并释放写权。先把交付物、收尾证据和不可重建的 ignored 文件移到持久位置
-并验证恢复位置，再把执行目录切到保留的主工作区。然后按回收 owner 分两类：
+Stop services started by this task and release write ownership. Move deliverables, closeout evidence, and non-reproducible ignored files to a persistent location and verify them there, then switch the working directory to the retained Main Worktree. Split reclamation by owner:
 
-- `worktree.sh ls` 列出的任务树及其本地分支：回收归 `git-worktree` 第 5 节（主工作区运行
-  `gc --apply`）。本节只读回：树与分支都已不在；`gc` 输出该树的 `keep` 行时，把原因记 `BLOCKED`。
-- 其余临时树（如 `gh-merge-pr` 本次建的 Review 工作树）：逐树检查
-  `git status --porcelain=v1 --untracked-files=all`、ignored 文件、进行中的 Git 操作、会话与
-  进程占用；其他写者仍在用的树保持原位，无法证明可安全移除时记 `BLOCKED`。只对清单内且已
-  证明可回收的树执行 `git worktree remove <path>`；命令拒绝时保留现场，不加 `--force`。
+- Task Worktrees listed by `worktree.sh ls` and their local branches: reclaimed by `git-worktree` section 5 (run `gc --apply` in the Main Worktree). This section only performs Read-Back to confirm both tree and branch are gone; if `gc` prints a `keep` line for the tree, record its reason as `BLOCKED`.
+- Other temporary trees (such as a Review worktree created by `gh-merge-pr`): inspect each tree for `git status --porcelain=v1 --untracked-files=all`, ignored files, in-progress Git operations, and active sessions/processes. Leave any tree still used by another writer untouched; record `BLOCKED` whenever safe removal cannot be proved. Run `git worktree remove <path>` only on inventoried, provably reclaimable trees; if the command refuses, preserve the state and never pass `--force`.
 
-主工作区保持原位；不运行全局 prune、reset 或 clean 来制造 clean。
+Leave the Main Worktree intact; never run global prune, reset, or clean to manufacture a clean state.
 
-完成标准：`git worktree list --porcelain` 与文件系统均确认目标临时树已移除，或保留原因已记
-`BLOCKED`；主工作区保持原位，其他任务的树只经 `gc` 自身的条件变动。
+Done when: both `git worktree list --porcelain` and the filesystem confirm target temporary trees are removed, or retention reasons are recorded as `BLOCKED`; the Main Worktree is untouched, and other tasks' trees change only under `gc`'s own rules.
 
-## 4. 删除源分支
+## 4. Delete Source Branches
 
-所有源分支工作树释放后重新核对仍存在的本地 / 远端源分支 HEAD；它们必须仍与各自预期一致。
-`main`、目标分支、受保护分支和出现新提交的源分支保留并报告原因。
+After all source-branch worktrees are released, re-verify the HEAD of every remaining local and remote source branch; each must still match its expected SHA. Retain `main`, the target branch, protected branches, and any source branch with new commits, reporting the reason.
 
-- `worktree.sh` 任务树的本地分支：已由第 3 步的 `gc` 回收，本节只读回 `refs/heads/<source>` 不存在。
-- 其他本地源分支：从保留的主工作区执行 `git branch -d -- <source>`。Squash / rebase merge
-  导致祖先检查拒绝时，仅在第 3 步的 PR 落地证据完整且本地 HEAD 等于已审 head 后，使用
-  `git update-ref -d refs/heads/<source> <expected-head>`；其他拒绝保持 `BLOCKED`。
-- 远端源分支：用 `git ls-remote --heads <source-remote> refs/heads/<source>` 读取真实状态。
-  已不存在则记录；仍存在且 SHA 与远端预期一致时执行带预期 SHA 的删除：
-  `git push --force-with-lease=refs/heads/<source>:<expected-remote-head> <source-remote> :refs/heads/<source>`。
-  此命令只删除指定源 ref；权限、保护或 SHA 不符时保留并报告，目标分支不受此命令影响。
+- Local branches of `worktree.sh` Task Worktrees: already reclaimed by `gc` in step 3; only read back that `refs/heads/<source>` no longer exists.
+- Other local source branches: run `git branch -d -- <source>` from the retained Main Worktree. If squash/rebase merge causes the ancestry check to refuse, use `git update-ref -d refs/heads/<source> <expected-head>` only after step 3's PR landing evidence is complete and local HEAD equals the reviewed head; any other refusal stays `BLOCKED`.
+- Remote source branch: read actual state via `git ls-remote --heads <source-remote> refs/heads/<source>`. If already absent, record it; if still present and its SHA matches the expected remote HEAD, delete with an expected-SHA lease:
+  `git push --force-with-lease=refs/heads/<source>:<expected-remote-head> <source-remote> :refs/heads/<source>`.
+  This deletes only the specified source ref; on permission failure, protection, or SHA mismatch, retain it and report—the target branch is unaffected.
 
-完成标准：本地 `refs/heads/<source>` 与远端 `ls-remote` 均证实源分支不存在；缺失权限、
-分支新提交或拒绝删除均记 `BLOCKED`，不把 tracking ref 消失当成远端删除成功。
+Done when: local `refs/heads/<source>` and remote `ls-remote` both confirm the source branch is gone; missing permissions, new commits, or deletion refusal are recorded as `BLOCKED`—never treat a missing tracking ref as remote deletion success.
 
-## 5. 读回与报告
+## 5. Read-Back and Report
 
-读回目标 HEAD、主工作区分支和 `git status --short --branch`，核对目标验证通过、主工作区
-仍在原定分支。本地合入 `main` 时主工作区应在 `main`；PR 的目标是其他分支时，单独核对
-本地目标 ref 与 remote target 的 parity，保留主工作区原分支。
-项目规定 `main` 只经 PR/MR 前进时，再读回 `git rev-list --count origin/main..main`：大于 0 记
-`BLOCKED`，按 `gh-merge-pr` 第 6 节分类这些提交。
-主工作区应 clean；预先存在且保留的无关改动单列，不能宣称 clean。逐项报告：
+Read back the target HEAD, Main Worktree branch, and `git status --short --branch`; confirm target verification passed and the Main Worktree remains on its intended branch. For local merges into `main`, the Main Worktree must be on `main`; when a PR targets another branch, separately verify parity between the local target ref and remote target while keeping the Main Worktree on its original branch.
+When the project mandates that `main` advances only via PR/MR, also read back `git rev-list --count origin/main..main`: if greater than 0, record `BLOCKED` and classify those commits per `gh-merge-pr` section 6.
+The Main Worktree should be clean; list any pre-existing retained unrelated changes separately and do not claim clean. Report each item:
 
-| 对象 | 必需证据 |
+| Object | Required Evidence |
 | --- | --- |
-| 直接 Issue | tracker + ID + closed-state readback，或不适用依据 |
-| 本地 / 远端源分支 | 名称 + 预期 HEAD + 删除后的查询结果，或不适用 / 明确保留依据 |
-| 临时工作树 | 路径 + 移除后的清单与路径检查 + 交付物持久位置 |
-| 目标与主工作区 | 目标 HEAD + 当前分支 + 状态 + post-merge check |
+| Direct Issue | tracker + ID + closed-state Read-Back, or not-applicable basis |
+| Local / Remote Source Branch | name + expected HEAD + post-deletion query result, or not-applicable / explicit retention basis |
+| Temporary Worktree | path + post-removal list and path check + persistent location of deliverables |
+| Target and Main Worktree | target HEAD + current branch + status + post-merge check |
 
-全部应关闭、应删除和应回收对象均有读回才报告 `COMPLETE`。缺一项就报告 `BLOCKED`，
-区分已落地的代码与尚未完成的收尾，给出具体恢复动作；重试时读取现状，仅处理未完成项。
+Report `COMPLETE` only when every object eligible for closure, deletion, and reclamation has Read-Back. If any item is missing, report `BLOCKED`, distinguish landed code from incomplete closeout, and provide concrete recovery actions; on retry, read current state and process only unfinished items.

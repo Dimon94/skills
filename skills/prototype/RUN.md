@@ -1,28 +1,28 @@
 # Run Prototype
 
-用最小脚本让方案自己跑出答案。适用于纸面推不出、跑一次就知道的问题：哪个更快、哪个命中率高、某个 API 能不能做到、某个时序会不会竞争。
+Use a minimal script to let the options run and produce the answer. Best for questions you cannot settle on paper but can resolve in one run: which is faster, which has a higher hit rate, whether an API can do X, or whether a timing sequence races.
 
-## 什么时候是这个分支
+## When to Use This Branch
 
-- “A 和 B 哪个更快 / 更省 / 命中率更高？”
-- “这个库或 API 能不能做到 X？”
-- “并发调用时会不会乱序或丢失？”
-- 答案是一个观察值，而不是人的感受。
+- "Which of A and B is faster / cheaper / higher hit rate?"
+- "Can this library or API do X?"
+- "Will concurrent calls reorder or drop events?"
+- The answer is an empirical measurement rather than human taste.
 
-agent 跑、agent 看、agent 定：按观察值直接裁决，不追问用户偏好。
+The agent runs, observes, and decides directly from the measurement without asking the user for preference.
 
-问题是“状态模型对不对”时用 [LOGIC.md](LOGIC.md)；问题是“长什么样”时用 [UI.md](UI.md)。
+Use [LOGIC.md](LOGIC.md) for "is this state model right?" and [UI.md](UI.md) for "what should this look like?".
 
-## 步骤
+## Steps
 
-1. **写判定。** 在脚本顶部写分歧、观察什么、什么结果选哪个。例：“同一组 10k 真实请求下，命中率高者胜；差距小于 2 个百分点时选实现更简单的拼接。”
-2. **写最小脚本。** 只写回答这个问题所需的代码。不用生产框架，不写测试，不抽象。被比较的方案能直接 import 就 import，不能就在脚本里写最小等价实现，并写明简化了什么。
-3. **同一输入跑所有臂。** 每个方案是一条臂，用同一个命令行参数或开关切换；用同一份输入、同一台机器、同一个预热。输入优先取真实数据样本；只能造数据时，写明分布假设。
-4. **打印观察值。** 每条臂输出同一格式的结果：方案名、观察值、样本量、运行次数。计时类问题重复跑并报告分布，不只报一次。
-5. **解释数字。** 按 `principle-explain-the-number` 说出限制它的是什么，排除测到了别的东西（缓存、预热、I/O、数据倾斜）。解释不了的数字不用于裁决。
+1. **Write the decision rule.** State the fork, what to measure, and which outcome wins at the top of the script. Example: "On the same 10k real requests, higher hit rate wins; if within 2 percentage points, pick simpler string concatenation."
+2. **Write the minimal script.** Write only what answers the question. No production framework, no tests, no abstractions. Import candidate implementations directly when possible; otherwise write a minimal equivalent in the script and document what was simplified.
+3. **Run all arms on identical input.** Each option is one arm selected via the same CLI flag or switch, using the same input, machine, and warmup. Prefer real data samples; if synthetic data is unavoidable, state the distribution assumptions.
+4. **Print observations.** Emit the same format per arm: option name, observed metric, sample size, and run count. For timing questions, repeat runs and report the distribution rather than a single run.
+5. **Explain the numbers.** Per `principle-explain-the-number`, state what limits the measurement and rule out confounding effects (caching, warmup, I/O, data skew). Never decide on an unexplained number.
 
-## 反模式
+## Anti-Patterns
 
-- **只跑一条臂。** 没有对照的数字定不了分歧。
-- **臂之间输入不同。** 结果差异会混进输入差异。
-- **把脚本养成基准测试套件。** 问题答完就停；要长期守住这个指标时，交项目的基准或 dimon-mode 的 `playbooks/hillclimb.md`。
+- **Running only one arm.** A number without a control cannot settle a fork.
+- **Different inputs across arms.** Input variance contaminates the outcome delta.
+- **Growing the script into a benchmark suite.** Stop once the question is answered; for long-term metric tracking, hand off to the project's benchmark suite or `dimon-mode`'s `playbooks/hillclimb.md`.

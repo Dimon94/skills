@@ -1,19 +1,19 @@
-# Go 语言节模板
+# Go Language Section Template
 
-建档时为每个命中 `go.mod` 的目录填写一节。下方占位符必须替换为证据或 Unknown；只将填写后的语言节追加到通用正文。
+During initialization, fill one section for each directory containing `go.mod`. Replace all placeholders below with verified evidence or `Unknown`; append only the filled language section to the common body.
 
-- 优先沿用 CI 的真实测试步骤，标明执行目录与来源。没有 CI 命令时写“针对被改包运行 `go test <包路径>`”，执行时将包路径替换为实际被改包；不自行扩展为全量 `./...`。
-- 命名采用 `*_test.go`。
-- 使用项目 Go 版本支持的标准库能力：`t.TempDir`、`t.Setenv`、`httptest`。只填已有工具链可用的能力，不安装第三方测试依赖；版本或能力无证据时写 Unknown。
-- 机械门禁按 [测试地雷目录](test-landmines.md) 的语言表，项目已用 golangci-lint 时写 `forbidigo` 规则与 `new-from-merge-base`；写出 CI 步骤坐标，没有时写 Unknown。
+- Prefer the real CI test step, recording working directory and source coordinates. When no CI command exists, write `Run go test <package-path> for modified packages` and substitute the modified package at execution time; never expand to repo-wide `./...`.
+- Use `*_test.go` naming.
+- List standard-library capabilities supported by the project's Go version: `t.TempDir`, `t.Setenv`, `httptest`. List only capabilities available in the installed toolchain without adding third-party dependencies; write `Unknown` if version or capability has no evidence.
+- For mechanical gates, follow [Test Landmines Catalog](test-landmines.md): when the project already uses `golangci-lint`, specify `forbidigo` rules and `new-from-merge-base` with CI step coordinates; otherwise write `Unknown`.
 
 ---
 
-### Go — <仓内目录，根目录写 .>
+### Go — <repo-relative directory, use . for root>
 
-- 执行目录：<go.mod 所在目录>
-- 测试命令：<CI 真实命令；没有时写针对被改包运行 go test <包路径>>
-- 命令来源：<repo://CI 文件 + 步骤行号；没有时注明“无 CI 测试命令，按被改包运行”，并列 repo://go.mod>
-- 命名约定：`*_test.go`
-- 隔离手段：<项目 Go 版本支持的 t.TempDir、t.Setenv、httptest；无证据项为 Unknown>
-- 机械门禁：<golangci-lint forbidigo 规则、新代码范围、CI 步骤坐标；无证据为 Unknown>
+- Working directory: <directory containing go.mod>
+- Test command: <real CI command; if absent, run go test <package-path> for modified packages>
+- Command source: <repo://CI file + step line number; if absent, note "No CI test command, run per modified package" and cite repo://go.mod>
+- Naming convention: `*_test.go`
+- Isolation tools: <t.TempDir, t.Setenv, httptest supported by project Go version; Unknown if unverified>
+- Mechanical gates: <golangci-lint forbidigo rules, new-code scope, CI step coordinates; Unknown if unverified>

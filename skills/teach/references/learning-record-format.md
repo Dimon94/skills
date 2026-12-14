@@ -1,45 +1,45 @@
-# 学习记录格式
+# Learning Record Format
 
-学习记录放在 `./learning-records/`，顺序编号：`0001-slug.md`、`0002-slug.md`。目录按需创建：写第一条记录时再建。
+Store learning records in `./learning-records/` with sequential numbering: `0001-slug.md`, `0002-slug.md`. Create the directory on demand when writing the first record.
 
-它是教学版 ADR：记录会引导后续会话的不显然认知、关键洞见和用户声明的已有知识，用来判断最近发展区。
+A learning record is a teaching ADR: it captures non-obvious insights, key breakthroughs, and declared prior knowledge that steer future sessions and gauge the zone of proximal development.
 
-## 模板
+## Template
 
 ```md
-# {学到了什么或确认了什么，简短标题}
+# {Short title of what was learned or confirmed}
 
-{1-3 句：学到了什么（或确认了什么已有知识），以及它为什么影响之后的课。}
+{1-3 sentences: what was learned (or what prior knowledge was confirmed) and why it shapes future lessons.}
 ```
 
-格式就这些。一条记录可以只有一段。价值在于记下**这件事现在已知**，以及**它为什么改变下一步教什么**，不在于填满小节。
+That is the entire required format. A record can be a single paragraph. Its value is recording **what is now known** and **how it changes what to teach next**, not filling sections.
 
-## 可选小节
+## Optional Sections
 
-只在真正有用时加，大多数记录用不上。
+Add only when genuinely useful; most records need none:
 
-- **Status** frontmatter（`active | superseded by LR-NNNN`）：早先的理解被证明错了、被替换时用。
-- **Evidence**：用户怎样展示了理解（答对的题、完成的练习、提到的已有经验）。结论可能被重新审视时有用。证据来自课程反馈时，引用课件文件、题号和反馈生成时间。
-- **Implications**：这条记录为之后的会话打开或排除了什么。不显然时才写。
+- **Status** frontmatter (`active | superseded by LR-NNNN`): use when an earlier understanding was proven wrong or replaced.
+- **Evidence**: how the user demonstrated understanding (answered quiz, completed exercise, stated prior experience). Useful when a conclusion may be revisited. When sourced from lesson feedback, cite the lesson file, question ID, and feedback timestamp.
+- **Implications**: what this record unlocks or rules out for future sessions. Include only when non-obvious.
 
-## 编号
+## Numbering
 
-扫描 `./learning-records/` 的最大编号，加一。
+Scan `./learning-records/` for the highest number and increment by one.
 
-## 什么时候写
+## When to Write One
 
-满足任一条就写：
+Write a record when any of the following occurs:
 
-1. **用户展示了对不简单事物的真正理解**：不只是接触过，而是有证据表明他能正确使用这个概念。这抬高了下一步教学的起点。
-2. **用户说出已有知识**：「我已经会 X」。记下来，之后不重复教；同时记下他声称的深度。
-3. **纠正了一个误解**：用户之前信错了，现在明白为什么错。这类记录价值高：它预测相关主题上的下一个绊脚石。课程反馈里首次答错、诊断清楚的题属于这一类。
-4. **学习目标随学习而改变**：用户发现自己在意的和以为的不一样。链接 [[MISSION.md]] 并更新它。
+1. **The user demonstrates real understanding of something non-trivial**: not mere exposure, but evidence they can apply the concept accurately. This raises the starting bar for future lessons.
+2. **The user states prior knowledge**: "I already know X." Record it so you do not re-teach it, along with their claimed depth.
+3. **A misconception is corrected**: the user held a wrong mental model and now sees why. High-value signal—it predicts the next stumbling block on related topics. Diagnosed first-attempt misses from lesson feedback belong here.
+4. **The mission shifts as learning progresses**: the user discovers they care about something different than expected. Link `[[MISSION.md]]` and update it.
 
-### 不该写的
+### What Not to Write
 
-- 只是讲过的内容。讲过不等于学会，等证据。
-- 逐次会话的活动日志。学习记录不是日记，是能支撑决策的洞见。
+- Material merely covered. Covered does not mean learned—wait for evidence.
+- Per-session activity logs. Learning records are decision-shaping insights, not a diary.
 
-## 取代
+## Superseding
 
-后来的记录推翻了早先的（用户理解加深或被纠正），把旧记录标为 `Status: superseded by LR-NNNN`，不删。理解如何演变本身就是有用的信号。
+When a later record overturns an earlier one (deeper understanding or correction), mark the old record `Status: superseded by LR-NNNN` rather than deleting it. How understanding evolved is itself useful signal.

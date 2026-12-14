@@ -4,34 +4,43 @@ description: "当任务不命中任何现成窄剧本时（大型迁移、跨模
 disable-model-invocation: true
 ---
 
-# Figure It Out（无现成剧本时的元编排）
+# Figure It Out
 
-当任务不匹配任何现成剧本时，先设计一份本次专属剧本。写代码前的第一个交付物是工作流本身：按风险缩放严格度、按科学假设循环推进，并留下人类离开后一眼可审计的**决策账本**（`decisions.tsv`）。
+When a task matches no existing playbook, design a custom one first. The first deliverable before any code is the workflow itself: scale rigor to risk, advance via a scientific hypothesis loop, and leave a **Decision Ledger** (`decisions.tsv`) a human can audit at a glance after stepping away.
 
-## Phase A: Frame（先锚定再开工）
-未说清以下三项前不开工：
-- **可证伪完成谓词**（`Done Means`，按 `principle-prove-it-works`）。
-- **量化范围与已知阻塞**：大致单元数、工作量与探出的前置阻塞。
-- **严格度等级（偏高估计）**：单向门（Type 1）与高爆炸半径配强门禁；可逆低风险步骤少仪式。严格度靠门禁与产物，不靠“更仔细”。
+## Phase A: Frame
 
-长程任务在投入前交一次 Frame 检查点；可逆工作按 `principle-never-block-on-the-human` 直接推进。
+Do not start until you can state all three:
 
-## Phase B: 设计工作流
-按 `principle-foundational-thinking` 与 `principle-sequence-verifiable-units` 拆成可独立验证的原子单元，风险最高的未知排最前，先搭验证夹具与基线（`parent vs head`），再做功能：
-- 单向门架构决定跑 `architect`（有重大分歧再跑 `arena`）；已有清晰形状的机械任务不滥用。
-- 仅跨真实 Seam 并行扇出，每个写者独立工作树（`principle-separate-before-serializing-shared-state`）。
-- 把设计好的阶段清单写入待办，每落地一步立即追加一行 `decisions.tsv`。
+- **Falsifiable done predicate** (`Done Means`, per `principle-prove-it-works`).
+- **Quantified scope and known blockers**: rough unit count, effort, and upfront blockers surfaced by grounding.
+- **Rigor level (biased high)**: One-Way Doors (Type 1) and high blast radius get strong gates; reversible low-stakes steps get minimal ceremony. Rigor is gates and artifacts, not "trying harder".
 
-## Phase C: 假设循环执行
-每个单元是一次受控实验：陈述假设 → 做最小改动 → 在真产物上对照完成谓词实测 → 推进就保留、没推进就回退。
-- 只信真产物，不信自述；若通过得过于轻易，先怀疑观测手段。
-- 委派工作配独立裁判（`VERIFIED` / `NOT VERIFIED` / `INCONCLUSIVE`，`INCONCLUSIVE` 不算通过）。
+Present one Frame checkpoint before committing to a long-running task; reversible work proceeds directly per `principle-never-block-on-the-human`.
 
-## Phase D: 决策账本与晨间审计
-每步调用 `node skills/t3code-autopilot/scripts/decisions.js append --file <decisions.tsv> ...` 追加一行；收口运行 `decisions.js attention` 提炼 `Attention.md`，并可直挂 `smyw <dir> --adapter audit` 供人类点选批注回流。
+## Phase B: Design the Workflow
 
-## Phase E: 整体验真与沉淀
-在真实产品（不只在测试夹具）上核验 Phase A 完成谓词；反复出现的纠正按 `principle-encode-lessons-in-structure` 固化为脚本或门禁。
+Decompose into independently verifiable atomic units per `principle-foundational-thinking` and `principle-sequence-verifiable-units`. Sequence riskiest unknowns first, and build the verification harness and baseline (`parent vs head`) before features:
 
-## 输出
-本次设计的剧本、严格度与理由、`decisions.tsv` 与 `Attention.md` 路径、对照完成谓词的实测结果及剩余未决项。
+- Run `architect` for One-Way Door architecture decisions (and `arena` only on major contention); skip them for mechanical work whose shape is already clear.
+- Fan Out in parallel only across real Seams, with each writer in its own worktree (`principle-separate-before-serializing-shared-state`).
+- Record the designed phase list in the todo list, and append a row to `decisions.tsv` immediately as each step lands.
+
+## Phase C: Run the Hypothesis Loop
+
+Each unit is a controlled experiment: state the hypothesis -> make the smallest change -> measure on the real artifact against the done predicate -> keep if it advanced, revert if it did not.
+
+- Trust real artifacts, never self-reports; if something passes too easily, suspect the observation method first.
+- Pair delegated work with an independent judge (`VERIFIED` / `NOT VERIFIED` / `INCONCLUSIVE`; `INCONCLUSIVE` is not a pass).
+
+## Phase D: Decision Ledger and Morning Audit
+
+Append one row per step via `node skills/t3code-autopilot/scripts/decisions.js append --file <decisions.tsv> ...`; at wrap-up, run `decisions.js attention` to distill `Attention.md`, and optionally attach `smyw <dir> --adapter audit` so a human can review and annotate findings back into the loop.
+
+## Phase E: Verify and Codify
+
+Verify the Phase A done predicate on the real product (not only the test harness); codify recurring corrections as scripts or gates per `principle-encode-lessons-in-structure`.
+
+## Outputs
+
+The designed playbook, rigor level and rationale, paths to `decisions.tsv` and `Attention.md`, real-run results against the done predicate, and any remaining open items.

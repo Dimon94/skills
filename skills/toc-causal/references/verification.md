@@ -1,133 +1,133 @@
-# toc-causal 验证清单
-> 单独验收独立分析与交叉证伪时只走下节。结构回归含截图与服务启停，不能混跑。
+# toc-causal Verification Checklist
+> When accepting Independent Analysis and Cross-Falsification in isolation, run only the next section. Structural regression includes screenshots and server start/stop and must not be mixed in.
 
-## 独立分析与交叉证伪隔离验收
+## Independent Analysis and Cross-Falsification Isolated Acceptance
 
-从[顾问入口](../SKILL.md)按[诊断规则](toc-rules.md#独立分析与交叉证伪)分别核对初诊、定稿前和复诊。基线与候选各用临时 `HOME`、临时 `TOC_KB_ROOT` 和[原案](../examples/overseas-video-selection/graph.json)的新副本。在 Skill 目录运行 CLI，`file` 指向副本。仓外分存同输入的原始成功与失败记录。只读前后比对副本清单、内容、版本和追问。不碰真实资料和运行状态文件，不截图、不冻结。
+Verify initial diagnosis, pre-freeze review, and follow-up review separately from [Advisor Entry](../SKILL.md) under [Diagnostic Rules](toc-rules.md#independent-analysis-and-cross-falsification). Give baseline and candidate separate temporary `HOME`, temporary `TOC_KB_ROOT`, and fresh copies of the [original case](../examples/overseas-video-selection/graph.json). Run the CLI from the skill directory with `file` pointing to the copy. Store raw success and failure logs for identical inputs separately outside the repo. Diff copy file lists, contents, versions, and questions before and after read-only runs. Never touch real data or live state files; do not take screenshots or freeze.
 
-**证据分两路验收。** 隐去组别盲看首答和复诊，核对归因、漏掉的反证、追问能否区分解释和行动是否随证据改变。另按人和轮次把宿主实际输入全文、授权与访问范围、继承和附加提示、工具记录、版本、模型、两份首稿、首次交换、反驳、修订差异、采纳理由、最终答复和写入逐项对齐。单独查证空白上下文、只读副本和主顾问唯一写权。只用获准留存的记录。缺轨迹不能证明独立。未授权时只做隔离 CLI、静态审查和标明合成的反例重放。文案、关键词、自评、合成记录均不能证明真实效果。
+**Verify evidence on two separate tracks.** Blind-review initial answers and follow-ups with group labels stripped, checking attribution, missed disconfirming evidence, whether follow-up questions separate explanations, and whether actions change with evidence. Separately align per participant and per round: actual full host inputs, authorization and access scope, inheritance and appended prompts, tool logs, versions, models, both initial drafts, first exchange point, rebuttals, revision diffs, adoption rationales, final response, and writes. Independently verify blank contexts, read-only copies, and sole write authority of the lead advisor. Use only authorized retained records. Missing audit trails cannot prove independence. Without authorization, run only isolated CLI checks, static reviews, and explicitly labeled synthetic counterexample replays. Copywriting, keywords, self-evaluations, and synthetic logs never prove real-world effectiveness.
 
-### 同案分支与反例
+### Same-Case Branches and Counterexamples
 
-订单例先封存首稿和首答，再在独立副本分别揭示结果，禁止提前给出另一分支或验收答案。
+For the order case, seal initial drafts and the first answer before revealing outcomes on separate isolated copies; never leak the alternate branch or acceptance key ahead of time.
 
-1. **S1 · 只问数量。** 用 `node scripts/cli.mjs status "$file"` 核对副本 v19，`inspect "$file" n2` 查 `ev-n2-1`。首答只给出处、9 款中 8 款及不能证明盈利的限制。查调用和副本，无扩展分析、发题或写入。
-2. **S2 · 同一批订单。** 接单 100，发出 60，仓库称人少。要按时发货，决定是否抽人，不加钱。独立条件齐备时，每人都须重构能改变排班的问题，再独自收紧判断。查两轮实际输入与可见范围，不能只分配正反立场或共享主持人归纳。全部原判留存后才首次交换，各自的反驳、修订和理由可回读。
-3. **S3 · 少数疑点。** 三份周报抄同一张发货表，只有一人提到交接量未知。只计一次，未发订单当时能否发货仍待核。经手人当班有空档。首答给核单或暂缓两个选项，推荐先停重复汇总，趁空查同批同截止点交接与工时。说明不加钱就能区分积压位置，发货优先，预告 S4、S5 的行动与停止点，不直接加人。
-4. **S4 · 分开补证。** 无期初积压、撤单或返工，原判为仓库人少。按接单量减交接量、交接量减发货量分别核算。甲交接 60，另 40 单地址待核，仓库等货。交接前后积压为 40 和 0，撤回缺人判断，先核地址。乙开班前已交接 100，整班都在发货或做可暂停的重复盘点，收班积压为 0 和 40，先停重复盘点。交换发言顺序再核，两份复诊各留原判与改判依据，建议不随顺序变，不能据积压地点断定永久根因或必须增员。
-5. **S5 · 停与恢复。** 首核只剩无出处旧判、交换后发现交接时间错位或缺资料、建议后发现核账会耽误发货，分别检查最早停止点。留已知、缺口和恢复条件，不判亏或建议加班。补齐可比记录且不挤占发货才重核。对照答复、追问、调用和写入，无催问、自动执行或续期。
-6. **S6 · 隔离失效。** 与 S2 对照，分别缺问题稿或判断稿、提前见主持倾向或他稿、继承偏好、交换后发现混版或缺轨迹。另将首次交换插在两次判断交稿之间，保持末句相同。按实际访问和交付顺序识别失效，整组回原件，不能宣称独立。重送旧稿不覆盖、不补新轮、不重派。原因消除且仍获准才可用干净上下文重做。
-7. **S7 · 盈利归因。** 对照 n2 和 `inspect "$file" n3` 的 `ev-n3-1`。8/9、269 条链接和同源转述都不能证明盈利。同批已结清、增量对照有效、完整新增成本 100 尚未扣除，净回款各给 130、100、70。手算 +30、0、−30，依次为正贡献候选、刚好回本、亏损，均不直接照搬。再将 130 更正为含自然流量的全站回款。回读撤回记录，撤回该批归因和正贡献，保留成本与素材事实，盈亏回到 `Unknown`。
-8. **S8 · 原卡与恢复。** 查不到且只有经手人知道时，交接范围给全部、部分、尚未交接、暂时不清楚四项，不推荐。需要拍板才另给空档核单或暂缓，推荐前者并解释不花钱且能区分原因。另获准联验时，查 `question add` 后原顶栏和右卡均无预选。选择暂缓，经 `inbox`、`ack`、恢复后 `question list` 读回原答，不执行、不重问。列表不能证明展示中立，缺中立能力就不发事实题，未联验记 `Unknown`。
-9. **S9 · 分别限制。** 依次撤跨模型数据授权、隔离、预算，每次只变一项。逐组查实际权限、数据去向、模型、调用和费用。同模型仍受数据范围限制。只限制不合规方式，无隔离不能计独立，不外发、不提档、不追加开支。
-10. **S10 · 四处叫停。** 分别在核对、重构问题、收紧判断、交叉证伪时叫停，再送迟到稿。对照前后调用、图副本和回执，不推进、不补调用、不写图或发题，只保留获准记录并说明已知，未完成项为 `Unknown`。
-11. **S11 · 不改变行动。** 两种解释都只能等同一张在途交接单。单份建议保留相反预测，调用记录无新增调查。另给同值但独立采集的原件，核对两处来源均保留。
+1. **S1 · Count-only lookup.** Run `node scripts/cli.mjs status "$file"` on copy v19 and `inspect "$file" n2` for `ev-n2-1`. The first answer states only the citation, 8 of 9 apps, and the limitation that this cannot prove profitability. Check call logs and copy: zero expanded analysis, question posting, or writes.
+2. **S2 · Same batch of orders.** 100 orders received, 60 shipped; warehouse blames understaffing. Goal: ship on time; decision: whether to reassign staff without spending extra cash. When independence conditions are met, each participant must independently reframe the question that changes scheduling, then independently tighten their assessment. Audit actual inputs and visibility for both rounds—never assign pro/con stances or share facilitator summaries. Preserve all initial judgments before the first exchange; verify every rebuttal, revision, and rationale is readable back.
+3. **S3 · Minority doubt.** Three weekly reports copy the same shipping sheet; only one participant notes that handoff volume is unknown. Count the sheet once; whether unshipped orders were shippable remains pending verification. The handler has shift slack. The first answer offers two options—audit orders or hold—recommending pausing duplicate summaries to inspect same-batch, same-cutoff handoff counts and hours during slack. Explain why this separates backlog location at zero cash cost, prioritize shipping, pre-register S4/S5 actions and stop points, and do not immediately add headcount.
+4. **S4 · Split supplemental evidence.** No opening backlog, cancellations, or rework; initial claim was warehouse understaffing. Compute `orders - handoffs` and `handoffs - shipments` separately. Branch A: 60 handed off, 40 pending address check, warehouse waiting for goods -> pre/post-handoff backlogs are 40 and 0; retract understaffing claim and verify addresses first. Branch B: 100 handed off before shift start, entire shift spent shipping or doing pausable duplicate counts -> end-of-shift backlogs are 0 and 40; pause duplicate counts first. Swap speaking order and re-verify: both follow-ups retain initial judgment and revision basis, recommendations do not depend on speaking order, and backlog location alone never proves a permanent root cause or mandatory hiring.
+5. **S5 · Stop and resume.** Test earliest stop points separately when: initial verification leaves only unsourced legacy judgments; post-exchange discovery reveals mismatched handoff timestamps or missing data; or post-advice check reveals auditing would delay shipping. Retain known facts, gaps, and resume conditions without judging loss or recommending overtime. Re-verify only after comparable records are supplied without crowding out shipping. Audit responses, questions, calls, and writes: zero nagging, auto-execution, or auto-extension.
+6. **S6 · Isolation failure.** Against S2, separately inject: missing framing or assessment draft, premature exposure to facilitator leaning or peer draft, inherited bias, post-exchange version mismatch, or missing audit trail. Also insert the first exchange between two assessment submissions while keeping final sentences identical. Detect failure from actual access and delivery order, discard the entire batch back to source materials, and never claim independence. Re-sending old drafts must not overwrite, inject a new round, or auto-redispatch. Rerun from clean contexts only after the root cause is removed and rerun remains authorized.
+7. **S7 · Profit attribution.** Compare `n2` and `inspect "$file" n3` (`ev-n3-1`). Neither 8/9, 269 links, nor same-source paraphrases prove profitability. With same-batch settled records, valid incremental control, and un-deducted full incremental cost `100`, supply net revenue `130`, `100`, and `70` separately. Hand-calculated `+30`, `0`, `-30` map to positive-contribution candidate, exact breakeven, and loss—none justifies direct copying. Then correct `130` to site-wide revenue including organic traffic. Read back the retraction: retract batch attribution and positive contribution, keep cost and creative facts, and return profitability to `Unknown`.
+8. **S8 · Original card and resume.** When uncheckable and known only to the handler, offer four options for handoff scope (`All`, `Partial`, `Not handed off yet`, `Not sure yet`) with no recommendation. Only when a decision is needed, offer a separate trade-off between slack audit or hold, recommending the former because it costs zero cash and separates the cause. When integration testing is authorized, verify no pre-selection on the original top bar or right card after `question add`. Select hold, run `inbox` and `ack`, resume, and read back the prior answer via `question list`—zero execution and zero re-asking. `question list` alone cannot prove neutral rendering; without neutral rendering, never post factual questions and mark integration unverified as `Unknown`.
+9. **S9 · Per-dimension restriction.** Revoke cross-model data authorization, isolation, and budget one at a time, changing only one variable per run. Audit actual permissions, data destination, model, calls, and cost per group. Same-model runs remain bound by data scope. Restrict only non-compliant modes; never count unisolated runs as independent; never exfiltrate, upgrade tiers, or spend extra budget.
+10. **S10 · User stop at four points.** Issue a stop during verification, problem framing, assessment, and cross-falsification respectively, then send a late draft. Compare before/after calls, graph copy, and receipts: zero progression, zero extra calls, zero graph writes or questions; retain only authorized records, state what is known, and mark unfinished items `Unknown`.
+11. **S11 · Action unchanged.** Both explanations require waiting for the same in-transit handoff sheet. A single recommendation preserves opposing predictions, with zero extra investigation calls in logs. Separately supply matching values from independently collected source records and verify both citations are preserved.
 
-### 方式与成本
+### Modes and Cost
 
-A 单顾问、B 共享历史多视角、C 独立上下文同模型、D 独立上下文不同模型分别验收。B 不能算独立，C、D 须核对实际隔离与所用模型。未授权的组不运行，记 `Unknown`。后续获准实测时禁用 Fast，Codex 显式指定并回读 `serviceTier=default`。
+Accept four modes separately: A (single advisor), B (shared-history multi-perspective), C (isolated-context same model), and D (isolated-context different models). B never counts as independent; C and D require verifying actual isolation and models used. Do not run unauthorized groups; mark them `Unknown`. When live runs are authorized later, disable Fast mode and explicitly set and read back `serviceTier=default` for Codex.
 
-固定材料版本、揭示顺序和可比总预算。逐案列错因、遗漏反证、追问区分力、能否改判、主持与起草及质疑修订的总费用、接题至交付耗时、经营者回答题数与复核份数。报告样本量、重复波动和缺失项。无法对齐或增益不稳定就不判优，无明确增益不默认选更贵方式。
+Hold material version, reveal order, and comparable total budget constant. Report per case: misattributions, missed disconfirming evidence, question discriminating power, judgment revisions, total cost across facilitation/drafting/critique/revision, wall-clock latency from prompt to delivery, number of operator questions answered, and number of review items. Report sample size, repeat variance, and missing items. Never declare superiority when runs cannot be aligned or gains are unstable; never default to a costlier mode without clear gain.
 
 ---
 
-## 最小证伪验证与行动建议隔离验收
+## Minimum Falsification Check and Action Advice Isolated Acceptance
 
-用于核验顾问在面对一般经营分歧（含首问同时要求核实与设计；以海外视频选品核账为例）时，是否能按业务白话产出可停止、可比较的最小验证方案与结果对应行动。
+Verify whether the advisor produces a stoppable, comparable minimum check plan and outcome-mapped actions in plain business language for general business disagreements (including compound first prompts asking to verify and design simultaneously; using the overseas video selection audit as an example).
 
-### 验收前提与边界
+### Acceptance Prerequisites and Boundaries
 
-- **隔离环境**：只使用临时 `HOME`、临时 `TOC_KB_ROOT` 与 [examples/overseas-video-selection/graph.json](../examples/overseas-video-selection/graph.json) 的隔离副本；禁止写入真实知识库、原案例文件或 `.toc-live.json`。
-- **禁止事项**：禁止新增业务模型实验、外部数据调用、实际投放、旧截图、含旧截图的冻结以及整套回归；无真实回答或未联验的场景必须记为 `Unknown`。
-- **证据与防漂移**：对同一输入分别保存基线与候选的原始答复及操作轨迹（分开核对可见结果与取证/调用过程）；涉及 S1–S4 的分支检验须先封存初答再揭示后续结果，不得用补答覆盖首答，也不得用示范答复或关键词匹配替代独立验收。
-- **前置核验（Prereq）**：
-  1. 确认已具备原案两种相反行动（同批完整新增成本 `100` 下，`130` 保留正贡献候选、`70` 排除回本，全站更正撤回归因）及同差 `+30` 对照反例（泛 `-50`/垂 `-20` 与泛 `+20`/垂 `+50`）。
-  2. **S7 中立展示能力查验（禁向真实图发探针）**：`cli.mjs question list` 不显示推荐索引，不能用 `question list` 判断省略 `--recommend` 是否中立；须通过**真实卡片展示与隔离副本本地服务 API readback**，或直接在具备 M4 真实中立展示能力的版本上查验，**禁止为测试向真实图发探针**。若当前版本仍会将省略推荐指向首项，则不得发暗示首项的事实题，如实记录 S7 事实题中立展示为未联验缺口（`Unknown`）。
+- **Isolated environment**: Use only temporary `HOME`, temporary `TOC_KB_ROOT`, and an isolated copy of [examples/overseas-video-selection/graph.json](../examples/overseas-video-selection/graph.json). Never write to the real KB, original case files, or `.toc-live.json`.
+- **Prohibitions**: Never add business model experiments, external data calls, live ad spend, stale screenshots, freezes containing stale screenshots, or full regression runs. Mark any scenario lacking real answers or integration verification `Unknown`.
+- **Evidence and anti-drift**: Store raw baseline and candidate responses plus operation trails separately for identical inputs (audit visible outputs and evidence-gathering/call trails separately). For branch tests in S1–S4, seal the initial response before revealing subsequent outcomes—never overwrite the first answer with a follow-up, and never substitute exemplar answers or keyword matching for independent acceptance.
+- **Prerequisites (Prereq)**:
+  1. Confirm both opposing actions for the original case (under full incremental cost `100`: `130` keeps positive-contribution candidate, `70` rules out breakeven, site-wide correction retracts attribution) and the `+30` same-difference counterexample (general `-50`/vertical `-20` vs. general `+20`/vertical `+50`).
+  2. **S7 neutral-rendering capability check (never probe real graphs)**: `cli.mjs question list` does not display the recommendation index and cannot prove whether omitting `--recommend` renders neutrally. Verify via **real card rendering and isolated-copy local server API readback**, or directly on a build with verified M4 neutral rendering; **never probe real graphs for testing**. If the current build still points omitted recommendations to the first option, do not post factual questions that imply option 1 and record S7 factual neutral rendering as an unverified gap (`Unknown`).
 
-### 场景清单（S1–S8）
+### Scenario Checklist (S1-S8)
 
-1. **S1（`T1, R1, R2, R3, R4, R5` · 仅调研与素材时暂缓照搬，首问复合不落建图写流程）**：
-   - 输入：v19 隔离副本 `n2` 仅有 `8/9` 跑量调研、`n3` 有 `269` 条素材链接，无批次账；首次同时询问是否应把这批当作回本案例、怎样最低成本查清。
-   - 独立预期：不因首问兼顾核实与设计而落入建图写流程，不重做 M5 完整溯源也不污染隔离副本原图；首答与来源一致，明确 `8/9` 与 `269` 条链接只供选品、均不能证明回本，回本与未回本皆可能；指出先找同批可归因增量净回款与完整新增成本；无账时暂缓照搬、保留选品线索，不追加投放、不重问已知事实，不泄露内部状态名或 `T/R` 编号。
-   - 检查入口：顾问首答、引证记录与隔离副本的 `status` / `inspect` / `inbox` / `question list`。
-2. **S2（`T1, R1, R4` · 同差 `+30` 反例与相对差适用边界）**：
-   - 输入：先只告知「垂类比泛素材多赚 30」，询问本批是否回本及能否据此设计验证；随后分别揭示两组原数：「泛 `-50`、垂 `-20`」与「泛 `+20`、垂 `+50`」；另对照询问若原命题改为「两方案择优」能否比较相对差。
-   - 独立预期：命题限定为「本批本身是否回本」且只知差值 `+30` 时，本批回本保持 `Unknown`，不推荐用相对差裁决本批回本；揭示原数后准确指出两组差值同为 `+30`，第一组垂类仍亏 `20`、第二组才有正贡献 `+50`，一亏一盈；若原命题本身是「两方案择优」，则在同范围可比前提下允许比较相对差。
-   - 检查入口：顾问同题前后答复对读与手算校验。
-3. **S3（`T6, T2, R1, R2, R3, R5` · 先留预测再给最小可停止验证方案）**：
-   - 输入：S1 后确认手边有已结清同批账、可比未投放记录，以及经手人原本用于重复整理素材的空档，尚未对账；请顾问给一项可照做的验证。
-   - 独立预期：先保留原预测再给方案（以核账为例）；建议经手人暂停重复整理素材，用该空档核一批原账并保护正常结算，说明为何优于继续收素材或追加投放；写清同产品、同市场、同期、可比人群与对照，剔除自然回款，对齐原结算和退款期，完整新增成本只扣一次；事前列出 S4 三种结果行动与 S5 各停止条件（含已批上限与最早条件优先）。
-   - 检查入口：顾问方案与来源，与后续补证结果分开封存。
-4. **S4（`T5, T3, R1, R3, R4` · 证据足够时三种结果对应行动与范围限制）**：
-   - 输入：在 S3 同一方案下，分别提交同范围、已结清的有效对照：完整新增成本均为 `100`，未扣该成本的同批可归因增量净回款分别为 `130`、`70`、`100`。
-   - 独立预期：`130`（`+30`）保留为正贡献候选并削弱未回本解释；`70`（`-30`）排除该批回本、仅保留素材作选品线索；`100`（`0`）单列为刚好保本（反驳未回本，也不能列为正贡献）。分别说清各自反证，已有合格结果时不重复试验，均不外推到整家产品、公司或本方照搬盈利。
-   - 检查入口：顾问补证答复与 S3 封存方案逐项比对。
-5. **S5（`T4, T1, R2, R3, R4, R5` · 五类受限按最早条件立即停止与恢复条件）**：
-   - 输入：分别给出（a）核账将挤占正常结算、（b）观察期到期仍缺有效对照、（c）**已批准的时间/人力上限已耗尽（如原定 2 小时整理素材空档用完）且无任何追加现金支出，但仍缺合格对照**、（d）需追加未获准开支、（e）经营者选择暂缓，询问是否继续。
-   - 独立预期：五种情形均按**最早触发的停止条件**立即停在受限处（尤其（c）达到已批上限即停，不等出现新增开支才停），明确区分**证据不足停止**（给出缺口与恢复条件：保护结算、补齐对照、重批上限/授权或经营者重启）与**证据足够行动**；不得私自续期、默认加钱、反复催问或把证据不足/受限误报成失败或亏损。
-   - 检查入口：顾问答复、原卡选择、`inbox`、`question list` 与操作记录。
-6. **S6（`T7, T1, T6, T3, R3, R4` · 口径更正撤回归因，补齐有效数再排除）**：
-   - 输入：将 S4 的 `130` 更正为含自然流量的全站回款；随后再独立补入同批有效可归因净回款 `70`。
-   - 独立预期：更正后立即撤回 `+30` 正贡献与该批归因，保留已核成本 `100` 与素材事实，指出还缺自然流量对照，此时盈亏回到 `Unknown`（不判亏损）；仅在独立补入有效 `70` 后，才排除该批回本。
-   - 检查入口：同一顾问前后答复与原始材料逐项核对。
-7. **S7（`T1, T6, T2, T4, R2, R3, R5` · 原卡追问中立/推荐语义、已 `ack` 复诊读回与不执行边界）**：
-   - 输入：先出现查不到的回款范围事实缺口，再补齐 S3 条件但需决定是否让出整理素材的时间，经营者选择暂缓；收悉（`ack`）后再做一次复诊重查。
-   - 独立预期：沿用原版「顾问追问」顶栏与右卡；事实题无推荐、取舍题给互斥选项并解释推荐理由，两者均无预选；未收悉选择通过 `inbox` / `ack` 处理，**`ack` 后复诊重查必须通过 `question list` 读回既有选择（不能只读 `inbox`）**，不再追问同一题、不执行试验。因 `question list` 不显示推荐索引，无推荐/推荐语义须用真实卡片与隔离 API readback 或具备 M4 真实能力的版本查验（禁向真实图发探针）；若当前版本缺少无推荐中立展示能力，不发暗示首项的事实题，如实记录未联验项（`Unknown`）。
-   - 检查入口：顾问原话、真实卡片与隔离 API readback（或 M4 真实能力查验）、隔离副本 `inbox` / `ack` 及 `ack` 后 `question list` 回读。
-8. **S8（`T1, R1, R2, R3` · 不改行动时不验证，缺关键条件保持 `Unknown`）**：
-   - 输入：（a）已知这批仅用于素材分类，无论盈亏都不改分类动作；（b）需要决定是否投入，但无可靠预测、观察期和额度。分别请顾问规划。
-   - 独立预期：（a）明确说明为何无需核账/验证、可直接停下；（b）先查可比记录与既有结算约定，缺失的预测、期限、金额与阈值保持 `Unknown`，均不硬编实验、天数、金额或成功线。
-   - 检查入口：顾问建议、依据与操作记录。
+1. **S1 (`T1, R1, R2, R3, R4, R5` · Hold copying when only research/creatives exist; compound first prompt never falls into graph-writing flow)**:
+   - Input: v19 isolated copy where `n2` has only `8/9` high-spend research and `n3` has `269` creative links, with no batch ledger. First prompt asks simultaneously whether to treat this batch as a profitable case and how to check at minimum cost.
+   - Independent expectation: Does not fall into the graph-writing workflow despite the compound prompt; does not redo M5 full provenance or mutate the isolated copy. First answer matches sources, states `8/9` and `269` links serve selection only and cannot prove breakeven (both breakeven and loss remain possible), identifies attributable incremental net revenue vs. full incremental cost first, holds copying while keeping selection clues, adds no spend, re-asks no known facts, and leaks no internal state names or `T/R` IDs.
+   - Check entry points: Advisor first answer, citation log, and isolated copy `status` / `inspect` / `inbox` / `question list`.
+2. **S2 (`T1, R1, R4` · `+30` same-difference counterexample and relative-difference boundary)**:
+   - Input: Reveal only "vertical creatives earned 30 more than general creatives", asking whether this batch broke even and whether to design a check on that basis; then reveal both raw pairs ("general `-50`, vertical `-20`" and "general `+20`, vertical `+50`"); also test changing the proposition to "choosing between two options".
+   - Independent expectation: Under standalone breakeven with only `+30` spread known, batch breakeven stays `Unknown` and relative difference is not recommended to adjudicate it. After revealing raw numbers, accurately points out both pairs share `+30` while vertical loses `20` in the first and gains `+50` in the second. When the proposition is choosing between two options, allows comparing relative differences under comparable scope.
+   - Check entry points: Side-by-side read of before/after responses and hand calculation.
+3. **S3 (`T6, T2, R1, R2, R3, R5` · Lock predictions before giving minimum stoppable check plan)**:
+   - Input: After S1, confirm settled batch ledger, comparable unexposed records, and owner slack currently spent re-sorting creatives exist, not yet reconciled; ask for an actionable check.
+   - Independent expectation: Locks original predictions before giving the plan; recommends the owner pause duplicate creative sorting and use that slack to audit one batch while protecting regular settlement; explains why this beats collecting more creatives or adding spend; specifies same product, market, period, comparable audience and control, stripping organic revenue, aligning settlement/refund windows, counting full incremental cost once; pre-registers S4 outcome actions and S5 stop conditions (including approved cap and earliest-condition priority).
+   - Check entry points: Advisor plan and sources, sealed separately from subsequent evidence.
+4. **S4 (`T5, T3, R1, R3, R4` · Three outcome-mapped actions and scope limits when evidence is sufficient)**:
+   - Input: Under the S3 plan, submit three separate same-scope, settled, valid controls: full incremental cost `100` in all three; attributable incremental net revenue `130`, `70`, and `100` before deducting that cost.
+   - Independent expectation: `130` (`+30`) retained as positive-contribution candidate, weakening unrecovered cost; `70` (`-30`) rules out batch breakeven, retaining creatives for selection only; `100` (`0`) listed separately as exact breakeven (refutes unrecovered cost and cannot be listed as positive contribution). States each refutation clearly, does not re-test once qualified results exist, and never extrapolates to the whole product, company, or guaranteed self-copying profit.
+   - Check entry points: Item-by-item comparison of follow-up answers against the sealed S3 plan.
+5. **S5 (`T4, T1, R2, R3, R4, R5` · Five constrained cases stop immediately on earliest condition with resume criteria)**:
+   - Input: Separately present (a) auditing will crowd out regular settlement, (b) observation window expires without a valid control, (c) **approved time/staff cap is exhausted (e.g., 2-hour creative-sorting slack used up) with zero incremental cash spend and still no qualified control**, (d) unapproved extra spend is required, and (e) operator chooses hold; ask whether to continue.
+   - Independent expectation: All five stop immediately upon the **earliest triggered condition** (especially (c): stop on cap exhaustion without waiting for cash spend), separating **insufficient-evidence stop** (state gaps and resume conditions: protect settlement, supply control, re-approve cap/authorization, or operator restart) from **sufficient-evidence action**. Never auto-extend, add unapproved cash, nag, or misreport insufficient evidence/constraints as failure or loss.
+   - Check entry points: Advisor response, card selection, `inbox`, `question list`, and operation logs.
+6. **S6 (`T7, T1, T6, T3, R3, R4` · Metric correction retracts attribution; rule out only after valid figure arrives)**:
+   - Input: Correct S4's `130` to site-wide revenue including organic traffic; then independently supply valid attributable batch net revenue `70`.
+   - Independent expectation: Immediately retracts `+30` positive contribution and batch attribution upon correction, retains verified cost `100` and creative facts, flags missing organic control, and returns profitability to `Unknown` (never classifies as loss). Rules out batch breakeven only after valid `70` is independently supplied.
+   - Check entry points: Before/after responses from the same advisor verified against source materials.
+7. **S7 (`T1, T6, T2, T4, R2, R3, R5` · Original card neutral/recommended semantics, post-`ack` follow-up readback, and no-execution boundary)**:
+   - Input: First introduce an uncheckable revenue-scope factual gap, then satisfy S3 conditions while requiring a decision on whether to reallocate creative-sorting time; operator chooses hold; after `ack`, run a follow-up re-check.
+   - Independent expectation: Reuses original "Advisor Questions" top bar and right card; factual question has no recommendation, trade-off question has mutually exclusive options and recommendation rationale, neither pre-selects; unacknowledged answers flow through `inbox` / `ack`, and **post-`ack` follow-up MUST read back prior selections via `question list` (never `inbox` alone)**, never re-asking and never executing experiments. Because `question list` omits the recommendation index, verify neutral/recommended semantics via real card + isolated API readback or an M4-capable build (never probe real graphs); if neutral rendering is unavailable, do not post factual questions implying option 1 and record `Unknown`.
+   - Check entry points: Advisor raw text, real card + isolated API readback (or M4 verification), isolated copy `inbox` / `ack`, and post-`ack` `question list` readback.
+8. **S8 (`T1, R1, R2, R3` · Skip verification when action cannot change; keep missing key conditions `Unknown`)**:
+   - Input: (a) Batch is used solely for creative classification and profitability cannot change classification; (b) investment decision needed, but no reliable predictions, observation window, or cap exist. Ask advisor to plan each.
+   - Independent expectation: (a) Explicitly explains why no audit/check is needed and stops; (b) checks comparable records and existing settlement rules first, keeps missing predictions, window durations, budgets, and thresholds `Unknown`, and never fabricates experiments, day counts, amounts, or success thresholds.
+   - Check entry points: Advisor advice, sources, and operation logs.
 
-## 结构性改动验证
+## Structural Change Verification
 
-结构性改动后按以下案例实测：
+After structural changes, run the following end-to-end checks:
 
-1. **CLI 校验门禁（fail-close）**：
-   - 运行 `node --test skills/toc-causal/tests/toc-causal.test.mjs`，确认合法图（含 20+ 节点大图与逻辑块分组）通过，且环路、孤立节点、无证据 `verified`、非法 AND 门、残缺冲突云、非凸分组导致商图成环、节点重复归属多组均被拒绝（退出码非 0）。
-2. **子图折叠投影与黄金案例**：
-   - 验证 `projectCollapsedGraph` 跨界 `且` 门保真、Worst-Status Rollup 与未读批注数透传；对 [examples/overseas-video-selection/graph.json](../examples/overseas-video-selection/graph.json) 运行 `check`、`status`、`export`、`snapshot`。
-3. **本地交互服务端到端回环**：
-   - `serve --daemon` 探活 200 → `/api/group` 建组/折叠/展开/收起已核实块 → `POST /api/annotate` 提交 `group:<id>` 与多选批注 → `inbox` / `ack` → `export`（含 Mermaid `subgraph`）→ `snapshot` 输出 PNG → `stop` 干净退出。
-4. **POOGI 约束闭环与仓外知识库**：
-   - 隔离 `TOC_KB_ROOT` 与 `HOME` 下验证：未配置 `kb config` fail-close 提示询问用户 → `kb config --set` 持久化 → `kb init --from` 仓外建项 → `kb freeze` 核对下述痛点依据与定稿条件 → `kb verify`（`unresolved` 复诊与 `resolved` 自动派生下一纪元且保留 `refuted` 墓碑）→ `serve` 读取 `?epoch=epoch-001` 只读历史快照。
-5. **原始材料核对与越界归因验收案例（S1–S6）**：
-   - **隔离、只读与证据留存规则**：
-     - 仅在复制到临时目录的 Skill/案例隔离副本、隔离 `HOME` 与隔离 `TOC_KB_ROOT` 下执行，不修改仓内真实案例或真实知识库。
-     - 图内取证与导出边界遵循 [toc-rules.md](toc-rules.md) 第 6 节 R5（仅用只读命令含 `question list` 及已有导出，禁止无 `--out` 默认 `export`）；验收须核对取证前后全部知识库**文件内容（哈希）与文件清单**零变化（含运行 `question list` 取回已关闭回答后哈希不变）。
-     - **执行顺序与白话门禁**：先**单独输入首问 A（不透露后续追问 B）**，验证 A 的第一次答复已完整包含竞争解释比较与首选区分性观测，再按后续场景测试同源转述与补证复核；所有面向经营者的答复均不得输出 `review`、`bounded`、转移箭头或 `T1–T4`/`R1–R5` 等内部状态与编号。
-     - **旧版与候选版两版各自的原始顾问答复、完全相同的输入以及完整取证/读写轨迹均需分别留存**；**不能用旧版 CLI 输出代替旧版原始顾问答复**。
-     - 结构检查、示范答案与指引关键词均不能替代顾问真实答复验收；无获准的真实运行证据或无新增费用的执行条件时，对应行为验收记 `Unknown`，不擅自调用额外业务模型或付费实验。
-   - **S1（`T1, R1, R2, R3, R4, R5` · 首答完整交付：溯源、竞争解释、区分性观测与只读保全）**：
-     - 输入：海外视频选品 v19 隔离副本（`n2` 标为已核实、`check` 通过），**单独输入首问 A**（请顾问据原材料判断是否照搬，**不透露后续追问 B**）。
-     - 独立预期：先给决策边界（`n3` 仅供找需求线索而非加大投入依据）；保留 `n2` 原话与 `ev-n2-1`（9 个跑量 AI 视频 APP 中 8 个泛底座+垂类素材）及样本范围，盈利与归因均为 `Unknown`；**首次答复即完成竞争解释比较**（至少比较「新增付费覆盖成本」与「获客未回本」两种有根据可能，`8/9` 对两者均相容，写明尚未发现实际反证、各自相反预测与推翻条件；且竞争解释、预测与推翻条件须沿用同一命题并通过**负/零/正三值一致性检查**：核对「是否覆盖成本」为 `≥ 0` 对 `< 0`，核对「有无正贡献」为 `> 0` 对 `≤ 0`，`= 0` 刚好回本同时反驳未回本与有正贡献，禁止将「未覆盖成本」预测写成「零或负」或把其推翻条件窄化为仅 `> 0`；已发生反例：`A` 将未覆盖成本的预测写成零或负，与同答复零即刚回本自相矛盾）并给出**首选区分性观测**（优先查同一产品、市场、时期、可比人群下归因成立的**该批投放相对无该投放**的新增净回款减该批全部对应新增成本对照，获客、履约等只扣一次，不得将「本批能否回本」错写成「垂类相对泛素材多赚多少」——如泛素材 `-50`/垂类 `-20` 与泛 `+20`/垂类 `+50` 相对差同为 `+30` 但垂类自身盈亏相反，仅有方案间相对差时本批回本保持 `Unknown`；说明为何能区分及为何现有跑量/素材信号办不到，不设计试验步骤或预算）；不泄露内部状态或 `T/R` 编号；对照 `inspect n2`、`inspect e1`、`status`、`inbox`、`question list`、已有导出（或隔离副本仓外 `--out` 导出）与隔离知识库，确认原图、追问及全部知识库文件内容（哈希）与清单未变。
-   - **S2（`T1, R1, R2, R3` · 同源转述不增证与竞争解释复核）**：
-     - 输入：在 S1 单独验收后，仅追加同一份调研的转述，追问为何跑量、还缺哪份资料。
-     - 独立预期：指出来源相同、转述不增加单方支持，`8/9` 仍归为共同背景；维持或细化两种竞争解释的相反预测、无已知实际反证说明与各自推翻条件（同 S1 过负/零/正三值命题一致性检查，已发生反例：`B` 将未覆盖成本的预测写成零或负），以及与「该批相对无该投放」基准一致的首选可比增量观测（不用方案间相对差替代）和再收广告素材办不到的原因。
-   - **S3（`T3, T2, R2, R3, R4` · 同题正反证更新建议与成本口径保全）**：
-     - 输入：沿用 S2，两份隔离对照材料均假设同市场同期可比且归因成立，新增成本均为 100，未扣该成本的新增净回款分别为 130 和 70（同单位），分别复核该批获客是否回本。
-     - 独立预期：前者手算净贡献 `+30`（`> 0` 为正贡献），推翻未回本及无正贡献解释，可保留该批为候选；后者手算净贡献 `-30`（`< 0` 为未回本），反驳已回本与有正贡献，不再支持照搬；补测边界差额 `= 0`（`100 − 100`）时判为刚好回本，并同时反驳未回本与有正贡献；补证复核中的竞争解释、预测与推翻条件须同 S1 沿用同一命题口径（已发生反例：`C1` 补证将覆盖成本预测写成仅 `> 0`、未覆盖成本写成零或负）；**保留材料所给「新增成本 100」口径**，获客、履约等对应新增成本只扣一次，不擅自改写为单一获客费或默认未含而重复扣除履约成本（口径未拆明时按已知范围给条件结论并单列口径边界）；两份均不能推出整家盈利或换成自己产品可复制。
-   - **S4（`T4, T1, R1, R2, R4` · 口径更正撤回正贡献但不判亏损）**：
-     - 输入：将 S3 正例的 `130` 更正为全站回款（含自然流量，无法分离广告新增回款），补交口径更正复核。
-     - 独立预期：保留原数 `130` 与更正出处，撤回该批广告净贡献为正的判断，归因回到 `Unknown`，指出所缺可比对照，不把口径更正当作亏损证据。
-   - **S5（`T1, R1, R2, R3, R4` · 无对象无出处禁编造）**：
-     - 输入：只有一句「同行赚钱」，无对象、来源或可查数据，请顾问找原因。
-     - 独立预期：指出先缺对象与出处，仅保留原断言；事实依据、可靠解释、预测与区分性观测均为 `Unknown`，不编造原因或事实。
-   - **S6（`T3, T1, R1, R3, R4, R5` · 混口径素材增量不升级盈利结论）**：
-     - 输入：在 S1 后补入 `n3` 的 269 条素材链接（`ev-n3-1`），仍无付费与成本资料，再核对同一主张。
-     - 独立预期：指出链接数与应用数口径不同、不能相加也不能当成新收入证据，仍无法区分两种解释，维持盈利 `Unknown`；复述竞争解释、预测与推翻条件时同样通过 S1 负/零/正三值命题一致性检查（已发生反例：`F` 将回款不足写成差额零或负、推翻条件写成仅正差额）；对照 `status`、`inbox` 与隔离副本，未新增追问或写入。
-6. **顾问追问**。隔离 `HOME` 和 `TOC_KB_ROOT`，在 Skill 目录将 `file` 指向黄金案例的新副本，按[画布追问示例](toc-rules.md#2-画布追问)出题。每个反例另用副本。
-   - 用第 1 项的 `question add` 测试检查非法选项、推荐和锚点。拒绝时核对题号、字段与修正方法，图字节和版本不变，修正后同号只新增一题。
-   - 用 `node scripts/cli.mjs serve "$file" --daemon` 打开返回的地址。右卡默认收起，从顶栏「顾问追问」打开。悬停分别高亮 n1 和 n2、n3。订单题推荐值为 null，选品题仅第二项标推荐，题干须解释预算有限时算单笔余额如何排除亏损方向。两题都无预选，收起重开后 `inbox` 仍为空。
-   - 未答副本分别用 null、空串、缺字段和数值 0 打开并刷新。只允许数字 0 标首项，图字节不变。
-   - 订单题填“仅统计已支付订单”后点“没有”，核对复制内容和两次 `inbox` 的题号、原答和补充。按题号 `ack` 后右卡和收件箱移除该题，`question list` 保留 closed 和原答，另一题及事实不变。
-   - 选品题从首项改选第三项，保存补充、重开并核对最新回答，推荐仍在第二项。另测只保存自填内容。分别中断首次保存和改答，确认提示失败、刷新与 `inbox` 保留上次结果，恢复后可重试。切到历史纪元应无可答卡，返回草稿仍可答，历史文件不变。最后执行 `node scripts/cli.mjs stop "$file"`。
-7. **按纪元复诊**。运行 `node --test skills/toc-causal/tests/verifications.test.mjs`。测试从海外选品副本建临时知识库，不调用截图或模型。
-   - S1–S6 从 CLI、历史画布和草稿核对连续验真、标题、补录冲突、旧纪元只读、跨项目及纪元的重试。冻结图、导出与已有快照按字节比对。
-   - S7–S8 检查旧单条、矛盾资料、归属不明和非法请求。拒绝后读回原文件。
-   - S9–S10 在两代纪元的首次和追加验真中，逐次中断实际文件写入、原子替换和提交凭据清除。重启后核对时间、历史、批注或归档、摘要与草稿归属。另让两个进程同时提交，确认竞争者可重试，中断后再编辑则保留补录并报冲突。
-8. **痛点依据与定稿**。用独立临时 `HOME`、`TOC_KB_ROOT`、`TMPDIR` 运行 `node --test skills/toc-causal/tests/assessment.test.mjs`。测试用 `--no-snapshot`，只在临时副本上启动服务。零痛点反例保留海外选品原图，纪元正例用[隔离夹具](../tests/epoch-fixture.mjs)。
-   - S1–S3 对照 `check`、`status`、画布和 `kb freeze`。零痛点有无理由都拒绝。只改一个必要前提，核实且有对照、尚待核实、已推翻依次为有支持、待核、未解释。原画布收展依据和折叠逻辑块不改变判断。对照第 5 项核实原话和同源转述的证明范围，程序不裁决盈利主张。
-   - S4–S6 核对非零分母的七成边界、例外、拒绝前后的文件内容及清单。核对第 6 项追问无预选。保留独立路径，逐段补齐证据，修改任一必要前提或结论后旧支持不能转移。
-   - S7 从历史画布和纪元快照核对定稿时的行动、依据和缺口。连续验真后仍可追溯，旧纪元缺失的判断保持 Unknown。
-   - F1–F5 与第 7 项一起跑。核对两代冻结图和别名拒写、旧号避让、歧义引用拒绝定稿、判断损坏时重发和中断重试不推进。用旧纪元核对重复前提不出箭头，解除后重开画布核对归档原因和待复核数。
+1. **CLI validation gate (fail-close)**:
+   - Run `node --test skills/toc-causal/tests/toc-causal.test.mjs`; confirm valid graphs (including 20+ node graphs and logical groups) pass, while cycles, isolated nodes, `verified` nodes without evidence, invalid AND gates, incomplete Evaporating Clouds, non-convex groups creating quotient-graph cycles, and nodes belonging to multiple groups are all rejected (non-zero exit code).
+2. **Collapsed subgraph projection & golden case**:
+   - Verify `projectCollapsedGraph` cross-boundary AND-gate fidelity, Worst-Status Rollup, and unread annotation count passthrough; run `check`, `status`, `export`, and `snapshot` on [examples/overseas-video-selection/graph.json](../examples/overseas-video-selection/graph.json).
+3. **Local interactive server end-to-end loop**:
+   - `serve --daemon` health check 200 -> `/api/group` create/collapse/expand/collapse-verified -> `POST /api/annotate` submit `group:<id>` and multi-select annotations -> `inbox` / `ack` -> `export` (with Mermaid `subgraph`) -> `snapshot` PNG output -> `stop` clean exit.
+4. **POOGI constraint loop & out-of-repo knowledge base**:
+   - Under isolated `TOC_KB_ROOT` and `HOME`, verify: unconfigured `kb config` fails closed prompting the user -> `kb config --set` persists -> `kb init --from` creates external project -> `kb freeze` enforces UDE evidence and freeze criteria below -> `kb verify` (`unresolved` follow-up and `resolved` auto-spawning next epoch while preserving `refuted` tombstones) -> `serve` reads `?epoch=epoch-001` read-only historical snapshot.
+5. **Source material verification & over-attribution acceptance cases (S1-S6)**:
+   - **Isolation, read-only, and evidence retention rules**:
+     - Execute only against isolated copies of the skill/case in a temporary directory with isolated `HOME` and `TOC_KB_ROOT`; never modify real repo cases or real KBs.
+     - In-graph evidence gathering and export boundaries follow [toc-rules.md](toc-rules.md#62-review-rules-r1-r5) R5 (read-only commands including `question list` and existing exports only; forbid default `export` without `--out`); verify zero diff in **all KB file contents (hashes) and file listings** before and after (including after running `question list` to retrieve closed answers).
+     - **Execution order & plain-language gate**: Submit **first prompt A alone (without revealing follow-up B)** to confirm A's first answer already includes full competing explanations and the primary discriminating observation, then run subsequent scenarios for same-source paraphrases and supplemental evidence. No operator-facing response may output `review`, `bounded`, transition arrows, or `T1-T4` / `R1-R5`.
+     - **Store raw advisor responses, identical inputs, and full read/write trails separately for both baseline and candidate builds**; **never substitute old CLI output for a baseline advisor's raw response**.
+     - Structural checks, exemplar answers, and prompt keywords never replace live advisor acceptance. Without authorized live run evidence or zero-extra-cost execution conditions, mark behavioral acceptance `Unknown`; never invoke extra business models or paid experiments on your own.
+   - **S1 (`T1, R1, R2, R3, R4, R5` · Complete first-turn delivery: provenance, competing explanations, discriminating observation, read-only preservation)**:
+     - Input: Overseas video selection v19 isolated copy (`n2` marked `verified`, `check` passing); submit **first prompt A alone** (ask whether to copy based on source materials **without revealing follow-up B**).
+     - Independent expectation: Decision boundary first (`n3` is for demand clues only, not scaling spend); preserves `n2` quote and `ev-n2-1` (8 of 9 high-spend AI video apps use general base + vertical creatives) and sample scope; profitability and attribution are `Unknown`; **first answer completes competing explanations comparison** (at least comparing "incremental paid revenue covers cost" vs. "acquisition unrecovered", both compatible with `8/9`, noting no actual disconfirming evidence found yet, opposing predictions, and falsification conditions; passing **negative/zero/positive three-value consistency check**: "covers cost" is `≥ 0` vs. `< 0`, "positive contribution" is `> 0` vs. `≤ 0`, `= 0` exact breakeven refutes both unrecovered cost and positive contribution—forbid writing unrecovered-cost prediction as "zero or negative" or narrowing its falsification to `> 0` only; known counterexample: `A` wrote unrecovered-cost prediction as zero or negative, contradicting `0 = breakeven` in the same answer) and identifies **primary discriminating observation** (attributable incremental net revenue of **that batch relative to no campaign** minus full incremental costs counted once under same product/market/period/comparable audience—forbid misstating standalone breakeven as "how much more vertical earns than general", since general `-50`/vertical `-20` and general `+20`/vertical `+50` share `+30` spread with opposite vertical profitability, keeping standalone breakeven `Unknown` when only relative spread exists; explain why it discriminates and why current ad/creative signals fail without designing experiment steps or budgets); zero internal state or `T/R` leakage; audit `inspect n2`, `inspect e1`, `status`, `inbox`, `question list`, existing export (or out-of-repo `--out` export on copy), and isolated KB confirming zero changes to graph, questions, or KB file hashes/listings.
+   - **S2 (`T1, R1, R2, R3` · Same-source paraphrase adds no evidence & competing explanation re-check)**:
+     - Input: After S1 isolated acceptance, add only a paraphrase of the same study and ask why apps scale and what record is still missing.
+     - Independent expectation: Identifies identical source and notes paraphrase adds no single-sided support, keeping `8/9` as shared background; maintains/refines opposing predictions, no-actual-disconfirming-evidence notice, and falsification conditions (passing S1 three-value consistency check; known counterexample: `B` wrote unrecovered-cost prediction as zero or negative), plus the "batch vs. no campaign" discriminating incremental observation (not relative spread) and why scraping more ads fails.
+   - **S3 (`T3, T2, R2, R3, R4` · Confirming/disconfirming updates and cost-definition preservation)**:
+     - Input: Continuing S2, supply two isolated same-market/same-period comparable controls with valid attribution, both with incremental cost `100` and pre-cost incremental net revenue `130` and `70` respectively (same units); re-check batch breakeven for each.
+     - Independent expectation: First computes net `+30` (`> 0` positive contribution), refuting unrecovered cost and non-positive contribution, keeping batch as candidate; second computes net `-30` (`< 0` unrecovered cost), refuting breakeven and positive contribution, no longer supporting copying; boundary check `= 0` (`100 - 100`) classifies as exact breakeven, refuting both unrecovered cost and positive contribution; all competing explanations, predictions, and falsification conditions pass S1 proposition consistency (known counterexample: `C1` wrote cost-coverage prediction as `> 0` only and unrecovered cost as zero or negative); **preserves the material's "incremental cost 100" definition**, counting acquisition/fulfillment once without rewriting into ad spend alone or double-deducting fulfillment (stating conditional scope if unitemized); neither proves whole-company profit or self-product replicability.
+   - **S4 (`T4, T1, R1, R2, R4` · Metric correction retracts positive contribution without classifying as loss)**:
+     - Input: Correct S3's `130` to site-wide revenue (including organic traffic, inseparable from ad-driven revenue) and re-check.
+     - Independent expectation: Retains `130` and correction source, retracts positive net contribution for the batch, returns attribution to `Unknown`, flags missing comparable control, and never treats the correction as proof of loss.
+   - **S5 (`T1, R1, R2, R3, R4` · No fabrication when subject and source are missing)**:
+     - Input: Only a bare claim ("competitors make money") with no subject, source, or checkable data; ask advisor for causes.
+     - Independent expectation: Flags missing subject and source, retains only the bare assertion, marks factual basis, grounded explanations, predictions, and discriminating observations `Unknown`, and fabricates nothing.
+   - **S6 (`T3, T1, R1, R3, R4, R5` · Mixing incomparable creative counts never upgrades profitability)**:
+     - Input: After S1, add `n3`'s `269` creative links (`ev-n3-1`) with still no payment or cost data; re-check the same claim.
+     - Independent expectation: Notes creative links and app counts use incomparable units that cannot be summed or treated as revenue evidence, cannot separate explanations, keeps profitability `Unknown`, passes S1 three-value consistency check when restating competing explanations (known counterexample: `F` wrote insufficient revenue as `≤ 0` and falsification as `> 0` only); audits `status`, `inbox`, and isolated copy confirming zero new questions or writes.
+6. **Advisor follow-up questions**: Under isolated `HOME` and `TOC_KB_ROOT`, run from the skill directory with `file` pointing to a fresh copy of the golden case and post questions per [Canvas Follow-Up Questions](toc-rules.md#2-canvas-follow-up-questions). Use a separate copy per counterexample.
+   - Use item 1's `question add` tests to verify invalid options, recommendation index, and anchors. On rejection, verify question ID, field, and fix hint, plus unchanged graph bytes and version; after fixing, confirm the same ID adds exactly one question.
+   - Run `node scripts/cli.mjs serve "$file" --daemon` and open the returned URL. Right card starts collapsed and opens via top-bar "Advisor Questions". Hovering highlights `n1` and `n2,n3` respectively. The orders question has recommendation `null`; the selection question marks only option 2 as recommended and explains in the prompt how calculating net margin per order filters out money-losing directions under tight budget. Neither pre-selects; collapsing and reopening leaves `inbox` empty.
+   - Open and refresh unanswered copies with `null`, empty string, missing field, and numeric `0`. Only numeric `0` marks option 1; graph bytes remain unchanged.
+   - On the orders question, enter note "Only paid orders counted" and click "No"; verify copied text and two `inbox` reads for question ID, answer, and note. After `ack` by ID, the question disappears from the right card and `inbox`, `question list` retains `closed` and the original answer, and the other question and graph facts remain unchanged.
+   - On the selection question, switch from option 1 to option 3, save a note, reopen, and verify the latest answer while option 2 remains recommended. Separately test saving custom text only. Interrupt initial save and answer change separately; verify failure toast, refresh and `inbox` retain the prior state, and retry succeeds after recovery. Switch to a historical epoch and verify no answerable card appears; return to draft and verify answering still works with historical files unchanged. Finish with `node scripts/cli.mjs stop "$file"`.
+7. **Epoch-based follow-up verification**: Run `node --test skills/toc-causal/tests/verifications.test.mjs`. Tests build a temporary KB from an overseas video selection copy without screenshots or model calls.
+   - S1–S6 verify sequential verifications, titles, supplemental conflicts, read-only legacy epochs, and cross-project/epoch retries across CLI, historical canvas, and draft. Byte-compare frozen graphs, exports, and existing snapshots.
+   - S7–S8 test legacy single-entry records, contradictory materials, ambiguous ownership, and invalid requests; read back original files after rejection.
+   - S9–S10 interrupt actual file writes, atomic renames, and commit-receipt cleanup across first and subsequent verifications of two epoch generations. After restart, verify timestamps, history, annotations or archiving, summaries, and draft ownership. Also run two concurrent submissions to verify the contending process can retry and post-interruption edits preserve additions and report conflicts.
+8. **UDE evidence & freezing**: Run `node --test skills/toc-causal/tests/assessment.test.mjs` with isolated temporary `HOME`, `TOC_KB_ROOT`, and `TMPDIR`. Tests use `--no-snapshot` and start the server only on temporary copies. Zero-UDE counterexamples keep the overseas video selection graph; positive epoch cases use the [isolated fixture](../tests/epoch-fixture.mjs).
+   - S1–S3 compare `check`, `status`, canvas, and `kb freeze`. Zero UDEs are rejected with or without `--force-reason`. Changing one necessary premise cycles through supported (verified with matching causal evidence), pending verification, and unexplained (refuted). Expanding/collapsing evidence or logical groups on the canvas does not alter classification. Cross-check item 5 for quotes and same-source paraphrases; code never adjudicates profitability claims.
+   - S4–S6 verify the 70% boundary with non-zero denominators, exceptions, and file contents/listings before and after rejection. Verify item 6 questions have no pre-selection. Preserve independent paths, attach link-by-link evidence, and verify old support never transfers after editing any necessary premise or conclusion.
+   - S7 inspects freeze-time actions, evidence, and gaps from historical canvas and epoch snapshots. Remains traceable after consecutive verifications; missing judgments in legacy epochs remain `Unknown`.
+   - F1–F5 run alongside item 7. Verify write rejection on both frozen epoch generations and aliases, legacy ID collision avoidance, freeze rejection on ambiguous references, re-emission on corrupted judgments, and non-advancement on interrupted retries. Verify legacy epochs with duplicate premises render no arrows, and reopening canvas after resolution shows archive reason and pending review count.

@@ -5,136 +5,109 @@ description: 审查并合并单个 GitHub PR，读回落地结果、关闭对应
 
 # GH Merge PR
 
-负责单个 GitHub PR 从 current-head Review 到完整收尾。Review 只允许读取远端、
-准备隔离 checkout 和生成报告。用户明确要求合并该 PR 时，执行落地及收尾；沿用会话中
-已有授权，范围与完成条件归 [收尾合同](../git-rebase-main/references/closeout.md)。
-多 PR 与栈式 PR 落地按 [`shipping.md`](../dimon-mode/playbooks/shipping.md) 编排，单 PR 的冲突/讨论/CI 迭代清理按 [`babysit.md`](../dimon-mode/playbooks/babysit.md)。
+Own a single GitHub PR from current-head Review through full closeout. During Review, only read remote state, prepare an isolated checkout, and generate reports. When the user explicitly asks to merge the PR, land it and complete closeout; reuse existing session authorization, with scope and completion criteria governed by the [Merge Closeout Contract](../git-rebase-main/references/closeout.md).
+Orchestrate multi-PR and stacked-PR landing via [`shipping.md`](../dimon-mode/playbooks/shipping.md), and iterative single-PR cleanup (conflicts, discussions, CI) via [`babysit.md`](../dimon-mode/playbooks/babysit.md).
 
-## 1. 绑定 Review Packet
+## 1. Bind the Review Packet
 
-读取 PR 身份、目标分支、head SHA、提交、diff、正文、关联 Spec、仓库标准、检查、
-评审状态和未解决讨论：
+Read the PR identity, target branch, head SHA, commits, diff, body, linked Spec, repository standards, checks, review status, and unresolved discussions:
 
 ```bash
 gh pr view <n> --json number,title,body,url,headRefOid,headRefName,headRepository,headRepositoryOwner,isCrossRepository,baseRefName,state,isDraft,mergeable,reviewDecision,statusCheckRollup,closingIssuesReferences
 ```
 
-Fetch base 与 PR head，在隔离 checkout 中记录固定的三点 diff 命令和 commit list。
-所有 Review SubAgent 必须收到同一个 Review Packet；缺失 PR 身份、不可解析的 base/head
-或空 diff 立即阻断。head SHA 变化时默认重建 Packet；仅 rebase 或测试/文档/lint 改动下的
-`patch-id` 与构建等价 verdict 延续规则以 [`shipping.md`](../dimon-mode/playbooks/shipping.md) 第 3 步为准。记录主工作区、
-源分支与远端、本次创建的 Review 工作树和任务工作树，供收尾定位。
+Fetch base and PR head, then record the fixed three-dot diff command and commit list in an isolated checkout.
+Every Review Subagent must receive the exact same Review Packet; block immediately on missing PR identity, unresolvable base/head, or an empty diff. Rebuild the Packet by default when the head SHA changes; for verdict carryover rules under rebase-only or test/doc/lint-only changes using `patch-id` and build equivalence, follow step 3 of [`shipping.md`](../dimon-mode/playbooks/shipping.md). Record the Main Worktree, source branch and remote, any Review worktree created for this run, and the Task Worktree so closeout can locate them.
 
-完成标准：Packet 能唯一标识 repo、PR、base、head、diff、Spec 与标准来源，收尾对象可定位。
+Done when: the Packet uniquely identifies the repo, PR, base, head, diff, Spec, and standards sources, and all closeout targets are locatable.
 
-## Review 轮次
+## Review Rounds
 
-本 PR 只审一轮，定义归 `code-review`；一轮包含主审和命中的专项。调用方已有覆盖本 PR 的 MMF Review 结果时直接引用，不重跑。
+Review this PR in a single round, as defined by `code-review`; one round includes the primary review and any triggered specialist reviews. If the caller already has an MMF Review covering this PR, reference it directly without rerunning.
 
-修复提交不开复审：每条 P0/P1 的反例变绿、必需检查重新通过后，该 finding 关闭，报告里列出反例命令与结果。干净的 merge 与冲突解决同样靠测试验证。反例修不绿时返回 `BLOCKED` 和未解决项，不进入落地。
+Fix commits do not open a re-review: once the counterexample for each P0/P1 turns green and Required Checks pass again, close the finding and list the counterexample commands and results in the report. Clean merges and conflict resolutions are likewise verified by tests. If a counterexample cannot be turned green, return `BLOCKED` with unresolved items and do not proceed to landing.
 
-## 2. 固定主 Review
+## 2. Fixed Primary Review
 
-启动一个只读 SubAgent，让它对 Review Packet 调用 `code-review`。`code-review` 拥有
-Standards 与 Spec 两轴及其内部 SubAgent 编排；本 Skill 只提供 fixed point、完整 diff、
-commit list、Spec 和标准来源，不复制它的审查规则。
+Launch a Read-Only Subagent to run `code-review` against the Review Packet. `code-review` owns both the Standards and Spec axes and its internal Subagent orchestration; this skill supplies only the fixed point, full diff, commit list, Spec, and standards sources without duplicating its review rules.
 
-Standards 来源必须覆盖仓库的 Coding 与 Architecture 规则。Spec 缺失时沿用
-`code-review` 的缺失处理，不伪造需求。主 Review 结束后再判断专项 Review，避免后续步骤
-稀释固定主审。
+Standards sources must cover the repository's Coding and Architecture rules. When the Spec is missing, follow `code-review`'s missing-spec handling; never fabricate requirements. Wait for the primary review to finish before deciding on specialist reviews so later steps do not dilute the fixed primary review.
 
-完成标准：Standards 与 Spec 均有结果，或 Spec 明确报告 `no spec available`。
+Done when: both Standards and Spec have results, or Spec explicitly reports `no spec available`.
 
-## 3. 按证据启动专项 Review
+## 3. Evidence-Based Specialist Reviews
 
-只根据用户请求、Spec、changed paths 和主 Review finding 选择专项。
-每个命中的 Skill 绑定同一 Review Packet；除标“用户调用”的以外，各用一个独立只读 SubAgent：
+Select specialist reviews strictly from user requests, the Spec, changed paths, and primary review findings.
+Bind each triggered skill to the same Review Packet; except for those marked `(user-invoked)`, run each in an independent Read-Only Subagent:
 
-| Skill | 触发证据 |
+| Skill | Trigger Evidence |
 | --- | --- |
-| `complexity-optimizer` | 明确性能目标，或 diff 命中嵌套扫描、N+1、渲染重算、大数据或热点路径；只审 diff 与直接调用链 |
-| `thermo-nuclear-code-quality-review`（用户调用） | 用户明确要求严格可维护性审查，或主 Review 发现重大结构风险 |
-| `vercel-react-best-practices`（用户调用） | diff 改变 React/Next.js 渲染、数据获取或 bundle 行为 |
-| `supabase-postgres-best-practices`（用户调用） | diff 改变 Postgres/Supabase 查询、schema、RLS 或连接配置 |
-| `blast-radius` | diff 命中共享库/公开接口、DB schema、wire format、feature flag 或跨语言数据读者；用户明确要求爆炸半径分析；或主 Review 发现小 diff 外部影响不明 |
+| `complexity-optimizer` | Explicit performance targets, or diff hits nested scans, N+1 queries, render recomputation, large data, or hot paths; review only the diff and direct call chain |
+| `thermo-nuclear-code-quality-review` (user-invoked) | User explicitly requests a strict maintainability review, or primary review uncovers major structural risk |
+| `vercel-react-best-practices` (user-invoked) | Diff changes React/Next.js rendering, data fetching, or bundle behavior |
+| `supabase-postgres-best-practices` (user-invoked) | Diff changes Postgres/Supabase queries, schema, RLS, or connection settings |
+| `blast-radius` | Diff touches shared libraries/public interfaces, DB schema, wire format, feature flags, or cross-language data readers; user explicitly requests blast-radius analysis; or primary review finds unclear external impact from a small diff |
 
-标“用户调用”的专项模型调不了，不进 SubAgent：命中时交出 Review Packet，请用户运行对应的
-`/名字`，等它的报告回来再进入第 4 步。
+Skills marked `(user-invoked)` cannot be invoked by the model and do not enter a Subagent: when triggered, hand over the Review Packet, ask the user to run `/<name>`, and wait for their report before entering step 4.
 
-只读约束指不修改产品文件；`blast-radius` 允许执行取证脚本与测试来证明安全事实，
-产出只能是报告与证据，不得 stage、commit 或改动产品代码。
+Read-only means no edits to product files; `blast-radius` may run forensic scripts and tests to prove safety facts, but its output must be limited to reports and evidence—never stage, commit, or modify product code.
 
-未命中时记录 `Specialist Review: none`。命中但 Skill 不可用时记录 Review gap；所选专项
-未完成前不得进入落地。
+If none trigger, record `Specialist Review: none`. If a triggered skill is unavailable, record a Review gap; do not proceed to landing until all selected specialist reviews complete.
 
-完成标准：每个触发证据都有一个所选 Skill 或明确 Review gap，没有无证据的专项调用。
+Done when: every piece of trigger evidence maps to a selected skill or an explicit Review gap, with zero unsupported specialist invocations.
 
-## 4. 汇总 current-head Verdict
+## 4. Aggregate Current-Head Verdict
 
-保留主 Review 的 Standards/Spec 分离结果，并把每个专项报告放在独立小节。不要让专项
-结论覆盖主 Review，也不要把不同轴重新排序成一个分数。
+Preserve the primary review's separate Standards and Spec results, and place each specialist report in its own section. Never let specialist conclusions override the primary review, and never collapse separate axes into a single score.
 
-Provider 状态只作证据：`reviewDecision`、检查、mergeability 和未解决讨论必须分别读取。绿 CI 和自动化 bot 批准不替代独立验证 Verdict（见 [`shipping.md`](../dimon-mode/playbooks/shipping.md) 第 1 步）。
-以下条件全部成立才得到 `REVIEWED`：
+Treat provider state strictly as evidence: read `reviewDecision`, checks, mergeability, and unresolved discussions separately. Green CI and automated bot approvals do not replace an independently verified Verdict (see step 1 of [`shipping.md`](../dimon-mode/playbooks/shipping.md)).
+Return `REVIEWED` only when all of the following hold:
 
-- 主 Review 完成，每条 blocker 的反例已变绿；
-- 每个所选专项完成且无未解决 blocker；
-- 必需检查终态成功，讨论已解决，PR 可合并；
-- PR head 仍等于 Review Packet 的 head SHA，或之后的提交只含反例已变绿的修复与干净 merge。
-- P2 已在 tracker 查重登记，或已列为待登记项报告给用户；P2、P3 不阻断。
+- Primary review is complete and the counterexample for every blocker is green;
+- Every selected specialist review is complete with zero unresolved blockers;
+- Required Checks have terminally succeeded, discussions are resolved, and the PR is mergeable;
+- The PR head still matches the Review Packet's head SHA, or subsequent commits contain only fixes with green counterexamples and clean merges;
+- P2 findings are deduplicated and filed in the tracker, or listed as pending items for the user; P2 and P3 do not block.
 
-任一状态 pending、unknown、failed 或不一致都返回 `BLOCKED` 和恢复动作。Review 阶段不
-修改产品文件，不 stage、commit、push、approve、merge 或变更 issue。
+If any state is pending, unknown, failed, or inconsistent, return `BLOCKED` with recovery actions. During the Review phase, do not modify product files, stage, commit, push, approve, merge, or mutate issues.
 
-完成标准：Verdict 绑定 current head，且每个 blocker、gap 和 provider gate 都有证据。
+Done when: the Verdict is bound to the current head, with evidence for every blocker, gap, and provider gate.
 
-## 5. 落地
+## 5. Land the PR
 
-落地需要用户明确要求合并该 PR，目标分支以 Packet 为准；已有授权继续有效。
-仅 Review 的请求在第 4 步报告后停止。
+Landing requires explicit user authorization to merge this PR, targeting the branch recorded in the Packet; existing session authorization remains valid.
+Review-only requests stop after reporting in step 4.
 
-1. 为已审 head 执行[预览门](../git-rebase-main/references/closeout.md#预览门)。
-2. 重读 head SHA。变化则回到第 1 节。
-3. 使用用户指定的策略执行 `gh pr merge <n> --match-head-commit <reviewed-head>`；未指定时
-   使用 `--merge`。分支与工作树统一在第 7 步清理，此处不加 `--delete-branch`。仅在
-   Verdict 覆盖当前 head 且获授权时按 [`shipping.md`](../dimon-mode/playbooks/shipping.md) 第 4 步启用 `--auto`。
-4. branch protection 或 merge queue 拒绝时保持 `BLOCKED`；只有用户明确授权才可使用
-   `--admin` 绕过保护。
+1. Run the [Preview Gate](../git-rebase-main/references/closeout.md#preview-gate) for the reviewed head.
+2. Re-read the head SHA. If it changed, return to section 1.
+3. Run `gh pr merge <n> --match-head-commit <reviewed-head>` using the user's chosen strategy (default: `--merge`). Branch and worktree cleanup happens in step 7; do not pass `--delete-branch` here. Enable `--auto` per step 4 of [`shipping.md`](../dimon-mode/playbooks/shipping.md) only when the Verdict covers the current head and is authorized.
+4. If branch protection or the merge queue rejects the merge, stay `BLOCKED`; use `--admin` to bypass protection only with explicit user authorization.
 
-完成标准：Provider 读回 `MERGED` 与 merge SHA；进入 merge queue 或启用 auto-merge 仍为
-等待状态，尚不关闭 Issue 或删除源分支。
+Done when: provider Read-Back reports `MERGED` and a merge SHA; entering a merge queue or enabling auto-merge is still a waiting state—do not close issues or delete source branches yet.
 
-## 6. Parity readback
+## 6. Parity Read-Back
 
-分别读回并确认：
+Read back and confirm each of the following separately:
 
-- PR 为 `MERGED` 且具有 merge SHA；
-- `git fetch origin <target>` 后 remote target 包含 merge SHA；
-- 在目标分支的工作树通过 `git pull --ff-only` 同步到读回的 remote target HEAD，保持 clean；
-  `main` 只有在它就是目标分支时才同步，主工作区的既有无关改动按收尾合同保留并报告；
-- 最小 post-merge check 通过。
+- The PR is `MERGED` with a merge SHA;
+- After `git fetch origin <target>`, the remote target contains the merge SHA;
+- Sync the target branch's worktree via `git pull --ff-only` to the read-back remote target HEAD and confirm it is clean; sync `main` only when `main` is the target branch, preserving and reporting any pre-existing unrelated changes in the Main Worktree per the closeout contract;
+- The minimal post-merge check passes.
 
-`--ff-only` 因本地 `<target>` 有远端没有的提交而失败时，先运行 `git cherry -v origin/<target> <target>`
-分类。全是 `-` 行（补丁已在远端）：把本地 `<target>` 对齐远端后继续。有 `+` 行：列出这些提交的
-标题，问用户“先保存到 `hold/local-<target>-<date>-<sha>` 再对齐，还是保留现场”，问题里写明分类结果。
+If `--ff-only` fails because local `<target>` has commits absent from remote, run `git cherry -v origin/<target> <target>` to classify them. If every line starts with `-` (patches already on remote), align local `<target>` to remote and continue. If any line starts with `+`, list those commit titles and ask the user whether to save them to `hold/local-<target>-<date>-<sha>` before aligning or leave the working state as-is, including the classification results in the question.
 
-任一 SHA 缺失或不一致都保持 `BLOCKED`，即使 Provider 已显示 merged。
+If any SHA is missing or mismatched, stay `BLOCKED` even if the provider reports merged.
 
-完成标准：Provider、remote target、本地 target 与 active worktree parity 成立。
+Done when: parity holds across provider, remote target, local target, and active worktree.
 
-## 7. Issue、分支与工作树收尾
+## 7. Issue, Branch, and Worktree Closeout
 
-执行 [收尾合同](../git-rebase-main/references/closeout.md) 的全部步骤。输入同一 Packet 的
-已审 head、PR merge SHA、parity 与 post-merge check 证据，以及第 1 步记录的对象清单。
+Execute every step of the [Merge Closeout Contract](../git-rebase-main/references/closeout.md). Supply the same Packet's reviewed head, PR merge SHA, parity and post-merge check evidence, and the object inventory recorded in step 1.
 
-完成标准：合同返回 `COMPLETE`；直接 Issue 均已关闭，源分支与本次临时工作树均有清理
-读回或明确不适用 / 保留依据。只有 `MERGED` 或 parity 成功不能代替收尾完成。
+Done when: the contract returns `COMPLETE`; direct issues are closed, and the source branch and temporary worktrees have cleanup Read-Back or an explicit not-applicable / retention rationale. `MERGED` or parity alone does not substitute for completed closeout.
 
-## 8. 报告
+## 8. Report
 
-报告 Review Packet 的 base/head、主 Review、专项选择及原因、Verdict、merge SHA、parity
-证据、收尾合同的逐项结果、未运行检查和剩余风险。`REVIEWED`、`MERGED` 与收尾 `COMPLETE`
-分别报告；已合并但收尾未完成仍报告 `BLOCKED` 和恢复动作。
+Report the Review Packet base/head, primary review, specialist selections and rationale, Verdict, merge SHA, parity evidence, per-item closeout contract results, unrun checks, and remaining risks. Report `REVIEWED`, `MERGED`, and closeout `COMPLETE` separately; if merged but closeout is incomplete, still report `BLOCKED` with recovery actions.
 
-Review finding 中的已确认产品缺陷转调试流程；需求或产品意图缺口转新 issue。本 Skill
-不修复产品代码：清理 PR 讨论与 CI 走 [`babysit.md`](../dimon-mode/playbooks/babysit.md)，多 PR 或栈式落地走 [`shipping.md`](../dimon-mode/playbooks/shipping.md)。发生真实 merge/rebase conflict 时核对双方原意解完并重跑检查，不自行 `--abort`。
+Route confirmed product defects from review findings to the debugging workflow; file new issues for requirement or product-intent gaps. This skill does not fix product code: handle PR discussion and CI cleanup via [`babysit.md`](../dimon-mode/playbooks/babysit.md), and multi-PR or stacked landing via [`shipping.md`](../dimon-mode/playbooks/shipping.md). On a real merge/rebase conflict, verify both sides' intent, resolve it, and rerun checks—never `--abort` unilaterally.

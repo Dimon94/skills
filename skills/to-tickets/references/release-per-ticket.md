@@ -1,45 +1,45 @@
-# 例外模式：逐票合入
+# Exception Mode: Per-Ticket Merge
 
-触发：用户在第 7 步看过本 MMF 的票数与拆分信号合计后，确认它切不开、又要逐票合入。此时逐票合入 main 换逐票的小合入，代价是隐藏手法与收尾片。
+Trigger: After reviewing this MMF's ticket count and total split signals in Step 7, the user confirms the MMF cannot be split further yet still wants per-ticket merges into `main`. Merging per ticket trades single-MR simplicity for hiding techniques and closeout slices.
 
-本文件叠加在 [SKILL.md](../SKILL.md) 之上：默认模式的词汇、检查、步骤与依赖边规则照常适用，下面只写增补。
+This document layers on top of [SKILL.md](../SKILL.md): default vocabulary, checks, steps, and dependency edge rules still apply; only additions are listed below.
 
-## 增补词汇
+## Additional Vocabulary
 
-- **收尾片**：删掉隐藏手法留下的第二条路径：toggle、旧 adapter、旧列。
-- **完成**：合入 + 部署 + 至少内部可体验。flag 关着、只对内部账号开放也算完成；对外放量按里程碑记录，不阻塞下一片。
-- **波次内单独合入**：同波次并发开发，每片完成即单独合入，不等同波次其他片，也不等里程碑。
-- **里程碑**：story map 上的一条 release 切线。它的片全部完成后，打开这批片的 release toggle，让目标用户真正使用，并触发验收、结算等对外节点。里程碑只决定放量，不决定合入。_Avoid_：阶段合并、批量发布。
+- **Closeout slice**: Removes the second path left behind by a hiding technique: toggle, legacy adapter, or legacy column.
+- **Done**: Merged + deployed + at least internally usable. A disabled flag open only to internal accounts still counts as done; external rollout is tracked by milestone and never blocks the next slice.
+- **Independent merge within a Wave**: Slices in the same Wave develop in parallel and each merges as soon as it finishes, without waiting for sibling slices in the Wave or for a milestone.
+- **Milestone**: A release cut line on the story map. Once all slices in a milestone are done, flip that batch's release toggle so target users actually use it and trigger external checkpoints (acceptance, settlement, etc.). Milestones govern rollout only, never merging. _Avoid_: phase merges, batch releases.
 
-## 增补检查
+## Additional Checks
 
-删除测试的例外加上收尾片：它指向要删掉的路径。
+Add closeout slices as an exception to the deletion test: they point to the path being removed.
 
-5. **可独立部署**：单独合入 main 就能部署，现有行为保持不变。
-6. **隐藏有期限**：用了 toggle、dark launch、branch by abstraction 或 expand-contract，就要有对应收尾片。release toggle 的收尾片紧跟所属里程碑的放量。被替换的是内部 Interface、没有外部调用方时，按运行时目录完整读取 `principle-migrate-callers-then-delete-legacy-apis/SKILL.md`，把迁移调用方和删除旧 Interface 放进同一波，不留中间态。
-7. **small batch**：每片的拆分信号在 `ticket-sizing` 拆分线以内，或带它写下的保留依据；每片完成即单独合入，不在分支上攒片。分支约两天内合回 main 是启发式，不是门槛。
+5. **Independently deployable**: Merging into `main` alone deploys cleanly without altering existing behavior.
+6. **Bounded hiding**: Every toggle, dark launch, branch by abstraction, or expand-contract must have a matching closeout slice. A release toggle's closeout slice immediately follows its milestone's rollout. When replacing an internal Interface with no external callers, read `principle-migrate-callers-then-delete-legacy-apis/SKILL.md` in full from the runtime directory and migrate callers plus delete the old Interface in the same Wave with no intermediate state.
+7. **Small batch**: Each slice's split signal stays within `ticket-sizing`'s split threshold (or carries its recorded retention rationale); merge each slice individually upon completion rather than piling slices on a branch. Merging back to `main` within ~2 days is a heuristic, not a hard gate.
 
-## 增补步骤
+## Additional Steps
 
-- **第 2 步合同票的夹具不报红进 main。** 逐票合入时，合同票里对未实现行为的验收夹具标为待实现（skip 或 todo），由负责该 T/R 的行为票启用；合同票合入后现有检查保持全绿。
+- **Step 2 Contract Ticket fixtures never enter `main` red.** Under per-ticket merges, mark unimplemented behavior fixtures in the Contract Ticket as pending (`skip` or `todo`) to be enabled by the owning behavior ticket; existing checks stay green after the Contract Ticket merges.
 
-- **第 3 步加隐藏手法。** 未完成部分合入时需要隐藏，按 [拆法库](splitting-patterns.md) 的隐藏手法表选手法，并补收尾片。完成条件：每个隐藏手法都有收尾片。
-- **第 6 步后排里程碑。** 沿业务主线画 release 切线：
-  - 里程碑 1 是合同票与核心闭环的行为票，加上让目标用户第一次能真正使用所需的最少行为票。缺了会让流程不可用、或会造成资损与数据错误的规则，归进同一里程碑；没有刹车的车不发。
-  - 之后每个里程碑只多交付一个对外可感知的业务结果，并配一个自己的 release toggle。
-  - release toggle 只活到所属里程碑放量，随后由收尾片删除。toggle 存活一两周以内是启发式，不是门槛；预计更久时，向用户提出把这个里程碑切成两个对外结果。
-  - 每个里程碑写明放量对象（灰度或全量的外部目标用户；内部体验已由每片的「完成」覆盖）、验收人与验收结果，以及目标项目约定的对外节点（演示、验收、结算或催款）。
+- **Step 3 add hiding techniques.** Hide incomplete work before merging by choosing a technique from the hiding table in [Splitting Patterns](splitting-patterns.md) and adding its closeout slice. Exit criteria: every hiding technique has a closeout slice.
+- **After Step 6 schedule milestones.** Draw release cut lines along the main user flow:
+  - Milestone 1 contains the Contract Ticket, core loop behavior tickets, and the minimum behavior tickets needed for target users to use it for the first time. Rules whose absence breaks the flow or risks financial loss or data corruption belong in the same milestone; never ship a car without brakes.
+  - Each subsequent milestone delivers exactly one additional externally perceivable business outcome with its own release toggle.
+  - A release toggle lives only until its milestone rolls out, then is deleted by its closeout slice. Keeping toggle lifetime within 1-2 weeks is a heuristic, not a hard gate; if expected to live longer, propose splitting that milestone into two external outcomes.
+  - For every milestone, specify rollout audience (staged or full external target users; internal usability is already covered by per-slice "Done"), approver and acceptance outcome, and any external project checkpoints (demo, sign-off, settlement, billing).
 
-  完成条件：每片有所属里程碑；每个里程碑都有放量对象、验收人和验收结果；不存在一个 toggle 一直覆盖到最后一片的计划。只排出一个里程碑时，写明理由。
-- **第 7 步加列加表。** 切片表加「里程碑」「small batch 判断与依据」「隐藏手法 / 收尾片」三列，Kind 取值加 `closeout`（收尾）；再给里程碑表：
+  Exit criteria: every slice belongs to a milestone; every milestone specifies rollout audience, approver, and acceptance outcome; no plan lets a single toggle span all the way to the final slice. If only one milestone exists, state why.
+- **Step 7 add columns and table.** Add three columns to the slice table—"Milestone", "Small Batch Verdict & Rationale", and "Hiding Technique / Closeout Slice"—and allow `closeout` as a `Kind` value. Add a milestone table:
 
-| 里程碑 | 包含的片 | 对外业务结果 | 放量对象与动作 | 验收人与验收结果 | 对外节点 | 收尾片 |
+| Milestone | Included Slices | External Business Outcome | Rollout Audience & Action | Approver & Acceptance Outcome | External Checkpoint | Closeout Slice |
 | --- | --- | --- | --- | --- | --- | --- |
 
-## 增补审查信号
+## Additional Review Signals
 
-小票合入后攒成一次大发布，或按「阶段」攒齐再一起合并；所有 toggle 留到最后一张票才打开或删除。多张票时另看波次与里程碑能否按「第 6 步后排里程碑」排出。
+Small tickets merged and then stockpiled into one big release, or batched by "phase" before merging; all toggles left until the final ticket to flip or delete. When multiple tickets exist, also verify Waves and milestones can be scheduled per "After Step 6 schedule milestones".
 
-## 执行交接
+## Execution Handoff
 
-切片发布后，按依赖并发执行与逐票上线交给 delivery-pipeline 的独立票模式（`delivery_mode: ticket_release`）。ready 只看本票阻塞边，每张票各走一个 MR，部署读回后关票。合入授权与部署读回按该模式的 `release_stage` 规则执行；它的状态止于 `deployed`。里程碑的放量与对外节点按里程碑表执行，可映射到 tracker 的 milestone。宿主没有 delivery-pipeline 时，按目标项目自己的分支与发布合同逐票合入。
+Once slices are published, hand parallel dependency execution and per-ticket deployment to `delivery-pipeline`'s standalone ticket mode (`delivery_mode: ticket_release`). Readiness checks only the ticket's blocking edges; each ticket opens its own MR and closes after deployment readback. Merge authorization and deployment readback follow that mode's `release_stage` rules, ending at `deployed`. Execute milestone rollouts and external checkpoints per the milestone table (mappable to tracker milestones). When the host lacks `delivery-pipeline`, merge per ticket under the target project's own branching and release contract.

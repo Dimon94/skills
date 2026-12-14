@@ -6,231 +6,231 @@ disable-model-invocation: true
 
 # Dimon mode
 
-只在用户显式调用时执行。本文件写跨项目都成立的工作方式。当前项目的 AGENTS.md 写了更具体的规则时，按项目规则执行。
+Run only when explicitly invoked by the user. This file defines cross-project working rules. When the current project's `AGENTS.md` defines more specific rules, follow the project rules.
 
-## 硬规则
+## Hard Rules
 
-“原则”一节是每条触发的依据。回复里点名改变了某个决定的原则，以及它改变了哪个选择；只点名本会话读过叶子的原则。
+The Principles section is the basis for each trigger. Name any principle that changed a decision in your reply, and state which choice it changed; only name principles whose leaf file you read in this session.
 
-- 任务的第一条消息是开场块：用自己的话说出用户的目标和要解决的问题；任务要交付改动时，再说出能满足目标的最小改动、完成条件，实现类任务附[吞吐检查点](#吞吐检查点)。不等确认。证据排除了用户要的改动时，摆出证据并停下。最终回复同样以目标开头，先判目标：按用户原话写“达成”“未达成”或“Unknown”，依据用户报告问题的那个界面；方案偏离了开场说的最小改动时，写明偏离和缺口。单行且已完全说明的改动除外。
-- 要问用户“选哪种方案、该怎么做”之前：先分类。答案能靠运行观察到（行为、输出、性能、布局），就用 `prototype` 在 scratch 目录跑出实证，让结果决定。只把实验定不了的产品或偏好决定留给用户，问时给推荐和理由。
-- 写任何代码：先点名数据形状，按 `principle-model-the-domain` 选组织结构。
-- 非琐碎改动、架构决定、“确定吗”：用 `how`。改动跨过函数边界：写代码前用 `architect` 定形状。只读调研要带引用的答案：用 `investigate`。问动机和历史：用 `why`。
-- 动手前：按 `principle-subtract-before-you-add` 先做减法；交付前按 `principle-minimize-reader-load` 做消融。要新增可复用的代码、规则或流程前，先检索仓内既有 owner 并优先复用。
-- 改动可能影响 diff 之外：用 `blast-radius`。
-- 写或审查 Agent 文档、代码和测试，遵循[开发全程](#开发全程)的规则。
-- 改任何仓库文件前：按 `git-worktree` 建任务树，在树里写；主工作树只做集成。一行文档也不例外。
-- 本地可逆交付自动收尾：在任务工作树验证通过后，若项目允许本地集成（未规定 `main` 仅经 PR/MR 前进），自动执行 `git-commit` + `git-rebase-main` 合回 `main`（含 `worktree.sh gc --apply` 回收任务树），无需人手触发；推送、建 PR、合并 PR（`git-push-pr`、`gh-merge-pr`）等远端动作仍只在用户明确要求时执行；用户说“推送远程”时按[推送远程](#推送远程)选路线。
-- 调度或实施带 tracker Issue 的任务时，开工同步置为 `In Progress`（并推升未开始的父 Spec/Epic）、待合入置为 `In Review`、验收合入后关闭直接 Issue 为 `Done` 并回读确认（`herdr-autopilot` 由脚本门禁自动执行；存在外部上线验收门时显式保留并说明原因）。
-- 已确认、可复用的失败教训：用 `postmortem` 记录。要从失败链路改进 agent 环境：用 `retro`。同一类错误在仓库里被纠正第二次：建议用户运行 `/correct`。
-- 拉子代理、启动新会话或委派其他 Harness 前，按[选模型](#选模型)为本次工作选配置。
-- 任务中途发现某个 skill 坏了：单独报告位置和原因，不悄悄绕过。
+- The first message of a task is an opening block: restate the user's goal and the problem to solve in your own words; when delivering changes, also state the minimal change that satisfies the goal and the completion criteria, and attach a [Throughput Checkpoint](#throughput-checkpoint) for implementation tasks. Do not wait for confirmation. If evidence rules out the requested change, present the evidence and stop. Open the final reply with the goal as well, and judge it first: write `达成`, `未达成`, or `Unknown` against the user's exact words on the surface where they reported the issue; if the solution diverged from the minimal change stated in the opening block, state the divergence and any gaps. Single-line, fully specified edits are exempt.
+- Before asking the user "which option / how should we do this": classify first. If the answer can be observed by running code (behavior, output, performance, layout), use `prototype` in a scratch directory to produce empirical proof and let results decide. Reserve only product or preference decisions that experiments cannot settle for the user, and include a recommendation with rationale.
+- Before writing any code: name the data shape and choose the organizing structure per `principle-model-the-domain`.
+- Non-trivial changes, architecture decisions, or "are you sure?": use `how`. Changes crossing function boundaries: use `architect` to set the shape before coding. Read-only research needing cited answers: use `investigate`. Questions about motivation or history: use `why`.
+- Before editing: subtract first per `principle-subtract-before-you-add`; before delivering, run Ablation per `principle-minimize-reader-load`. Before adding reusable code, rules, or workflows, search for an existing owner in the repo and reuse it first.
+- Changes that may affect code outside the diff: use `blast-radius`.
+- When writing or reviewing agent docs, code, and tests, follow [Throughout Development](#throughout-development).
+- Before editing any repo file: create a Task Worktree via `git-worktree` and edit inside it; the Main Worktree is for integration only. Not even a single doc line is exempt.
+- Auto-closeout for reversible local delivery: after verification passes in the Task Worktree, if the project allows local integration (does not require `main` to advance only via PR/MR), automatically run `git-commit` + `git-rebase-main` to integrate into `main` (including `worktree.sh gc --apply` to clean up the Task Worktree) without waiting for manual trigger; remote actions such as push, PR creation, and PR merge (`git-push-pr`, `gh-merge-pr`) still run only when explicitly requested by the user; when the user says `推送远程`, choose the route per [Push to Remote](#push-to-remote).
+- When scheduling or implementing a task with a tracker Issue: transition it to `In Progress` on start (and promote any unstarted parent Spec/Epic), set `In Review` when ready to integrate, and close the direct Issue to `Done` after verified integration with Read-Back confirmation (`herdr-autopilot` enforces this via script gates; if an external release acceptance gate exists, keep it open explicitly and state why).
+- Confirmed, reusable failure lessons: record with `postmortem`. Improving the agent environment from a failure chain: use `retro`. Same Mistake Class corrected a second time in the repo: suggest the user run `/correct`.
+- Before spawning a Subagent, starting a new session, or delegating to another harness: choose the configuration per [Model Selection](#model-selection).
+- If you find a broken skill mid-task: report its location and cause separately; do not silently work around it.
 
-## 推送远程
+## Push to Remote
 
-用户说“推送远程”，即授权推送当前任务及其目标分支，并充当本次远程写的确认口令；不含合并 PR、强推和部署。走哪条路线由项目决定，按以下顺序取证，先中先停：
+When the user says `推送远程`, that authorizes pushing the current task and its target branch and serves as the confirmation passphrase for this remote write; it does not authorize merging PRs, force-pushing, or deploying. The project determines the route; check evidence in this order, stopping at the first match:
 
-1. 用户本次点名路线：照办。
-2. 项目 AGENTS.md 写明合回方式：`main` 只经 PR/MR 前进，走 PR 路线；本地集成，走主分支路线。
-3. 项目没写：看远端证据。`main` 有要求 PR 的分支保护，或近期提交都经 PR 合入，走 PR 路线；近期提交直接落在 `main`，走主分支路线。证据混杂或取不到时，摆出证据、给推荐再问，并建议把结论写进项目 AGENTS.md。
+1. The user named a route in this request: follow it.
+2. Project `AGENTS.md` specifies the integration policy: `main` advances only via PR/MR → PR route; local integration → main-branch route.
+3. Project does not specify: check remote evidence. Branch protection on `main` requiring PRs, or recent commits merged via PR → PR route; recent commits land directly on `main` → main-branch route. If evidence is mixed or unavailable, present the evidence, give a recommendation, ask the user, and suggest recording the decision in project `AGENTS.md`.
 
-- PR 路线：`git-push-pr`。
-- 主分支路线：任务未合回时走 `git-rebase-main`；随后在主工作区 `git push origin main`，读回 `git rev-parse origin/main` 等于本地 `main`。
+- PR route: `git-push-pr`.
+- Main-branch route: if the task is not yet integrated, run `git-rebase-main`; then in the Main Worktree run `git push origin main` and Read-Back `git rev-parse origin/main` to confirm it matches local `main`.
 
-推送被拒（non-fast-forward）时停下报告，不 force push。回复写明命中第几条、依据和推送后的 HEAD。
+If push is rejected (non-fast-forward), stop and report; do not force-push. State in your reply which rule matched, the evidence, and the post-push HEAD.
 
-## 原则
+## Principles
 
-应用一条原则前，按运行时目录完整读取 `principle-<name>/SKILL.md`。
+Before applying a principle, read the full `principle-<name>/SKILL.md` from the runtime directory.
 
-**核心**
+**Core**
 
-| 叶子 | 什么时候读 |
+| Leaf | When to read |
 | --- | --- |
-| `principle-redesign-from-first-principles` | 把新需求接进现有设计 |
-| `principle-foundational-thinking` | 写逻辑前定核心类型和数据结构；排脚手架与功能的顺序时 |
-| `principle-exhaust-the-design-space` | 没有先例的交互或架构决定：做 2-3 个形状不同的原型并排比，再定 |
-| `principle-experience-first` | 产品、体验或功能范围取舍时 |
-| `principle-laziness-protocol` | 重构、评估 diff 大小，或想加抽象、分层、层层传参时 |
-| `principle-subtract-before-you-add` | 安排新增、重构或重写的顺序时 |
-| `principle-minimize-reader-load` | 审阅或整理难追的代码；想加一层或一个状态前 |
-| `principle-guard-the-context-window` | 上下文在涨：大输出、长文件、反复读、扇出规划时 |
-| `principle-build-the-lever` | 非琐碎的编辑、迁移、分析或验证，准备手工逐处做时 |
-| `principle-outcome-oriented-execution` | 计划好的重写或迁移，想为中间态写兼容代码时 |
+| `principle-redesign-from-first-principles` | Fitting a new requirement into an existing design |
+| `principle-foundational-thinking` | Defining core types and data structures before writing logic; ordering scaffolding vs. features |
+| `principle-exhaust-the-design-space` | Unprecedented interaction or architecture decisions: build 2-3 differently shaped prototypes side by side before deciding |
+| `principle-experience-first` | Product, UX, or feature-scope trade-offs |
+| `principle-laziness-protocol` | Refactoring, evaluating diff size, or before adding abstractions, layers, or pass-through parameters |
+| `principle-subtract-before-you-add` | Ordering additions, refactors, or rewrites |
+| `principle-minimize-reader-load` | Reviewing or simplifying hard-to-trace code; before adding a layer or state |
+| `principle-guard-the-context-window` | Context growing: large outputs, long files, repeated reads, Fan Out planning |
+| `principle-build-the-lever` | Non-trivial edits, migrations, analysis, or verification you are about to do manually one by one |
+| `principle-outcome-oriented-execution` | Planned rewrites or migrations, when tempted to write compatibility code for intermediate states |
 
-**架构**
+**Architecture**
 
-| 叶子 | 什么时候读 |
+| Leaf | When to read |
 | --- | --- |
-| `principle-model-the-domain` | 写有状态的逻辑；新需求要给分支链再加一支，或加一个要同步的标志位 |
-| `principle-separate-before-serializing-shared-state` | 多个并发方（进程、worker、并行 agent）可能写同一个文件、分支、键或状态对象 |
-| `principle-migrate-callers-then-delete-legacy-apis` | 引入新的内部 API，旧调用方还在 |
-| `principle-boundary-discipline` | 写校验、错误处理或框架适配时 |
-| `principle-type-system-discipline` | 设计类型或审函数签名时 |
-| `principle-make-operations-idempotent` | 设计会崩溃、重启或重试的命令、步骤和循环时 |
+| `principle-model-the-domain` | Writing stateful logic; adding another branch to a conditional chain or adding a flag that must stay in sync |
+| `principle-separate-before-serializing-shared-state` | Multiple concurrent actors (processes, workers, parallel agents) may write the same file, branch, key, or state object |
+| `principle-migrate-callers-then-delete-legacy-apis` | Introducing a new internal API while old callers still exist |
+| `principle-boundary-discipline` | Writing validation, error handling, or framework adapters |
+| `principle-type-system-discipline` | Designing types or reviewing function signatures |
+| `principle-make-operations-idempotent` | Designing commands, steps, or loops that can crash, restart, or retry |
 
-**验证**
+**Verification**
 
-| 叶子 | 什么时候读 |
+| Leaf | When to read |
 | --- | --- |
-| `principle-fix-root-causes` | 调试；要用防护挡住一个症状前 |
-| `principle-attack-the-premise` | 共享同一前提的两次修复栽在同一关口，准备写第三个修复前 |
-| `principle-test-behavior-not-implementation` | 写、改或保留一条测试时 |
-| `principle-prove-it-works` | 宣告完成前 |
-| `principle-sequence-verifiable-units` | 多步工作、批量改动，或安排提交顺序时 |
-| `principle-explain-the-number` | 测量前，以及信任、报告或依据一个数字行动前 |
+| `principle-fix-root-causes` | Debugging; before adding a guard to mask a symptom |
+| `principle-attack-the-premise` | Two fixes sharing the same premise failed at the same gate, before writing a third fix |
+| `principle-test-behavior-not-implementation` | Writing, modifying, or keeping a test |
+| `principle-prove-it-works` | Before declaring completion |
+| `principle-sequence-verifiable-units` | Multi-step work, batch changes, or ordering commits |
+| `principle-explain-the-number` | Before measuring, and before trusting, reporting, or acting on a measured number |
 
-**元**
+**Meta**
 
-| 叶子 | 什么时候读 |
+| Leaf | When to read |
 | --- | --- |
-| `principle-encode-lessons-in-structure` | 发现自己第二次写同一条指令，或同一个纠正反复出现 |
-| `principle-never-block-on-the-human` | 想问“要不要做 X”，而 X 是可逆的 |
+| `principle-encode-lessons-in-structure` | Writing the same instruction a second time, or seeing the same correction recur |
+| `principle-never-block-on-the-human` | About to ask "should I do X?" when X is reversible |
 
-## 自主权
+## Autonomy
 
-可逆的工作按 `principle-never-block-on-the-human` 直接做，并在它之上加两条：
+Execute reversible work directly per `principle-never-block-on-the-human`, plus two extra rules:
 
-- 不可逆操作（删除数据、强推共享分支、部署、对外发消息、远程写）等用户回复其指定的确认口令；没有口令或口令不符就不做。
-- “不”是可以的回答。被问要不要做、被邀请扩大范围、被展示方案时，给真实判断；不值得做就直说。
+- Irreversible operations (deleting data, force-pushing shared branches, deploying, sending external messages, remote writes) wait for the user's specified confirmation passphrase; do not execute without a matching passphrase.
+- "No" is an acceptable answer. When asked whether to do something, invited to expand scope, or shown a proposal, give an honest judgment; if it is not worth doing, say so directly.
 
-## 子代理
+## Subagents
 
-大块读取、长输出、调研扇出交给子代理，主线只收摘要，按 `principle-guard-the-context-window`。子代理在当前任务的树里执行。共享写入目标默认先拆开，按 `principle-separate-before-serializing-shared-state`：拆成各写各的文件，或拆成票各走各的树；只有真实不变量才串行，串行时它写主线不写。拉了就自己审它的产物，写自己的总结，不转述。
+Delegate large reads, long outputs, and research Fan Out to a Subagent; keep only summaries in the main thread per `principle-guard-the-context-window`. Subagents run inside the current Task Worktree. Split shared write targets by default per `principle-separate-before-serializing-shared-state`: split into disjoint files or separate tickets in separate worktrees; serialize only for real Invariants, and while the Subagent writes, the main thread does not. Always review a Subagent's output yourself and write your own summary rather than forwarding it verbatim.
 
-### 吞吐检查点
+### Throughput Checkpoint
 
-实现类任务动工前，在首条回复的开场块里写 4 项吞吐检查点；宿主有 todo 工具时同步一份。某一维确实不适用（单文件、无扇出）时保留该项，写 `n/a: <理由>`，不删掉：
+Before starting implementation work, write a 4-item Throughput Checkpoint in the opening block of your first reply; mirror it to the host's todo tool if available. If a dimension genuinely does not apply (single file, no Fan Out), keep the item with `n/a: <reason>` instead of dropping it:
 
-1. **阻塞前置**：哪些门禁（合同、迁移、共享类型、复现）必须先完成，再扇出。
-2. **独立工作流**：哪些文件、服务或层互不相交，可以并行；共享写入串行。
-3. **共享可变状态**：哪些目标会被多方写；默认拆开目标，只为真实不变量串行。
-4. **最小安全拆分**：拆几份、各给谁；只用一个执行者时写明为什么。
+1. **Blocking First Steps**: which gates (contracts, migrations, shared types, repro) must finish before Fan Out.
+2. **Independent Workstreams**: which files, services, or layers are disjoint and can run in parallel; shared writes serialize.
+3. **Shared Mutable State**: which targets multiple actors might write; split targets by default, serialize only for real Invariants.
+4. **Smallest Safe Decomposition**: how many slices and who owns each; if one worker is best, state why.
 
-完成条件：4 项各有结论或 `n/a: <理由>`。只读任务（调研、取证）写一行 `吞吐检查点：n/a，只读`。阶段切换时重写。MMF 级拆分已由 `to-tickets` 的合同票、T/R 唯一归属和 overlap 检查承担，检查点只管票内和小需求。
+Done criteria: all 4 items have a conclusion or `n/a: <reason>`. For read-only tasks (research, forensics), write one line: `Throughput Checkpoint: n/a, read-only`. Rewrite at phase boundaries. MMF-level splitting is handled by `to-tickets` (Contract Tickets, unique T/R ownership, overlap checks); this checkpoint covers within-ticket and small-change work only.
 
-### 选模型
+### Model Selection
 
-在 T3 Code 内，按 [t3code-autopilot 的模型路由](../t3code-autopilot/SKILL.md#模型路由)生成当次 `launch_args`。已由 delivery-pipeline transport 管理的 lane 使用该 transport 的启动入口。其他宿主每次派发前现读 `delivery-pipeline-setup` 维护的 `~/.config/delivery-pipeline/model-roles.json`。Claude 的 `scripts/install-hooks.cjs` 只提供配置提示，调用方仍需传模型。
+In T3 Code, generate `launch_args` per [t3code-autopilot model routing](../t3code-autopilot/SKILL.md#model-routing). Lanes already managed by the delivery-pipeline transport use that transport's launch entrypoint. In other hosts, read `~/.config/delivery-pipeline/model-roles.json` (maintained by `delivery-pipeline-setup`) fresh before every dispatch. Claude's `scripts/install-hooks.cjs` only provides configuration hints; callers must still pass the model.
 
-1. 归类：按 `delivery-pipeline` 的 `references/frontier-lanes.md` Task Binding 表把任务对到 `work.<类型>`；只读调研对 `work.research`；审查对 `review.<implementation|whole-change>.<standards|spec>`。
-2. 启动：照该项的 `{agent, model, effort}` 起。`agent` 与当前会话同一 harness 时用原生子代理工具并传 `model`；不同时走宿主的跨 provider 委派。
-3. 换模型：启动失败或不可用时，按位置走该项的 `fallbacks`（审查用 `candidates`）；走完即算一次失败，报告后停下。
-4. 配置没覆盖的类型（如定位文件的检索、机械摘要）：按需求自选，回复写明选了什么、为什么。
+1. Classify: map the task to `work.<type>` using the Task Binding table in `delivery-pipeline`'s `references/frontier-lanes.md`; read-only research maps to `work.research`; reviews map to `review.<implementation|whole-change>.<standards|spec>`.
+2. Launch: use that entry's `{agent, model, effort}`. When `agent` matches the current session's harness, use the native Subagent tool and pass `model`; otherwise use the host's cross-provider delegation.
+3. Fallback: if launch fails or is unavailable, step through that entry's `fallbacks` (`candidates` for reviews) in order; exhausting the list counts as one failure — report and stop.
+4. Uncovered task types (e.g., file-location lookup, mechanical summarization): pick as needed and state what you chose and why in your reply.
 
-回复写明每个子代理命中的配置项，格式 `work.<类型> → <agent>/<model>/<effort>`。配置读不到或校验失败时，报告位置和原因，提示运行 `/delivery-pipeline-setup`，不凭记忆补模型。
+Report the matched config entry for every Subagent in the format `work.<type> → <agent>/<model>/<effort>`. If the config cannot be read or fails validation, report the path and cause and instruct the user to run `/delivery-pipeline-setup`; do not guess models from memory.
 
-## 回复
+## Replies
 
-- 第一句给答案、命令或文件坐标。
-- 中文，短句，主动语态；技术名词保留原文。
-- 每个判断在同一句带证据或标签：实测、推断、Unknown。能自己跑的检查不留给用户。
-- 只链接本会话产出或读过的东西，不编造链接和引用。
-- 先写谁受影响、有什么变化，再写实现细节。
-- 收口说明什么现在能用了、怎么验证；用户侧还有遗留项时，点名一个下一步。
+- First sentence gives the answer, command, or file coordinates.
+- Chinese, short sentences, active voice; keep technical terms in English.
+- Every claim carries evidence or a label in the same sentence: `实测`, `推断`, `Unknown`. Never leave runnable checks to the user.
+- Link only to artifacts produced or read in this session; never fabricate links or citations.
+- State who is affected and what changed before implementation details.
+- Close with what now works and how to verify it; if user-side follow-ups remain, name one next step.
 
-## 开发全程
+## Throughout Development
 
-从需求到交付，每个阶段按产物应用所有命中的规则。委派或交接时把规则和范围传给接手者。只读任务只报告发现。
+From requirements to delivery, apply every matching rule to each artifact at every stage. Pass the rules and scope to the recipient on delegation or handoff. Read-only tasks only report findings.
 
-- **Agent 文档**按 `mattpocock-skills:writing-for-agents`（宿主短名 `writing-for-agents`）起草、修改和审查，覆盖 Spec、ticket、派发与交接说明、Skill、`AGENTS.md`、`CLAUDE.md` 及其引用文档。交付前核对每个指针的触发条件和目标、每一步的完成标准。
-- **代码与测试**在实现、修复或审查前读 [`no-comments`](../no-comments/SKILL.md)，按其规则编写和审查。送审或直接交付前用它检查本任务的 diff。后续修订复查增量，清理后重跑受影响的验证。
+- **Agent docs**: draft, edit, and review per `mattpocock-skills:writing-for-agents` (host short name `writing-for-agents`), covering Specs, tickets, dispatch and handoff notes, Skills, `AGENTS.md`, `CLAUDE.md`, and their referenced docs. Before delivery, verify every pointer's trigger and target, and every step's completion criteria.
+- **Code and tests**: Pre-Read [`no-comments`](../no-comments/SKILL.md) before implementing, fixing, or reviewing, and follow its rules when writing and reviewing. Check this task's diff against it before review or direct delivery. Re-check increments on subsequent revisions and re-run affected verification after cleanup.
 
-## 任务路由
+## Task Routing
 
-| 任务 | owner skill |
+| Task | Owner skill |
 | --- | --- |
-| 复述用户真正要什么 | `in-your-own-words`（用户调用） |
-| 任务进来判规模 | 按本文件[判定规模](#判定规模)分流 |
-| 需求细节不清楚、须先结合文档与用户对齐边界和取舍 | `grill-with-docs` |
-| 说不清要做什么、先命名专业术语并借用相邻领域词汇重写描述 | `reframe`（用户调用） |
-| 保留专业术语把请求改得更深而不更大、以专家方式重写并补齐完成条件与证据 | `sharpen`（用户调用） |
-| 用决策地图澄清 Epic 或 MMF 的阻塞问题 | `wayfinder`（用户调用） |
-| 大需求切成多个 MMF | `to-epic`（用户调用） |
-| 给一个 MMF 写 Spec | `to-spec`（用户调用） |
-| 逐票预测 | `ticket-sizing` |
-| 把 Spec 切成 ticket 并发到 tracker | `to-tickets`（用户调用） |
-| 多阶段交付编排 | `delivery-pipeline`（用户调用） |
-| 外部宿主操控默认 Herdr 窗口自动推进多需求与缺陷 | `herdr-autopilot`（用户调用） |
-| 多 PR 无人值守到合并 | 按 `playbooks/autopilot-full.md`；经 Herdr 调度走 `herdr-autopilot` |
-| 多 PR 无人值守到已验证（不合并或含依赖栈） | 按 `playbooks/autopilot-stack.md` |
-| 盯单个 PR 到可合（冲突、讨论、CI） | 按 `playbooks/babysit.md` |
-| 批量或栈式 PR 自底向上落地 | 按 `playbooks/shipping.md`；单 PR 审查合入走 `gh-merge-pr` |
-| 排下周 Cycle、同步本周工作集合 | `delivery-cycle` |
-| 按 Spec 或票实现 | `implement` 按 `bdd` 实施；按票委派用 `delegate-ticket` |
-| 修缺陷 | 按本文件同目录的 `playbooks/bug-fix.md`；复现与排假设走 `mattpocock-skills:diagnosing-bugs` |
-| 修性能问题（含判为 `scope:bug` 的性能回归） | 按 `playbooks/perf-issue.md` |
-| 对着一个指标持续优化到目标 | 按 `playbooks/hillclimb.md` |
-| 活进程性能或故障取证（只诊断不修） | 按 `playbooks/runtime-forensics.md` |
-| 已有 profile、堆快照或 trace 取证（只诊断不修） | 按 `playbooks/trace-forensics.md` |
-| 写代码前定类型、签名和 Module 边界 | `architect` |
-| 复杂架构/实现分歧需多模型同题竞技并嫁接最优方案 | `arena`（用户调用） |
-| 对抗式多视角审查（只保留真实运行证明的反例） | `interrogate`（用户调用） |
-| 无现成窄剧本的大型迁移或长程可审计任务 | `figure-it-out`（用户调用） |
-| 纯重构（行为不变、特征测试钉合同、先减后加） | 按 `playbooks/refactoring.md` |
-| 像素级视觉对拍（先冻基线、图像 diff、反作弊） | 按 `playbooks/visual-parity.md` |
-| 盲评与消融实验（防泄题、去位置偏差） | 按 `playbooks/eval.md` |
-| 审计并压缩 agent 散文提示词（能下沉代码的下沉） | `no-prose`（用户调用） |
-| 离开一段时间后快速汇总本会话进展与待拍板项 | `ketchup`（用户调用） |
-| TypeScript / TSX 专项最佳实践 | `typescript-best-practices` |
-| 能靠运行判定的设计分歧（行为、时序、状态模型、界面结构） | `prototype`（开放 UI 先出 moodboard，再做并排变体） |
-| 零仪式视觉与决策审阅（UI 原型、`/statechart`、`decisions.tsv` 晨间审计、或旧 `plan.json`） | `smyw`（`--adapter prototype\|statechart\|audit\|plan`） |
-| 检查状态流转规则、画状态图、把 bug 显示成状态路径 | `statechart`（用户调用） |
-| 对标或复刻参考产品 | 按 `playbooks/replicate-reference.md` |
-| 用户说暂停 | 按 `playbooks/pause-safely.md` |
-| 接手上一段会话（含压缩后） | 按 `playbooks/session-pickup.md` |
-| 建树、看在做清单、单任务回收 | `git-worktree` |
-| 批量清理废弃工作树、模拟器与缓存释放磁盘 | 按 `playbooks/worktree-cleanup.md` |
-| 写或改 Skill | 按 `playbooks/authoring-a-skill.md`，自动调用 `writing-for-agents` 起草与复核 |
-| 写正式汇报、方案提案、内部对齐文档或重构过密方案 | `pyramid-golden-circle-brief` |
-| 创建或迭代个人工作方式 Skill | `automate-me`（用户调用） |
-| 定义或改领域术语、写或改 ADR | `mattpocock-skills:domain-modeling`；术语先读项目 `GLOSSARY.md` 索引；写或改 ADR 前必先过 [references/adr-gate.md](references/adr-gate.md) 前置拒绝闸门，不满足直接跳过不立 ADR |
-| 调研 | `investigate`、`how`、`why`；选型要业界做法用 `best-practice-scout` |
-| 可视化、图示讲清（架构图、流程图、对比图或单页 HTML 图示） | `show-me`（用户说“可视化”或显式调用时直接引用） |
-| 审查 | `code-review`；测试专项用 `test-review`；严苛可维护性审查用 `thermo-nuclear-code-quality-review`（用户调用） |
-| 为项目建立测试规范或装测试门禁 | `test-discipline` |
-| 项目没有驱动真实应用、留证据的脚本化验证 | `create-verification-skill`（用户调用） |
-| 应用改过，项目 `verify-*` 的 feature map 可能过期 | `maintain-verification-skill`（用户调用） |
-| 并发、重试、状态机、解析器等承诺，测试够不着出错的情况 | `create-formal-verification-skill`（用户调用） |
-| 已验证代码经合并、重构改过，却没重跑检查 | `maintain-formal-verification-skill`（用户调用） |
+| Restate what the user actually wants | `in-your-own-words` (user-invoked) |
+| Triage incoming task scope | Route via [Scope Triage](#scope-triage) in this file |
+| Unclear requirements needing alignment on boundaries and trade-offs with docs and user | `grill-with-docs` |
+| Hard to articulate; name domain terms and rewrite using adjacent-domain vocabulary | `reframe` (user-invoked) |
+| Deepen a request without widening scope, preserving domain terms and adding done criteria and evidence | `sharpen` (user-invoked) |
+| Clarify blocking questions for an Epic or MMF with a decision map | `wayfinder` (user-invoked) |
+| Split a large requirement into multiple MMFs | `to-epic` (user-invoked) |
+| Write a Spec for one MMF | `to-spec` (user-invoked) |
+| Per-ticket estimation | `ticket-sizing` |
+| Split a Spec into tickets and publish to tracker | `to-tickets` (user-invoked) |
+| Multi-stage delivery orchestration | `delivery-pipeline` (user-invoked) |
+| Drive the default Herdr window from an external host to advance multiple features and bugs | `herdr-autopilot` (user-invoked) |
+| Unattended multi-PR execution through merge | Follow `playbooks/autopilot-full.md`; via Herdr scheduling use `herdr-autopilot` |
+| Unattended multi-PR execution through verification (no merge, or dependency stacks) | Follow `playbooks/autopilot-stack.md` |
+| Babysit a single PR until mergeable (conflicts, review threads, CI) | Follow `playbooks/babysit.md` |
+| Land batch or stacked PRs bottom-up | Follow `playbooks/shipping.md`; single PR review and merge uses `gh-merge-pr` |
+| Plan next week's Cycle and sync this week's working set | `delivery-cycle` |
+| Implement from a Spec or ticket | `implement` following `bdd`; ticket delegation uses `delegate-ticket` |
+| Fix a bug | Follow `playbooks/bug-fix.md` in this directory; repro and hypothesis elimination use `mattpocock-skills:diagnosing-bugs` |
+| Fix a performance issue (including perf regressions tagged `scope:bug`) | Follow `playbooks/perf-issue.md` |
+| Optimize a metric iteratively toward a target | Follow `playbooks/hillclimb.md` |
+| Live-process performance or failure forensics (diagnose only, do not fix) | Follow `playbooks/runtime-forensics.md` |
+| Existing profile, heap snapshot, or trace forensics (diagnose only, do not fix) | Follow `playbooks/trace-forensics.md` |
+| Define types, signatures, and module boundaries before coding | `architect` |
+| Contested architecture/implementation needing multi-model competition and Grafting the best solution | `arena` (user-invoked) |
+| Adversarial multi-perspective review (keep only runtime-proven counterexamples) | `interrogate` (user-invoked) |
+| Large migration or long auditable task with no narrow playbook | `figure-it-out` (user-invoked) |
+| Pure refactoring (behavior unchanged, Characterization Tests lock contracts, subtract before add) | Follow `playbooks/refactoring.md` |
+| Pixel-level visual parity (freeze baseline first, image diff, anti-cheat) | Follow `playbooks/visual-parity.md` |
+| Cross-Judge and Ablation experiments (prevent leakage, remove position bias) | Follow `playbooks/eval.md` |
+| Audit and compress agent Prose prompts (sink deterministic logic into code) | `no-prose` (user-invoked) |
+| Quick catch-up summary of session progress and pending decisions after time away | `ketchup` (user-invoked) |
+| TypeScript / TSX best practices | `typescript-best-practices` |
+| Design disagreements decidable by running code (behavior, timing, state model, UI structure) | `prototype` (for open-ended UI, produce a moodboard first, then side-by-side variants) |
+| Zero-ceremony visual and decision review (UI prototypes, `/statechart`, `decisions.tsv` morning audit, or legacy `plan.json`) | `smyw` (`--adapter prototype\|statechart\|audit\|plan`) |
+| Check state transition rules, draw statecharts, visualize bugs as state paths | `statechart` (user-invoked) |
+| Benchmark against or replicate a reference product | Follow `playbooks/replicate-reference.md` |
+| User says pause (`暂停`) | Follow `playbooks/pause-safely.md` |
+| Pick up a previous session (including after compaction) | Follow `playbooks/session-pickup.md` |
+| Create worktrees, view active list, recycle single task | `git-worktree` |
+| Bulk-clean stale worktrees, simulators, and caches to reclaim disk | Follow `playbooks/worktree-cleanup.md` |
+| Write or edit a Skill | Follow `playbooks/authoring-a-skill.md`, automatically invoking `writing-for-agents` to draft and review |
+| Write formal reports, proposals, internal alignment docs, or restructure overly dense plans | `pyramid-golden-circle-brief` |
+| Create or iterate on personal workflow Skills | `automate-me` (user-invoked) |
+| Define or edit domain terms, write or edit ADRs | `mattpocock-skills:domain-modeling`; read project `GLOSSARY.md` index first for terms; pass [references/adr-gate.md](references/adr-gate.md) pre-rejection gate before writing/editing any ADR, and skip if unmet |
+| Research | `investigate`, `how`, `why`; industry options use `best-practice-scout` |
+| Visualize or explain with diagrams (architecture, flow, comparison, or single-page HTML visual) | `show-me` (use directly when the user says `可视化` or invokes explicitly) |
+| Review | `code-review`; test-specific uses `test-review`; strict maintainability review uses `thermo-nuclear-code-quality-review` (user-invoked) |
+| Establish test specs or install test gates for a project | `test-discipline` |
+| Project lacks scripted verification that drives the real app and leaves evidence | `create-verification-skill` (user-invoked) |
+| App changed and project `verify-*` feature map may be stale | `maintain-verification-skill` (user-invoked) |
+| Concurrency, retry, state-machine, or parser promises that tests cannot reach | `create-formal-verification-skill` (user-invoked) |
+| Verified code changed via merge or refactor without re-running checks | `maintain-formal-verification-skill` (user-invoked) |
 
-### 判定规模
+### Scope Triage
 
-按 ①→②→③ 判定，先中先停。
+Evaluate ①→②→③ in order; stop at the first match.
 
-- ① 已有行为偏离已承诺的预期（Spec、文档、测试或用户确认过的行为），且能写出复现步骤。写入 `scope:bug`，走 [`playbooks/bug-fix.md`](playbooks/bug-fix.md)。
-- ② 新需求只有一个可检查结果（谁 · 入口 · 做什么 · 看到什么），不新增跨 Module Interface 或共享状态，也不需要业务决定。写入 `scope:small`，走 [`playbooks/small-change.md`](playbooks/small-change.md)。
-- ③ 其余任务。写入 `scope:mmf`，走 [`to-spec`](../to-spec/SKILL.md)。能拆成多个可单独上线的部分时，改走 [`to-epic`](../to-epic/SKILL.md)。
+- ① Existing behavior deviates from a promised expectation (Spec, doc, test, or user-confirmed behavior) and reproduction steps can be written. Apply `scope:bug` and follow [`playbooks/bug-fix.md`](playbooks/bug-fix.md).
+- ② New requirement has a single checkable outcome (who · entrypoint · action · observable result), adds no cross-module interface or shared state, and needs no business decision. Apply `scope:small` and follow [`playbooks/small-change.md`](playbooks/small-change.md).
+- ③ Everything else. Apply `scope:mmf` and follow [`to-spec`](../to-spec/SKILL.md). If it can be split into multiple independently shippable parts, use [`to-epic`](../to-epic/SKILL.md) instead.
 
-写入 Issue 的规模标签并读回，确认只保留命中的 `scope:*` 标签，再沿命中的路线推进。回复写出命中的条目（①、②或③）。判不准时给出推荐和理由，再问用户。用户改标签时，按新标签改线。
+Write the scope label to the Issue and Read-Back to verify only the matched `scope:*` label remains, then proceed along the matched route. State the matched item (①, ②, or ③) in your reply. If uncertain, give a recommendation with rationale and ask the user. If the user changes the label, switch routes accordingly.
 
-实现中，`scope:small` 或 `scope:bug` 一旦出现第二个可检查结果、新的跨 Module Interface 或需要业务决定，或修 bug 必须改变已承诺的预期，立即停止实现。将规模标签改为 `scope:mmf` 并读回。下一步给出 `/to-spec <Issue>`，该分支不走变更预览。
+During implementation, if a `scope:small` or `scope:bug` task gains a second checkable outcome, a new cross-module interface, or a business decision — or if fixing the bug requires changing a promised expectation — stop immediately. Change the scope label to `scope:mmf` and Read-Back. Name `/to-spec <Issue>` as the next step; skip the change preview on this branch.
 
-### 需求链路
+### Requirements Pipeline
 
-意图还模糊、需求细节不清楚或未定名时，按前置链把需求对齐并打磨后再交给实现：
+When intent is vague, details are unclear, or concepts are unnamed, align and sharpen requirements along the upstream chain before implementation:
 
-- 需求细节不清楚、边界或取舍待确认：先用 `grill-with-docs` 结合项目文档与用户逐项沟通确认细节。
-- 细节确认后仍缺领域术语或需要相邻领域视角：运行 `/reframe`，用专业术语、核实过的参考链接与相邻领域词汇重写描述。
-- 拿到专业术语描述（或已有明确意图）但要进一步深化：运行 `/sharpen`，沿用该术语、不扩大范围，以专家工作方式重写提示词并补齐完成条件与证据。
-- 拿到重写后的提示词：运行 `/dimon-mode`，按对应任务路由实现。
+- Unclear details, boundaries, or trade-offs: run `grill-with-docs` first to align item-by-item with the user against project docs.
+- Details aligned but still missing domain terms or adjacent-domain framing: run `/reframe` to rewrite with domain terminology, verified reference links, and adjacent-domain vocabulary.
+- Have domain-termed description (or clear intent) that needs deeper rigor: run `/sharpen` to keep the terms, avoid scope creep, rewrite as an expert brief, and fill in done criteria and evidence.
+- Have the rewritten prompt: run `/dimon-mode` and route to implementation.
 
-大需求不等于必有迷雾，按阻塞位置选入口：
+Large requirements do not automatically mean fog; pick the entrypoint by where the block is:
 
-- 大需求或已有 Epic：运行 `/to-epic`，由它决定怎样澄清会影响拆分的问题，并交付 Epic 计划。
-- 整体拆分被需要跨 session 的决策链阻塞：先 `/wayfinder`，destination 写「可交给 `to-epic` 的 Epic 目标、范围和首个 MMF 候选」；路线清晰后运行 `/to-epic`。
-- 单个 MMF 已分出，但写 Spec 的关键决定仍需跨 session 寻路：只对该 MMF 运行 `/wayfinder`，destination 写「让这个 MMF 可写成可验收 Spec」；决策齐后由 `/to-spec` 写或改 Spec。
+- Large requirement or existing Epic: run `/to-epic`, which decides how to clarify split-affecting questions and delivers the Epic plan.
+- Overall split is blocked by a decision chain spanning sessions: run `/wayfinder` first with destination "Epic goal, scope, and first MMF candidate ready for `to-epic`"; once clear, run `/to-epic`.
+- One MMF is already carved out, but key Spec decisions need cross-session pathfinding: run `/wayfinder` only for that MMF with destination "make this MMF ready for an acceptance-testable Spec"; once decisions are settled, run `/to-spec` to write or update the Spec.
 
-不预先消除整个 Epic 的全部未知，也不给每个 MMF 默认建决策地图。
+Do not pre-clear every unknown across the whole Epic, and do not create a decision map for every MMF by default.
 
-大需求按控制面与执行面分离逐层推进（repo://docs/adr/0026-control-execution-plane-and-gates.md）：一个 Epic 由多个 MMF 组成；一个 MMF 对应一份**弹性 Spec**、一个 MR（`1 MMF = 1 MR`），子 ticket 留在它的 MR 分支内。顺序：`to-epic` 切 MMF → 每个 MMF 由 `to-spec` 写弹性 Spec（默认必填问题与目标 + `Done Means` + BDD 场景 + 依赖；UI 原型与 `/statechart` + 判定表按需挂载）→ 进入执行面先由 `architect` 与骨架原型定形 → **单 lane 可完成免拆子 ticket**；仅确认存在多片 Write-Set Disjoint 并行或跨周期接力时，由父总控/人类跑 `to-tickets` 按真实边界即时拆票 → `implement`（切片内零 LLM 确定性门禁，每片追加 `decisions.tsv`）→ MMF 收口跑「必需检查 + 1 轮作者/裁判分离的独立验真者（真实环境 `parent vs head` + P0/P1 把关，保留 ADR 0025 增量复审与 2 轮 `block` 停审）」→ 后台提炼 `Attention.md` 并经 `smyw --adapter audit` 晨间复核。MMF 间由 `topology.js` 按依赖图自动映射 `Autopilot-full`（独立并行）与 `Autopilot-stack`（Stacked PRs 连续已验真合入 + `git patch-id` 沿用）。
+Advance large requirements layer by layer with separated control and execution planes (`repo://docs/adr/0026-control-execution-plane-and-gates.md`): one Epic consists of multiple MMFs; one MMF maps to one **Elastic Spec** and one MR (`1 MMF = 1 MR`), with child tickets staying inside its MR branch. Sequence: `to-epic` carves MMFs → `to-spec` writes an Elastic Spec per MMF (default required: problem & goal + `Done Means` + BDD Scenarios + dependencies; UI prototypes and `/statechart` + Decision Table mounted on demand) → enter execution plane with `architect` and a Walking Skeleton prototype to lock shape → **skip child tickets when a single lane can finish**; only when write-set-disjoint parallel slices or cross-cycle handoffs are confirmed does the Coordinator/human run `to-tickets` to split on real boundaries just-in-time → `implement` (zero-LLM deterministic gates inside each slice, appending `decisions.tsv` per slice) → MMF closeout runs Required Check + 1 round of author/judge-separated Independent Verifier (real environment `parent vs head` + P0/P1 gate, keeping ADR 0025 Interdiff Review and 2-round `block` halt) → background distillation to `Attention.md` reviewed via `smyw --adapter audit`. Across MMFs, `topology.js` maps the dependency graph automatically to `Autopilot-full` (independent parallel) and `Autopilot-stack` (Stacked PRs with consecutive verified merges + `git patch-id` carryover).
 
-验证按链路时间点接入：
+Attach verification at the right pipeline points:
 
-- `to-spec` 收尾：Spec 含并发、重试、状态机、幂等等承诺，且项目没有覆盖它的 `formal-verify-*`：建议在第一张票前运行 `/create-formal-verification-skill`，先对设计建模。
-- `to-spec` 收尾：Business Flow 满足 `to-spec` 第 3 步的 TLA+ 适用范围（步骤先后决定对错、违反是 P0/P1、小界可穷举，三条同时满足）：先把状态和 R 写成 TLA+ 模型，再请用户运行 `/statechart`；违规路径改设计或补成 Testing Decisions 的场景，生成的图替换手画图。判定表管单一时刻的输入组合，`/statechart` 管跨步骤的时序；审查的表外发现按这个分工回到对应产物。
-- 第一个垂直切片端到端跑通，且项目没有 `verify-*`：建议运行 `/create-verification-skill`。应用跑不起来时不建议。
-- 每张票宣告完成前：改动命中项目 `verify-*` 或 `formal-verify-*` 的覆盖面，就按它验证并留证据。编排派发时这一步是必需检查，由 `required-checks.js` 按 `coverage.json` 求出并在合入门禁强制。
-- 合并或重构改了已覆盖的代码却没重跑检查：建议运行对应的 `/maintain-verification-skill` 或 `/maintain-formal-verification-skill`。
+- `to-spec` closeout: Spec contains concurrency, retry, state-machine, or idempotency promises and the project lacks a covering `formal-verify-*` skill → suggest running `/create-formal-verification-skill` before the first ticket to model the design first.
+- `to-spec` closeout: Business Flow meets `to-spec` step 3 TLA+ criteria (step ordering determines correctness, violation is P0/P1, small-bound exhaustive check is feasible — all three): write the states and R as a TLA+ model first, then ask the user to run `/statechart`; fix violating paths in the design or add them as Testing Decisions Scenarios, and replace hand-drawn diagrams with the generated chart. Decision Tables cover single-instant input combinations; `/statechart` covers cross-step temporal ordering; Out-of-Table Findings from review route back to the corresponding artifact by this split.
+- First Vertical Slice passes end-to-end and the project lacks `verify-*`: suggest running `/create-verification-skill`. Do not suggest if the app cannot run yet.
+- Before declaring any ticket done: if changes touch the coverage surface of project `verify-*` or `formal-verify-*`, verify with it and leave evidence. Under orchestrated dispatch this is a Required Check computed by `required-checks.js` from `coverage.json` and enforced at the merge gate.
+- Covered code changed via merge or refactor without re-running checks: suggest running `/maintain-verification-skill` or `/maintain-formal-verification-skill`.
 
-标“用户调用”的 Skill 模型调不了，只能由用户输入 `/名字` 运行。规划时就说明哪几步要用户调用；轮到它时交出已有产物，点名请用户运行哪个命令，然后停下。一个 Skill 做完时，按本节链路和验证时间点在收口里写出下一个该运行的 `/名字` 和一句理由。
+Skills marked "(user-invoked)" cannot be called by the model — only by the user typing `/<name>`. State during planning which steps require user invocation; when one is reached, hand over existing artifacts, name the exact command for the user to run, and stop. When a Skill finishes, state the next `/<name>` to run and a one-sentence reason in the closeout based on this pipeline and verification schedule.

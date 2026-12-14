@@ -5,20 +5,20 @@ description: "只读调研本仓代码与历史，产出带引用的解释或方
 
 # Investigate
 
-调研是只读任务：产出带引用的解释或推荐，不产出代码变更、不开 PR。
+Investigation is read-only: produce a cited explanation or recommendation, never code changes or a PR.
 
-## Step 1. 路由
+## Step 1. Route
 
-- 机制问题（X 怎么工作、该放哪层、归谁所有）：走 `how` skill。
-- 动机问题（为什么这样设计、为什么选 Y）：在 `how` 之外叠加 `why` skill。
-- 方案决策（A 还是 B）：用 `how` 收集事实，自己完成比较。
+- Mechanism questions (how X works, which layer it belongs to, who owns it): route through the `how` skill.
+- Motivation questions (why it was designed this way, why Y was chosen): layer the `why` skill on top of `how`.
+- Design decisions (A vs. B): gather facts with `how`, then complete the comparison yourself.
 
-## Step 2. 输出
+## Step 2. Output
 
-- 解释类：用 `how` 的输出形状（Overview / Key Concepts / How It Works / Where Things Live / Gotchas）。
-- 决策类：给明确推荐 + tradeoffs 表。
-- 「确定吗」类：给真实判断和理由；前提错了先纠正前提，再回答问题。
+- Explanations: use `how`'s output shape (Overview / Key Concepts / How It Works / Where Things Live / Gotchas).
+- Decisions: give a clear recommendation plus a tradeoffs table.
+- "Are we sure?" questions: give your real judgment with reasons; if the premise is wrong, correct the premise before answering.
 
-## 边界
+## Boundaries
 
-调研结论是「要改代码」时，把结论交还用户，由用户另起修复或功能流程。调研本身不改代码。
+When the conclusion is "change the code", hand the conclusion back to the user so they can start a separate fix or feature flow. Investigation itself never modifies code.

@@ -1,13 +1,13 @@
-# OCR 专项审查
+# OCR Specialized Review
 
-与 Standards / Spec 两轴同一轮执行。范围参数同主流程第 1 步：分支或 fixed point 用 `--from <fixed-point>`，单个提交用 `--commit <sha>`，WIP 不带范围参数。
+Run in the same round as the Standards and Spec axes. Scope flags match step 1 of the main flow: `--from <fixed-point>` for branches or fixed points, `--commit <sha>` for a single commit, no scope flag for WIP.
 
-1. **覆盖清单（不调模型）**：diff 含应用代码（OCR 有规则的语言，Markdown 不算）即运行：
-   - `ocr delegate preview --format json <范围>`
-   - 对返回的 `reviewable_files` 运行 `ocr delegate rule --format json <范围> <paths>`
-   - 两轴子代理都接收 `reviewable_files`（每个文件必须给结论或跳过理由）；规则组交给 Standards 子代理作额外检查点；`excluded_files` 仍按 diff 审。
-2. **native 审查（高成本，约 5 分钟 / 上百万 token）**：仅在用户明确点名时运行，调用方不得自行开启。点名后 Standards 轴必跑以核实结果：
-   - 运行 `node <本 Skill>/scripts/ocr-native.js <范围> --output <临时文件>`（使用 delivery-pipeline Review 矩阵 `whole-change.standards` 主选模型）。
-   - OCR comment 不是 finding：能按主流程给出可跑反例的，按严重度定级并标来源 `ocr`；给不出的降为 P2 或写 Unknown。
+1. **Coverage manifest (no model call)**: Run whenever the diff includes application code (any language with OCR rules; Markdown excluded):
+   - `ocr delegate preview --format json <scope>`
+   - Run `ocr delegate rule --format json <scope> <paths>` on the returned `reviewable_files`
+   - Pass `reviewable_files` to both axis Subagents (every file must receive a conclusion or a skip reason); pass rule groups to the Standards Subagent as extra checkpoints; still review `excluded_files` via the diff.
+2. **Native review (high cost: ~5 minutes / >1M tokens)**: Run only when explicitly requested by the user; callers must not enable it autonomously. When requested, the Standards axis must run to verify results:
+   - Run `node <this-skill>/scripts/ocr-native.js <scope> --output <temp-file>` (using the primary model for `whole-change.standards` in the delivery-pipeline Review matrix).
+   - An OCR comment is not a finding by itself: if you can provide a runnable counterexample per the main flow, assign severity and tag source `ocr`; otherwise downgrade to P2 or mark `Unknown`.
 
-异常与报告：`ocr` 未安装写 `OCR: skipped` 及理由；脚本返回 `failed` 写 `OCR: failed` 及原因，不换候补模型重跑；两种情况均不改两轴 verdict。运行过时在摘要末行输出 `OCR: ran|skipped|failed`、模型、`ocrVersion` 与 comment 数。
+Errors and reporting: if `ocr` is not installed, write `OCR: skipped` with the reason; if the script returns `failed`, write `OCR: failed` with the cause without retrying on a fallback model. Neither case alters either axis verdict. Whenever invoked, append a final summary line with `OCR: ran|skipped|failed`, model, `ocrVersion`, and comment count.

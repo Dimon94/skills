@@ -1,8 +1,8 @@
-# 暂停
+# Pause Safely
 
-用户明确说暂停时执行。什么算暂停、怎么停、恢复说明写哪几项，归 `git-worktree` 第 3 节。
+Run when the user explicitly says pause (`暂停`). What counts as a pause, how to stop, and which recovery fields to record are owned by `git-worktree` section 3.
 
-1. 有正在跑的后台命令或子代理时，先停掉它们，记下停掉了什么。完成条件：没有本任务的后台命令或子代理在跑。
-2. 按 `git-worktree` 第 3 节停下并提交 `wip:`；上一步停掉的东西写进 wip 正文。完成条件：满足 `git-worktree` 第 3 节的完成条件，正文列出停掉的后台命令与子代理（没有就写“无”）。
+1. If any background commands or Subagents are running, stop them first and note what was stopped. Done criteria: no background command or Subagent for this task is still running.
+2. Pause and commit `wip:` per `git-worktree` section 3; record everything stopped in step 1 in the `wip:` commit body. Done criteria: `git-worktree` section 3 done criteria are met, and the body lists stopped background commands and Subagents (or `none` if there were none).
 
-回复按 `git-worktree` 第 3 节，再补一项：还有什么只在会话里、没落盘。不贴 diff。
+Follow `git-worktree` section 3's reply format, plus one extra item: anything still only in session context and not yet on disk. Do not paste diffs.

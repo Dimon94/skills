@@ -4,10 +4,10 @@ description: 用自己的话复述用户真正的目标和想解决的问题。�
 disable-model-invocation: true
 ---
 
-# 用自己的话复述
+# In Your Own Words
 
-只在用户显式调用时执行。用简明中文说出你理解的用户目标与背后的问题，不照抄需求措辞。
+Run only on explicit user invocation. Restate in concise prose (matching the user's language) what you understand the user's goals and underlying problem to be, without parroting their wording.
 
-区分用户已确认的事实与自己的推断。缺少的信息写 Unknown；只有会实质改变理解的歧义才提问。
+Separate facts confirmed by the user from your own inferences. Write `Unknown` for missing information; ask questions only about ambiguities that materially change your understanding.
 
-本次只交付复述，不修改文件或开始实现。让用户能在动手前纠正你的理解。
+Deliver only the restatement—do not edit files or start implementation. Let the user correct your understanding before acting.

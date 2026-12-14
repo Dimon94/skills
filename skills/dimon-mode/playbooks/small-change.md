@@ -1,9 +1,9 @@
-# 小需求
+# Small Change
 
-Issue 即票，不写 Spec，不做事前预览。
+The Issue is the ticket — no Spec, no upfront preview.
 
-1. 按 [`bdd`](../../bdd/SKILL.md) 在公开入口先红后绿，实现 Issue 的可检查结果。动工前按[吞吐检查点](../SKILL.md#吞吐检查点)在 todo 里写 4 项。
-2. 对照 Issue 的可检查结果逐项自检。实现中发现越界，立即按[判定规模](../SKILL.md#判定规模)升级。
-3. 合入前用 [`spec-preview`](../../spec-preview/SKILL.md) 的 `delta` 生成变更预览，按[预览门](../../git-rebase-main/references/closeout.md#预览门)等用户确认。
+1. Follow [`bdd`](../../bdd/SKILL.md) red-then-green at the public entrypoint to implement the Issue's checkable outcome. Before starting, write the 4-item [Throughput Checkpoint](../SKILL.md#throughput-checkpoint) into the todo list.
+2. Self-check item by item against the Issue's checkable outcome. If scope spills over during implementation, escalate immediately per [Scope Triage](../SKILL.md#scope-triage).
+3. Before integrating, generate a change preview with [`spec-preview`](../../spec-preview/SKILL.md) `delta` and wait for user confirmation per [preview gate](../../git-rebase-main/references/closeout.md#preview-gate).
 
-回复写三段：改了什么、公开入口怎么验证、变更预览坐标与确认状态。
+Reply in three sections: what changed, how it was verified at the public entrypoint, and change preview coordinates with confirmation status.

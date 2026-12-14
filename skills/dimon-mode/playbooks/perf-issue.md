@@ -1,18 +1,18 @@
-# 修性能问题
+# Performance Issue
 
-每个修复都对应一次测量。读源码得不出性能结论，跑出来的数字才算。要对着一个指标反复优化时，改走 [`hillclimb.md`](hillclimb.md)；需要先在活进程取证走 [`runtime-forensics.md`](runtime-forensics.md)，已有现成 profile、堆快照或 trace 文件走 [`trace-forensics.md`](trace-forensics.md)。
+Tie every fix to a measurement. Reading source code proves nothing about performance — only measured numbers count. For sustained iterative optimization against a metric, use [`hillclimb.md`](hillclimb.md); for live-process forensics first, use [`runtime-forensics.md`](runtime-forensics.md); for an existing profile, heap snapshot, or trace file, use [`trace-forensics.md`](trace-forensics.md).
 
-1. 量基线。在用户觉得慢的那个界面上（页面、CLI、agent 运行时）测一次，写下目标数字；用户给了数字就用用户的。基线和之后的每个数字，都按运行时目录完整读取 `benchmark-checklist/SKILL.md` 逐问核对。完成条件：一条可重复的命令、一个带单位的基线数字、一个目标数字、产物路径。
-2. 用 `how` 追受影响的代码，给每个假设找到依据；是回归时用 `why` 查历史。没跑过就不下“已到上限”的结论。按下面的顺序试，便宜的在前，前一条达标就停：
-   1. 不做。没人用结果的工作直接停掉，不去把它做便宜。
-   2. 做，但不做第二次。
-   3. 少做。
-   4. 晚点做。
-   5. 趁用户不注意时做。
-   6. 并发做。
-   7. 做得更便宜。
-3. 按测量结果定修法。修复跨越函数边界时，先用 `architect` 定形状。按 `principle-sequence-verifiable-units` 一次只做一个尝试，量完再做下一个。
-4. 用第 1 步的同一条命令、在同一界面重测，和基线对比。“不确定”或换了界面都不算通过，要明说。完成条件：修后数字达到目标，或回复写明差多少、卡在哪。
-5. 提交正文写基线、修后数字和产物路径。
+1. Measure the baseline. Run once on the surface the user finds slow (page, CLI, agent runtime) and write down the target number (use the user's number if given). Vet the baseline and every subsequent number by reading `benchmark-checklist/SKILL.md` in full from the runtime directory and checking every question. Done criteria: one repeatable command, a baseline number with units, a target number, and artifact path.
+2. Trace affected code with `how` to ground each hypothesis; for regressions, check history with `why`. Never claim a perf ceiling without running it first. Try in this order, cheapest first, stopping as soon as an earlier step meets the target:
+   1. Don't do it. Stop work whose result nothing uses rather than making it cheaper.
+   2. Do it, but don't do it again.
+   3. Do it less.
+   4. Do it later.
+   5. Do it when they're not looking.
+   6. Do it concurrently.
+   7. Do it cheaper.
+3. Choose the fix from the measurement. If it crosses function boundaries, run `architect` first to set the shape. Follow `principle-sequence-verifiable-units`: test one attempt at a time and measure before trying the next.
+4. Re-measure with the exact command from step 1 on the same surface and compare to baseline. "Inconclusive" or a different surface is not a pass — state it explicitly. Done criteria: post-fix number meets target, or reply states the remaining gap and bottleneck.
+5. Record baseline, post-fix number, and artifact path in the commit body.
 
-回复写四项：基线数字、修后数字、差值、产物路径。
+Reply with four items: baseline number, post-fix number, delta, artifact path.

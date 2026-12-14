@@ -1,10 +1,10 @@
-# 写或改 Skill
+# Authoring or Editing a Skill
 
-Skill 只在 my-skills 仓库里写，在它的任务树里做。
+Write Skills only in the `my-skills` repo, inside its Task Worktree.
 
-1. 自动读取并应用 `writing-for-agents`（宿主全名 `mattpocock-skills:writing-for-agents`）起草和复核，同时遵守[开发全程](../SKILL.md#开发全程)。文档归属见 my-skills 的 `docs/agents/writing-standards.md` 第 4 节。
-2. 校验：在树根运行 `node scripts/check-skills.js`，退出码 0 才算通过。`known` 行是上游快照登记过的断链，不修；`error` 行逐条修掉。
-3. 结构性改动（步骤、路由、门槛、脚本接口）：被改的 Skill 有 `references/verification.md` 时，按其中的前向案例检查实际产物。只改措辞时跳过本步。
-4. 校验通过后自动按 `git-commit` 提交并用 `git-rebase-main` 合回 `main`（含 `worktree.sh gc --apply` 回收任务树），无需等用户手动触发。
+1. Automatically read and apply `writing-for-agents` (host full name `mattpocock-skills:writing-for-agents`) to draft and review, while following [Throughout Development](../SKILL.md#throughout-development). Document ownership is defined in `my-skills` `docs/agents/writing-standards.md` section 4.
+2. Validate: run `node scripts/check-skills.js` at the worktree root; exit code 0 is required to pass. `known` lines are registered broken links in Upstream Snapshots — leave them alone; fix every `error` line.
+3. Structural changes (steps, routing, gates, script interfaces): if the edited Skill has `references/verification.md`, verify actual artifacts against its forward cases. Skip this step for wording-only edits.
+4. Once validation passes, automatically commit via `git-commit` and integrate into `main` via `git-rebase-main` (including `worktree.sh gc --apply` to clean up the Task Worktree) without waiting for manual trigger.
 
-反复碰到一套没有 Skill 承载的流程时，提议新建 Skill。
+When you repeatedly encounter a workflow with no owning Skill, propose creating one.

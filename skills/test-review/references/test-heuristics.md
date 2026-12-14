@@ -1,80 +1,80 @@
-# 测试启发式
+# Test Heuristics
 
-职责：帮助 `test-review` 定位测试价值问题。项目规范与已接受需求决定合同；以下问题是由作者理念推导的审查启发式。研究来源与访问限制见 [研究记录](../../../docs/research/2026-10-09-test-value-principles.md)。
+Role: help `test-review` locate test-value defects. Project standards and accepted requirements set the contract; the questions below are review heuristics derived from testing literature. See [research notes](../../../docs/research/2026-10-09-test-value-principles.md) for sources and access constraints.
 
-## 先还原用户结果
+## Reconstruct User Outcomes First
 
-为受影响场景写出：**角色/需求 → Given 条件 → When 真实动作 → Then 可观察结果 → 独立预期 → 能拒绝的错误实现**。结果可以是输出、持久状态、公开错误或外部副作用，也包括“失败后没有写入/扣费”。前置条件只保留影响结果的部分。找不到需求依据时写 Unknown，继续核对机制。
+For each affected Scenario, write: **Role/Requirement -> Given preconditions -> When real action -> Then observable outcome -> Independent Oracle -> Buggy implementation it rejects**. Outcomes include outputs, persisted state, public errors, or external side effects—including "no write/charge on failure". Keep only preconditions that affect the outcome. Write `Unknown` when no requirement basis exists, and continue checking mechanics.
 
-BDD 澄清业务行为；TDD 是开发反馈过程；单元、集成与 E2E 描述测试范围。这些维度分别判断。GWT 语法不保证示例有价值；业务测试可以通过组件入口运行。函数级金额规则可能保护用户结果，UI E2E 也可能只观察静态标题。执行层级仍遵守项目测试规范。[North：What's in a Story?](https://dannorth.net/blog/whats-in-a-story/)、[Adzic：Specification by Example 回顾](https://gojko.net/2020/03/17/sbe-10-years.html)、[Fowler：Business-Facing Test](https://martinfowler.com/bliki/BusinessFacingTest.html)
+BDD clarifies business behavior; TDD is a development feedback loop; unit, integration, and E2E describe test scope. Judge these dimensions independently. GWT syntax does not guarantee valuable examples, and business tests can run through component entry points. A function-level money rule may protect user outcomes, while a UI E2E test may only check a static title. Execution layer still follows project testing standards. References: [North: What's in a Story?](https://dannorth.net/blog/whats-in-a-story/), [Adzic: Specification by Example Retrospective](https://gojko.net/2020/03/17/sbe-10-years.html), [Fowler: Business-Facing Test](https://martinfowler.com/bliki/BusinessFacingTest.html).
 
-例如“购买成功”应按该需求核对金额、交付或权益读回；“导出成功”应检查导出内容满足选择范围；“保存成功”应检查重新读取的状态。具体结果由 Spec 决定，不能把这些例子变成所有项目的检查清单。
+For example, "purchase succeeds" should verify amount, fulfillment, or entitlement Read-Back per the requirement; "export succeeds" should verify exported content matches the selected scope; "save succeeds" should verify reloaded state. Specific outcomes come from the Spec—do not turn these examples into a universal checklist.
 
-## 用有名的概念反问
+## Challenge with Established Concepts
 
-| 关键词 | 审查动作 |
+| Concept | Review Action |
 | --- | --- |
-| 二八取舍 | 先按 [SKILL.md 的二八原则](../SKILL.md) 选关键测试，再判断补测或缩减。点名主要保护价值与可接受的不覆盖内容，不把所有边界展开成测试清单。 |
-| 业务结果 / Business outcome | 点名受益角色及需求产出。把“执行过函数”“出现成功提示”与该测试实际证明的结果分开。 |
-| 回归保护 / Behavioral | 指出一个本次需求相关的错误实现，追到会失败的断言。业务错误仍通过是 **假绿 / false negative**。 |
-| 独立预期 / Independent oracle | 追查期望值来自需求示例、手算、标准向量或经审核基线，还是复制被测实际值。“独立预期”是本 Skill 的归纳用语，依据 Beck 对复制实际值的批评。 |
-| 消融测试 / Ablation | 先读下节的消融方法，再核对移除该测试会损失哪种保护、移除关键业务逻辑会触发哪条失败。不能用“删前删后都绿”代替判别力证明。 |
-| 抗重构 / Structure-insensitive | 用等价算法、内部重命名或文件移动反问。合同未变却失败是 **假红 / false positive**；公开协议或获确认的视觉变化不属于等价重构。 |
-| 真实边界 / Predictive | 沿真实 owner、调用方与依赖读取测试边界。结果验证与交互验证都可有效；指出替身尚未证明的真实合同。通过预测能力不是部署或业务验收证明。 |
-| 稳定反馈 / Deterministic、Isolated | 核对可写数据、时钟、随机、并发与等待。这里的隔离指测试互不影响，并不要求 mock 所有协作者。 |
-| 可诊断 / Specific、Assertion Roulette | 失败应指向具体结果。多个断言可以共同保护同一场景；问题在于失败无法定位，不能按断言数量判错。 |
-| 净保护价值 | 比较新增保护与运行、误报和维护成本。合并/删除前点名替代覆盖或可接受的低价值保护损失；独有高价值慢测试先优化装置或执行阶段。 |
+| Pareto trade-off | Select critical tests per the [Pareto Principle in SKILL.md](../SKILL.md) before proposing additions or cuts. Name primary protection value and acceptable uncovered tails; do not expand every Boundary into a checklist. |
+| Business outcome | Name the beneficiary role and required output. Separate "function was called" or "success toast appeared" from what the test actually proves. |
+| Regression protection / Behavioral | Name a requirement-relevant buggy implementation and trace it to a failing assertion. Passing despite a business bug is a **False-Green Test / false negative**. |
+| Independent Oracle | Trace whether expected values come from requirement examples, hand calculations, standard vectors, or audited baselines rather than copying actual output under test. "Independent Oracle" is this skill's summary term grounded in Beck's critique of copying actuals. |
+| Ablation testing | Read the Ablation section below, then check what protection is lost if the test is removed and which test fails if key business logic is removed. Never use "green before and after deleting" as proof of discriminative power. |
+| Refactor resistance / Structure-insensitive | Challenge with equivalent algorithms, internal renames, or file moves. Failing when the contract is unchanged is a **false positive**; public protocols or confirmed visual changes are not equivalent refactors. |
+| Real Boundary / Predictive | Trace test Boundaries along the real owner, callers, and dependencies. Both outcome and interaction checks can be valid; state which real contracts doubles leave unproved. Predictive passing is not deployment or business acceptance proof. |
+| Stable feedback / Deterministic, Isolated | Check mutable data, clocks, randomness, concurrency, and waits. Isolation means tests do not interfere with each other—it does not require mocking every collaborator. |
+| Diagnosability / Specific, Assertion Roulette | Failures must pinpoint a concrete outcome. Multiple assertions may protect one Scenario together; the defect is undiagnosable failure, not assertion count. |
+| Net protection value | Weigh added protection against runtime, flakiness, and maintenance cost. Before merging or deleting, name substitute coverage or acceptable low-value protection loss; optimize fixtures or execution stage first for unique high-value slow tests. |
 
-概念依据：[Beck：Test Desiderata](https://testdesiderata.com/)、[Beck：Canon TDD](https://newsletter.kentbeck.com/p/canon-tdd)、[Fowler：Mocks Aren't Stubs](https://martinfowler.com/articles/mocksArentStubs.html)、[Meszaros：xUnit Test Patterns 第 16 章正式预览](https://www.oreilly.com/library/view/xunit-test-patterns/9780131495050/ch16.html)、[Khorikov：Unit Testing 官方节选与章节地图](https://enterprisecraftsmanship.com/files/Unit-Testing-Chapter-1-Excerpt.pdf)。这些资料支持概念；表中的审查动作是本 Skill 的推导。
+Concept sources: [Beck: Test Desiderata](https://testdesiderata.com/), [Beck: Canon TDD](https://newsletter.kentbeck.com/p/canon-tdd), [Fowler: Mocks Aren't Stubs](https://martinfowler.com/articles/mocksArentStubs.html), [Meszaros: xUnit Test Patterns Ch. 16 preview](https://www.oreilly.com/library/view/xunit-test-patterns/9780131495050/ch16.html), [Khorikov: Unit Testing excerpt & chapter map](https://enterprisecraftsmanship.com/files/Unit-Testing-Chapter-1-Excerpt.pdf). These sources ground the concepts; the review actions above are derived by this skill.
 
-## 关键词用于导航
+## Navigate by Keywords
 
-从当前 diff 及其相关测试搜关键词，补读实际值、预期值、生产入口与失败传播。下表各项都同时检查风险与合法合同。不同框架名称不同；找不到关键词也必须沿场景检查。
+Search the current diff and related tests for these clues, then read actual values, expected values, production entry points, and failure propagation. Evaluate both risks and legitimate contracts for every row. Framework names vary; still inspect along Scenarios even if no keyword matches.
 
-| 搜索线索 | 要追查的问题 | 有效使用场景 |
+| Search Clue | Questions to Investigate | Valid Use Cases |
 | --- | --- | --- |
-| `sha256`、`md5`、`digest`、`hash` | 普通源码/fixture 指纹是否只锁定文件不变？预期摘要是否由同一实际结果即时生成？业务错了但摘要检查仍通过吗？ | 标准向量、篡改拒绝、产物完整性、身份或已确认的字节合同。摘要一致只证明对应内容，不自动证明功能正确。 |
-| `getByText`、`toHaveTextContent`、`textContent`、`innerHTML` | 只检查永远存在的标签，还是动作后真实状态的呈现？失败流程也显示同样文字吗？ | 金额、选择结果、错误引导、无障碍名称、获确认的文案合同。检查状态来源及真实触发。 |
-| `toMatchSnapshot`、`toMatchInlineSnapshot`、golden | 基线由谁审核？是否靠无脑更新把回归变绿？快照锁住公开输出还是内部树形结构？ | 经审核的视觉、序列化或输出合同；用具体差异说明哪个用户结果被破坏。 |
-| `readFileSync`、`read_text`、`includes`、源码正则 | 是否只证明源码出现某个词、存在 helper 或固定路径，真实行为仍可错误？ | 真实生成物、解析输入、配置/协议合同；如项目只要求文件存在，结论限定在存在性。 |
-| `jest.fn`、`vi.fn`、`mockResolvedValue`、`toHaveBeenCalled` | 是否替换被测 owner 后再断言假结果？是否验证内部协作细节却遗漏真实输出？ | 真实 owner 对外部 seam 的金额、收件人、次数、顺序或失败路由；说明未覆盖的服务边界。 |
-| `expect(true)`、`assert True`、`toBeTruthy`、`toBeDefined`、`not.toThrow`、`status(200)` | 断言是否无条件成立、只验非空/无异常，或声称超出实际证明范围？ | 已确认的存在性、错误/HTTP 合同、明确限定范围的冒烟测试。 |
-| expected 与 actual 共用被测函数、自动更新 baseline | 两边是否复用同一个错误算法？预期是否来自未经复核的当前实现？ | 独立样例/标准向量、经审核基线；property/metamorphic 检查要有需求支持的不变量，并能拒绝一个具体错误实现。 |
-| `waitFor`、`dynamic import`、`collect`、`void onPress` | 局部超时是否混入真实模块冷加载？按钮返回值能否代表整条操作完成？失败后的清理会不会撤销仍在使用的替身？ | 分开模块准备与行为等待；保留真实 owner、业务状态和副作用断言，用受控探针区分超时原因，不靠加大预算结案。 |
-| `UNREGISTERED`、`registry`、`owner`、`check:` | 门禁读到需求规定的 owner 吗？合法输入能通过吗？静态解析会丢失校验字段吗？另一 owner 的登记会不会意外放行？ | 对实际扫描与登记范围运行最小正反例；保留治理字段，无法解析时明确失败；错误文案不能代替根因，修接线前不复制同义规则或扩大公共登记。 |
-| `skip`、`retry`、`allow_failure`、`catch`、`sleep`、未 await | 关键断言是否未执行，异常是否被吞掉，失败是否未传到 runner/CI？重试是否掩盖真实错误？ | 明确排除的范围、有界等待或外部协调，保留最终失败与缺口证据；按项目规范判断。 |
+| `sha256`, `md5`, `digest`, `hash` | Does a source/fixture fingerprint only lock files against change? Is the expected digest computed live from the same actual output? Does the digest pass when business logic is wrong? | Standard vectors, tamper rejection, artifact integrity, identity, or confirmed byte contracts. Matching digests prove byte identity, not business correctness. |
+| `getByText`, `toHaveTextContent`, `textContent`, `innerHTML` | Does it check a permanently rendered label or real post-action state? Would a failed flow render the same text? | Amounts, selections, error guidance, accessible names, confirmed copy contracts. Check state source and real triggers. |
+| `toMatchSnapshot`, `toMatchInlineSnapshot`, golden | Who audited the baseline? Are regressions turned green via blind snapshot updates? Does the snapshot lock public output or internal tree structure? | Audited visual, serialization, or output contracts; explain which user outcome breaks via concrete diffs. |
+| `readFileSync`, `read_text`, `includes`, source regex | Does it only prove a word, helper, or path appears in source while runtime behavior can still be wrong? | Real generated artifacts, parsed inputs, config/protocol contracts; if the project only requires file existence, limit the claim to existence. |
+| `jest.fn`, `vi.fn`, `mockResolvedValue`, `toHaveBeenCalled` | Does it replace the owner under test and assert fake results? Does it test internal collaboration while missing real output? | Real owner calling an external seam (amount, recipient, count, order, failure routing); state uncovered service Boundaries. |
+| `expect(true)`, `assert True`, `toBeTruthy`, `toBeDefined`, `not.toThrow`, `status(200)` | Does the assertion pass unconditionally, check only non-null/no-throw, or claim more than it proves? | Confirmed existence checks, error/HTTP contracts, explicitly scoped smoke tests. |
+| Expected & actual share function under test, auto-updating baseline | Do both sides reuse the same buggy algorithm? Do expectations come from an unreviewed current implementation? | Independent examples/standard vectors, audited baselines; property/metamorphic checks need requirement-backed Invariants that reject a concrete buggy implementation. |
+| `waitFor`, `dynamic import`, `collect`, `void onPress` | Does a local timeout include cold module loading? Does a button return value prove the whole operation finished? Does post-failure cleanup tear down doubles still in use? | Separate module readiness from behavior waits; keep real owner, business state, and side-effect assertions; use controlled probes to diagnose timeouts rather than raising budgets. |
+| `UNREGISTERED`, `registry`, `owner`, `check:` | Does the gate read the required owner? Do valid inputs pass? Does static parsing drop validation fields? Can another owner's registration accidentally allow this input? | Run minimal positive/negative cases against real scan and registry scope; preserve governance fields and fail explicitly on parse errors; error copy is not Root Cause—fix wiring instead of duplicating rules or widening shared registries. |
+| `skip`, `retry`, `allow_failure`, `catch`, `sleep`, unawaited calls | Were critical assertions skipped, exceptions swallowed, or failures dropped before runner/CI? Do retries hide real bugs? | Explicitly excluded scope, bounded waits, or external coordination while preserving final failures and gap evidence per project standards. |
 
-## 消融测试：证明独有保护
+## Ablation Testing: Prove Unique Protection
 
-这里的“消融测试”是本 Skill 的操作定义：先做一次空返回探针，再分两种检查。移除关键逻辑检验判别力与 mutation testing 相近；PIT 官方说明修改返回值、条件或移除调用后，有效测试应识别行为错误，同时提醒等价变异不应当被当成漏测。[PIT：Basic Concepts](https://pitest.org/quickstart/basic_concepts/)
+Here "Ablation testing" is this skill's operational definition: run an empty-return probe first, then two checks. Removing key logic to test discriminative power resembles mutation testing; PIT's docs note that valid tests should catch altered return values, conditions, or removed calls while warning not to treat equivalent Mutants as missing coverage. [PIT: Basic Concepts](https://pitest.org/quickstart/basic_concepts/)
 
-先判断保护价值。消融只用于关键保护或删减有争议的最小场景，不要求每条测试都运行一次。证明有独有覆盖后，仍须按二八原则判断这项保护是否值得承担成本；明确接受的低价值不覆盖无需建立一套 mutation 工程。
+Judge protection value first. Use Ablation only on minimal Scenarios where critical protection or deletion is disputed—never run it on every test. Even after proving unique coverage, apply the Pareto Principle to decide whether that protection justifies its cost; accepted low-value gaps need no mutation suite.
 
-1. **空返回探针**：在隔离副本把被测入口改为返回空值或类型默认值（空集合、`null`、`0`，且不产生副作用）。目标测试仍通过，说明它拒绝不了任何错误实现：改写断言或补回有效覆盖，跳过后续步骤。因具体结果断言失败才进入下一步；崩溃或编译错误不算通过探针。
-2. **选定现实错误**：从已接受需求列出本次要保护的错误，例如漏算数量、跳过持久写入、漏掉权限检查。先确认正确实现能通过，错误实现确实破坏该合同；编译错误、装置崩溃或等价修改不算业务判别力。
-3. **消融关键逻辑**：在隔离副本临时移除或旁路这段逻辑。目标测试应因具体结果不符而失败。仍通过时，追查断言、替身与入口；结论限定在这个错误场景。
-4. **消融测试本身**：在同一个错误实现和同一执行条件下，对比含该测试与临时移除该测试的剩余集合。含它能拒绝、移除后漏过，证明这项独有保护；两边都拒绝时，列出剩余检测坐标，再核对其他场景、入口和环境后判断是否重复；两边都通过时，说明该错误原本未被保护，改写断言或补回丢失的有效覆盖。部分重叠不能推导整例无价值。
+1. **Empty-return probe:** In an isolated copy, change the entry point under test to return empty or type defaults (empty collection, `null`, `0`, zero side effects). If the target test still passes, it rejects no buggy implementation: rewrite assertions or restore real coverage and skip the next steps. Proceed only if it fails on a concrete outcome assertion; crashes or compile errors do not pass the probe.
+2. **Select a realistic bug:** List a concrete bug this test should catch from accepted requirements (e.g., miscounted total, skipped persistence, bypassed permission check). Verify the correct implementation passes and the buggy one actually violates the contract; compile errors, fixture crashes, and equivalent edits do not prove business discrimination.
+3. **Ablate key logic:** Temporarily remove or bypass that logic in the isolated copy. The target test must fail on a concrete outcome mismatch. If it still passes, trace assertions, doubles, and entry point; scope the conclusion to this bug Scenario.
+4. **Ablate the test itself:** Against the same buggy implementation under identical execution conditions, compare the suite with vs. without this test. Failing with it and passing without it proves unique protection; if both fail, list the remaining detecting coordinates and check other Scenarios, entry points, and environments before judging duplication; if both pass, the bug was never protected—rewrite assertions or restore real coverage. Partial overlap does not imply an entire test has no value.
 
-对正确实现而言，有无测试都绿是正常现象，不能据此删除。重叠测试可能分别覆盖不同入口、边界或执行阶段；按实际合同确认其价值。测试易生成不改变门槛：应给出具体需求、能检测的错误与相对现有覆盖的收益，再承担 CI、误报、阅读与维护成本。
+On a correct implementation, passing with or without a test is normal and never justifies deletion. Overlapping tests may cover distinct entry points, Boundaries, or execution stages; verify value against actual contracts. Cheap test generation does not lower the bar: cite a concrete requirement, detectable bug, and incremental value over existing coverage before accepting CI, flakiness, reading, and maintenance costs.
 
-默认先做静态追踪；必要时运行一个最小反例，记录原/错误实现、测试选择与发现命令、退出码、失败原因和替代覆盖。执行权限与隔离要求沿用 SKILL.md；无法确定时保留候选并标 Unknown，不要求安装 mutation 工具或遍历全仓。
+Trace statically first; run a minimal counterexample only when needed, recording original/buggy implementation, selection and discovery commands, exit codes, failure reasons, and substitute coverage. Follow `SKILL.md` for execution permissions and isolation; when uncertain, keep the candidate and mark `Unknown`—do not install mutation tools or scan the entire repo.
 
-## 阶段相称
+## Stage Proportionality
 
-**错配测试**是低价值测试的一种：规模、环境或设施与项目当前阶段或真实运行条件不符，结论回答不了项目当前的问题。术语边界见 repo://GLOSSARY.md「错配测试」与「低价值测试」词条。
+A **Mismatched Test** is a Low-Value Test whose scale, environment, or infrastructure does not match the project's current stage or real operating conditions, so its conclusions cannot answer the project's current questions. See `Mismatched Test` and `Low-Value Test` in `repo://GLOSSARY.md` for term boundaries.
 
-| 子情况 | 判别问题 | 反例 |
+| Subtype | Diagnostic Question | Counterexample |
 | --- | --- | --- |
-| 时机错配 | 这项测试回答的问题，项目现在有证据需要回答吗？规模、并发、数据量来自哪份已观测或已承诺的事实？ | 项目刚启动，尚无真实流量或容量承诺，就做 30 万点击压测。 |
-| 环境失真 | 这个环境产出的结论能预测真实运行吗？ | 在本地单机模拟分布式或多节点，据此推断真实部署的容量或故障表现。 |
-| 设施超配 | 为它新增的设施，现在有人维护、有人看结果吗？ | 无人维护或查看结果，却引入压测集群、mutation、覆盖率门禁、多浏览器矩阵。 |
+| Stage mismatch | Does the project have evidence today that it needs an answer to this question? What observed or committed fact supplies the scale, concurrency, or data volume? | Running a 300k-click load test on a brand-new project with no traffic or capacity commitment. |
+| Environment distortion | Can conclusions from this environment predict real production behavior? | Simulating distributed multi-node behavior on one local machine to infer production capacity or fault behavior. |
+| Overbuilt infrastructure | Does anyone currently maintain this added infrastructure and read its output? | Adding load-test clusters, mutation suites, coverage gates, or multi-browser matrices with no maintainer or reader. |
 
-已有真实流量或已承诺 SLA 后的容量测试、与生产拓扑等价的预发环境都是合法场景。仍须核对规模依据、环境预测能力与设施维护责任；环境失真在任何阶段都成立。项目阶段由目标项目自己的声明与 agent 记忆判断，本节不定义阶段。
+Capacity tests backed by real traffic or committed SLAs and staging environments matching production topology are valid. Still verify scale basis, predictive power, and maintenance ownership; environment distortion applies at every stage. Determine project stage from the target project's own declarations and agent memory—this section does not define stages.
 
-判为错配测试时，给出需求、规模依据、环境或维护责任的具体证据，建议缩减为当前验收所需的最小检查。证据不足写 Unknown；不因“压测”“分布式”“mutation”等关键词命中就判定。
+When classifying a Mismatched Test, cite concrete evidence of requirement, scale basis, environment, or maintenance ownership, and recommend trimming to the minimal check needed for current acceptance. Write `Unknown` when evidence is insufficient; never classify by keywords like "load test", "distributed", or "mutation" alone.
 
-## 形成可审核的结论
+## Form Auditable Conclusions
 
-每个疑点给出 **测试坐标 + 需求/规则坐标 + 具体错误 + 现有断言为何漏过或误报 + 最小处理方向**。把运行反例、静态推断和 Unknown 分开。必要时只在隔离副本验证一个错误实现；全仓 mutation、覆盖率目标与格式改造不作为默认任务。
+For every suspect, provide **test coordinates + requirement/rule coordinates + concrete bug + why existing assertions miss or false-alarm + minimal remediation direction**. Separate executed counterexamples, static inferences, and `Unknown`. When needed, verify one buggy implementation in an isolated copy only; repo-wide mutation, coverage targets, and formatting overhauls are not default tasks.
 
-优先保留保护主要业务结果与高影响风险的最小测试集；改写镜像或被替身遮住的关键断言；合并重复场景，按二八原则提出低价值缩减或不覆盖的取舍。旧合同已退役且无独有覆盖时提出删除。审查只提出方向，写入权限沿用 SKILL.md。
+Prioritize keeping the minimal test set protecting primary business outcomes and high-impact risks; rewrite Mirror Tests or assertions masked by doubles; merge duplicates and propose low-value cuts or uncovered trade-offs per the Pareto Principle. Recommend deletion when an old contract is retired with zero unique coverage. Review proposes directions only; write permissions follow `SKILL.md`.

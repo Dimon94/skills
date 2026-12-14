@@ -7,7 +7,7 @@ const test = require("node:test");
 
 const skill = path.resolve(__dirname, "..");
 const entry = path.join(skill, "hooks/entry.cjs");
-const CHECKLIST = "哪个具体错误实现会让哪条断言失败";
+const CHECKLIST = "which concrete buggy implementation makes which assertion fail";
 
 function sandbox(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "test-discipline-"));

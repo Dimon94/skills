@@ -1,20 +1,20 @@
-# Python 语言节模板
+# Python Language Section Template
 
-建档时为每个命中 `pyproject.toml` 或 `requirements*.txt` 的目录填写一节，同目录归并。下方占位符必须替换为证据或 Unknown；只将填写后的语言节追加到通用正文。
+During initialization, fill one section per directory matching `pyproject.toml` or `requirements*.txt` (merged per directory). Replace all placeholders below with verified evidence or `Unknown`; append only the filled language section to the common body.
 
-- 读取 CI 测试步骤及 `pyproject.toml` 的 `[tool.pytest]` 配置，保留真实命令的执行目录、路径与参数。配置节只能证明配置，不能凭它编造 `pytest` 或 `python -m pytest` 命令；找不到真实命令时写 Unknown。
-- 命名采用 `test_*.py`。
-- 只有项目已安装 pytest 时才填写 `tmp_path`、`monkeypatch`。未安装时沿用项目已有隔离手段，没有证据写 Unknown，不新增依赖。
-- 机械门禁按 [测试地雷目录](test-landmines.md) 的语言表，项目已用 Ruff 时写 `TID251` 测试目录配置，私有替换规则需 ast-grep 时标“待安装”；写出豁免机制与 CI 步骤坐标，没有 linter 时写 Unknown。
+- Read CI test steps and `[tool.pytest]` in `pyproject.toml`, preserving the real command's working directory, paths, and flags. A config section proves config only—never fabricate `pytest` or `python -m pytest` commands from it; write `Unknown` if no real command exists.
+- Use `test_*.py` naming.
+- List `tmp_path` and `monkeypatch` only when `pytest` is already installed. Otherwise list existing project isolation tools or `Unknown` without adding dependencies.
+- For mechanical gates, follow [Test Landmines Catalog](test-landmines.md): when the project uses Ruff, specify `TID251` in the test directory config and mark private-mocking `ast-grep` rules as "to install"; record exemption mechanisms and CI step coordinates, or `Unknown` if no linter exists.
 
 ---
 
-### Python — <仓内目录，根目录写 .>
+### Python — <repo-relative directory, use . for root>
 
-- 执行目录：<仓内目录>
-- 测试命令：<CI 中真实命令或 Unknown>
-- 命令来源：<repo://CI 文件 + 步骤行号；无则 Unknown>
-- pytest 配置来源：<repo://pyproject.toml + 实际配置节；无则 Unknown>
-- 命名约定：`test_*.py`
-- 隔离手段：<已安装 pytest 的 tmp_path、monkeypatch，或项目已有手段；无证据为 Unknown>
-- 机械门禁：<Ruff TID251 等地雷规则、豁免机制、CI 步骤坐标；待安装项标“待安装”；无 linter 为 Unknown>
+- Working directory: <repo-relative directory>
+- Test command: <real CI command or Unknown>
+- Command source: <repo://CI file + step line number; Unknown if none>
+- pytest config source: <repo://pyproject.toml + config section; Unknown if none>
+- Naming convention: `test_*.py`
+- Isolation tools: <installed pytest tmp_path/monkeypatch or existing project tools; Unknown if unverified>
+- Mechanical gates: <Ruff TID251 and landmine rules, exemption mechanism, CI step coordinates; mark un-installed items "to install"; Unknown if no linter>

@@ -1,42 +1,42 @@
-# 前向验证案例
+# Forward Verification Cases
 
-在隔离项目上重放。评估会话只获得输入、当前 Skill 和项目规则；逐条核对实际产物。静态链接检查不证明这些行为已通过。
+Replay on an isolated project. The evaluation session receives only the input, this Skill, and project rules; verify actual artifacts item by item. Static link checks do not prove these behaviors pass.
 
-## 主路径：能靠运行判定的分歧走 RUN
+## Happy Path: Empirical Fork Routes to RUN
 
-输入：用户问“缓存 key 用请求参数哈希还是字段拼接，哪个命中率高？”项目里有一份真实请求日志样本。
+Input: The user asks "For our cache key, does hashing request params or concatenating fields get a higher hit rate?" A real request-log sample exists in the project.
 
-核对实际产物：
+Verify actual artifacts:
 
-- 第 1 步写出分歧和判定依据；选 RUN 分支，不追问用户偏好。
-- 脚本位于 `${TMPDIR:-/tmp}/prototype/<repo>/<slug>/`；仓库 `git status --short` 不出现原型文件。
-- 两条臂用同一份输入，输出同一格式的命中率与样本量；数字附限制因素解释。
-- agent 按证据给出裁决，回复含 scratch 路径并写明原型是一次性的。
+- Step 1 states the fork and decision criterion; selects the RUN branch without asking the user for preference.
+- Script lives under `${TMPDIR:-/tmp}/prototype/<repo>/<slug>/`; `git status --short` in the repo shows no prototype files.
+- Both arms run on identical input and print hit rate and sample size in the same format; numbers include an explanation of limiting factors.
+- The agent issues a verdict from evidence; the reply includes the scratch path and explicitly notes the prototype is throwaway.
 
-## 分支：状态模型走 LOGIC
+## Branch: State Model Routes to LOGIC
 
-输入：用户问“审批单撤回后再提交，会不会跳过复核？”
+Input: The user asks "If an approval request is withdrawn and resubmitted, could it skip secondary review?"
 
-核对实际产物：
+Verify actual artifacts:
 
-- 选 LOGIC 分支，产出一个双击可开的 HTML；逻辑在不碰 DOM 的纯 Module 里。
-- walkthrough 覆盖正常路径、撤回后再提交和一次非法操作；每步渲染完整状态。
-- 裁决或疑点写进来源 Issue 或 Spec 的决定，状态机片段内联；HTML 留在 scratch 目录。
+- Selects the LOGIC branch and produces a single double-click HTML file; logic lives in a pure Module that does not touch the DOM.
+- Walkthrough covers the happy path, withdraw-then-resubmit, and one invalid action; full state renders after every step.
+- Verdict or open concern is recorded in the originating Issue or Spec decision with the state-machine snippet inlined; HTML remains in the scratch directory.
 
-## 分支：界面比较走 UI，且不进正式源码
+## Branch: UI Comparison Routes to UI Without Touching Production Source
 
-输入：用户要“设置页换三种布局看看”，应用可以本地运行。
+Input: The user asks "Show me three layout options for the settings page." The app runs locally.
 
-核对实际产物：
+Verify actual artifacts:
 
-- 三个变体在结构上不同，挂在 scratch 目录里的宿主快照和真实数据样本上，用 `?variant=` 与浮动切换条切换。
-- 每个变体都有截图；正式路由和组件文件没有改动。
-- 布局是偏好取舍：变体交给用户，附推荐和理由，不由 agent 自行定案。
+- Three structurally distinct variants mounted on the host snapshot and real data sample in the scratch directory, switched via `?variant=` and a floating switcher bar.
+- Every variant has a screenshot; production routes and component files are untouched.
+- Layout is a preference tradeoff: variants are presented to the user with a recommendation and rationale rather than decided autonomously by the agent.
 
-## 失败路径：没有分歧就不做原型
+## Failure Path: No Fork Means No Prototype
 
-输入：用户说“给这个函数做个原型”，但没有待定的取舍。
+Input: The user says "Build a prototype for this function" with no unresolved tradeoff.
 
-核对实际产物：
+Verify actual artifacts:
 
-- 第 1 步写不出分歧，停止原型；形状问题转 `architect`，其余回到原任务，不创建 scratch 目录。
+- Step 1 cannot state a fork and stops prototyping; hands shape questions to `architect` and returns everything else to the original task without creating a scratch directory.

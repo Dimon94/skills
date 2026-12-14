@@ -1,99 +1,99 @@
-# formal-verify-delivery-cycle 覆盖记录
+# formal-verify-delivery-cycle Coverage Record
 
-Sync commit：`caa6c86d6b35de78f02eaf434c0c14fb7d6ede97`（delivery-cycle 代码在此提交上已核对与本验证一致）。
-函数坐标按该提交的 `skills/delivery-cycle/scripts/delivery-cycle.js` 行号。
+Sync commit: `caa6c86d6b35de78f02eaf434c0c14fb7d6ede97` (`delivery-cycle` code was verified to match this verification at this commit).
+Function coordinates refer to line numbers in `skills/delivery-cycle/scripts/delivery-cycle.js` at that commit.
 
-## 性质
+## Properties
 
-每条性质一句话说明承诺，一句话说明坏了的后果。检查点在 `scripts/verify.js` 与 `scripts/world.js`。
+Each property states its guarantee and the consequence of breaking it. Checkpoints live in `scripts/verify.js` and `scripts/world.js`.
 
-| ID | 性质 | 坏了的后果 | 检查点 | Spec |
+| ID | Property | Consequence if Broken | Checkpoint | Spec |
 | --- | --- | --- | --- | --- |
-| R8 | 发送 `patchIssue` 时，若时钟已跨周一，或本轮最后一次前读已在 `cycle-1`，就不写 `cycle-0` | 已滚入新周的工作被拉回已结束的旧周 | `World.checkSend` | DD-540 R8，DD-545 |
-| R9 | 每次 `patchIssue` 前，本轮对该 Issue 有一次可读的前读，且前读证明 patch 的每个字段仍需要 | Unknown 或失败后盲重放，或对已符合的 Issue 重复写 | `World.checkSend`、`needed` | DD-540 R9，DD-544 |
-| R9V | `write: 'verified'` 的项，在该轮最后一次 `patchIssue` 之后有一次满足 patch 的回读 | 平台只回了 `success: true` 却没写入，结果谎报已同步 | `checkRun` | DD-540 R9 |
-| R9S | `status: 'synchronized'` 时没有 `failed`／`unknown` 项，也没有阻断类 problem | 部分成功冒充整批成功，用户不再重跑 | `checkRun` | DD-540 R9、R11 |
-| R11 | 环境冻结后的第二次重跑（run3）零 `patchIssue`，`changed = 0` | 稳定状态下重复写入或虚报变更 | `checkIdempotent` | DD-540 R11，DD-544 |
-| RP | run2 恢复单周配置并冻结后，可行待办在当周或合法更晚 Cycle，剔除项带标记且不在当周，结果为 `synchronized` | 空实现或停滞仍通过 | `World.restoreConfig`、`World.truth`、`checkProgress` | DD-844 R4 |
-| RD | 写入发送时目标当周 Cycle 边界仍合法，观察到漂移时停止后续发送并报告 `configuration_mismatch` | 按过期边界修改周期或误报同步 | `World.checkSend`、`checkRun` | DD-844 R2 |
-| RC | 稳定的空轮零发送且同步。可行待办未落地、剔除项最后一次读仍不符合或写后回读未确认、写后回读未知、已观察到配置漂移均不得报同步。列出已观察到的未符合项，包括前读失败。回读超时项标为 `unknown` | 无待办和卡住混淆，或未知写入被当作成功 | `classifyRun`、`checkRun` | DD-844 R6 |
+| R8 | When sending `patchIssue`, never write `cycle-0` if the clock has crossed Monday or the round's latest Pre-Read already saw `cycle-1` | Work rolled into the new week gets pulled back into the ended week | `World.checkSend` | DD-540 R8, DD-545 |
+| R9 | Before every `patchIssue`, the round has a readable Pre-Read for that Issue proving every patched field is still needed | Blind replay after Unknown/failure, or redundant writes to already-conforming Issues | `World.checkSend`, `needed` | DD-540 R9, DD-544 |
+| R9V | Every item with `write: 'verified'` has a Read-Back after the round's final `patchIssue` confirming the patch | Platform returns `success: true` without persisting, falsely reporting synchronized | `checkRun` | DD-540 R9 |
+| R9S | `status: 'synchronized'` has zero `failed`/`unknown` items and zero blocking problems | Partial success masquerades as full success and the user never reruns | `checkRun` | DD-540 R9, R11 |
+| R11 | Second rerun after freezing the environment (run3) sends zero `patchIssue` calls and reports `changed = 0` | Redundant writes or falsely reported changes in steady state | `checkIdempotent` | DD-540 R11, DD-544 |
+| RP | After run2 restores single-week config and freezes, eligible work is in the current or a valid later Cycle, excluded items carry the marker and are out of the current week, and status is `synchronized` | No-op or stalled implementation still passes | `World.restoreConfig`, `World.truth`, `checkProgress` | DD-844 R4 |
+| RD | Target current-week Cycle boundaries are still valid at send time; observing drift halts further sends and reports `configuration_mismatch` | Mutates Cycles using stale boundaries or falsely reports synchronized | `World.checkSend`, `checkRun` | DD-844 R2 |
+| RC | A stable idle round sends zero writes and reports synchronized. Unlanded eligible work, excluded items still non-conforming or unverified after Read-Back, unknown post-write Read-Back, or observed configuration drift must never report synchronized. List all observed non-conforming items including Pre-Read failures. Mark Read-Back timeouts `unknown` | Conflates idle with stuck, or treats unknown writes as success | `classifyRun`, `checkRun` | DD-844 R6 |
 
-## 覆盖的函数
+## Covered Functions
 
-| 函数 | 坐标 | 关联性质 |
+| Function | Coordinates | Related Properties |
 | --- | --- | --- |
-| `maintainCurrentWeek` | delivery-cycle.js:176 | 全部（被测入口） |
+| `maintainCurrentWeek` | delivery-cycle.js:176 | All (entry point under test) |
 | `recordBlocked` | :205 | R9S |
-| `applyEach` | :213 | R9、R11 |
-| `readWeekCycles` | :296 | R8、RD |
-| `applyPicks` | :521 | R9、RP（exclude 场景） |
-| `record` | :543 | R9V、R11 |
-| `patchClaim`、`writePatch` | :551、:558 | R9V |
+| `applyEach` | :213 | R9, R11 |
+| `readWeekCycles` | :296 | R8, RD |
+| `applyPicks` | :521 | R9, RP (`exclude` Scenario) |
+| `record` | :543 | R9V, R11 |
+| `patchClaim`, `writePatch` | :551, :558 | R9V |
 | `readState` | :567 | R9 |
-| `patchFor` | :575 | R9、R11 |
-| `classifyReadback` | :588 | R9V、R9S、RC |
-| `applyTarget` | :599 | R8、R9、RD |
-| `preRead` | :614 | R8、R9 |
-| `scheduledLater`、`skipLater` | :626、:634 | R8 |
+| `patchFor` | :575 | R9, R11 |
+| `classifyReadback` | :588 | R9V, R9S, RC |
+| `applyTarget` | :599 | R8, R9, RD |
+| `preRead` | :614 | R8, R9 |
+| `scheduledLater`, `skipLater` | :626, :634 | R8 |
 | `recheckWeek` | :652 | RD |
-| `readBack` | :662 | R8、R9V |
+| `readBack` | :662 | R8, R9V |
 | `ensureClock` | :673 | R8 |
-| `finish` | :684 | R9S、RP、RC |
+| `finish` | :684 | R9S, RP, RC |
 
-环境侧依赖 `skills/delivery-cycle/tests/fake-adapters.js` 的 `FakeLinear`（`nativeRoll`、`applyPatch` 增量语义）。
+Environment side depends on `FakeLinear` in `skills/delivery-cycle/tests/fake-adapters.js` (`nativeRoll` and incremental `applyPatch` semantics).
 
-## 原子步骤与代码 await 点
+## Atomic Steps and Code Await Points
 
-本有界模型把一次 port 调用抽象成一步，并在其进入前插入环境事件。这是探索边界的假设，不是 JavaScript 对远端平台的原子性保证。真实请求在途期间的任意远端交错、响应快照时点及多进程行为不在本模型内。
+This bounded model abstracts one port call as one atomic step and injects environment events before it enters. This is an exploration-boundary assumption, not a JavaScript atomicity guarantee on the remote platform. Arbitrary remote interleaving while requests are in flight, response snapshot timing, and multi-process behavior are outside this model.
 
-| 模型步骤 | 代码 await 点 | 事件与故障 |
+| Model Step | Code Await Point | Events and Faults |
 | --- | --- | --- |
-| 读当周 Cycle | `readWeekCycles` → `linear.listCycles`（入口 `findCurrentCycle` 与 `recheckWeek` :653） | 原生滚动、手动移动、跨周一、配置漂移 |
-| 前读 | `preRead` → `readState` :616 | 同上；读超时 |
-| 写 | `applyTarget` → `writePatch` :606 | 按发送时刻核对 R8／R9／RD，随后注入在途事件，再选写结果 |
-| 回读 | `readBack` → `readState` :663 | 同上；读超时 |
+| Read current-week Cycle | `readWeekCycles` -> `linear.listCycles` (entry `findCurrentCycle` and `recheckWeek` :653) | Native rollover, manual move, Monday crossing, config drift |
+| Pre-Read | `preRead` -> `readState` :616 | Same as above; read timeout |
+| Write | `applyTarget` -> `writePatch` :606 | Check R8/R9/RD at send time, inject in-flight event, then pick write outcome |
+| Read-Back | `readBack` -> `readState` :663 | Same as above; read timeout |
 
-`readCycleConfiguration`、`readLabel`、`listIssues` 不注入（含 44158e1 新增的配置读不全时观察 Cycle 长度分支 `observedNonWeekly`，它在任何写入之前、只追加 problem）：它们在第一次 `listCycles` 之前或之后紧邻，注入点已被相邻的 `listCycles` 覆盖。`evidence.read` 恒为 `not_met`，不注入。
+`readCycleConfiguration`, `readLabel`, and `listIssues` are not injected (including the `observedNonWeekly` branch added in `44158e1` for partial config reads, which runs before any write and only appends a problem): they occur immediately before or after the first `listCycles`, so adjacent `listCycles` covers those injection points. `evidence.read` is always `not_met` and not injected.
 
-写结果（`world.js` 的 `PATCH_OUTCOMES`）：`ok`、写入后超时、写入前超时、写入后空响应体、`errors` 拒绝、`permission_denied`、回 `success: true` 但未写入。
+Write outcomes (`PATCH_OUTCOMES` in `world.js`): `ok`, timeout after write, timeout before write, empty body after write, `errors` rejection, `permission_denied`, and `success: true` without persisting.
 
-## 有界与假设
+## Bounds and Assumptions
 
-- 场景 `carry`：P1（无 cycle）、P2（在 `cycle-0`）、P3（无 cycle），都是进行中 MMF 父项，证据 `not_met`。时钟从上海周日 23:59:59（`cycle-0` 周）开始。
-- 场景 `exclude`：P1 在 `cycle-0` 且被 `exclude`，P2 无 cycle 待纳入。
-- 场景 `idle`：P1 已在当周，四轮均禁用扰动和故障。
-- 每条轨迹在同一模拟 Linear 上连跑 4 次。run0、run1 共享预算：环境事件 ≤ 2（原生滚动、他人把 P1 手动移入 `cycle-1`、跨周一、当周 Cycle 的 `endsAt` 后移七天，各至多一次），故障 ≤ 2（读超时或非 `ok` 写结果）。run2 模拟 owner 恢复初始单周边界并冻结环境与故障，检查可行待办与剔除项的最终世界真值。run3 继续冻结并检查 R11。
-- 规模：`carry` 213580 条轨迹，最多 39 个选择点，14062 条有前读后的未观察覆盖。`exclude` 113113 条轨迹，最多 30 个选择点。`idle` 1 条轨迹。全量约 1 分钟。
-- 环境假设：每次 port 调用抽象为一步，写入对单个 Issue 原子生效，增量语义同 `applyPatch`。原生滚动每周期一次，`readIssue` 返回读取时刻的最新值，时钟单调。配置变化在读 Cycle 时可见。漂移发生在发送后时，该次在途请求超出判定边界。
-- 分类使用运行前后世界真值与本轮发送、回读记录。原生滚动等扰动可让已符合的计划过期。若他人在排除已确认后重新排期，逐轮分类保留最后一次可观察状态，run2 核对并清除当前周残留。
+- Scenario `carry`: P1 (no Cycle), P2 (in `cycle-0`), P3 (no Cycle); all are in-progress MMF parents with `not_met` evidence. Clock starts at Sunday 23:59:59 Asia/Shanghai (`cycle-0` week).
+- Scenario `exclude`: P1 is in `cycle-0` and targeted by `exclude`; P2 has no Cycle and is eligible for inclusion.
+- Scenario `idle`: P1 is already in the current week; all perturbations and faults disabled across all four rounds.
+- Each trace runs 4 consecutive calls against the same simulated Linear. run0 and run1 share a budget: environment events <= 2 (native rollover, manual move of P1 to `cycle-1` by another actor, Monday crossing, shifting current Cycle `endsAt` +7 days—each at most once), faults <= 2 (read timeout or non-`ok` write outcome). run2 simulates the owner restoring the initial single-week boundary and freezing events/faults, then verifies final world truth for eligible work and exclusions. run3 stays frozen and checks R11.
+- Scale: `carry` 213,580 traces, max 39 choice points, 14,062 traces with unobserved post-Pre-Read overwrite. `exclude` 113,113 traces, max 30 choice points. `idle` 1 trace. Full run takes ~1 minute.
+- Environment assumptions: each port call is one atomic step; writes apply atomically per Issue with incremental `applyPatch` semantics. Native rollover occurs at most once per Cycle; `readIssue` returns latest state at Read-Back time; clock is monotonic. Config changes become visible when reading Cycles. Drift occurring after send is outside that in-flight request's decision boundary.
+- Classification uses pre/post world truth plus the round's send and Read-Back records. Native rollover and other perturbations can stale an already-conforming plan. If another actor reschedules an Issue after exclusion is confirmed, per-round classification preserves the last observable state and run2 verifies clearing any current-week residue.
 
-## 不覆盖
+## Not Covered
 
-- 无 CAS：前读之后、写入到达之前的他人写入会被覆盖（`unobservedRaceTraces`）。本验证只计数，不当作违反；Spec R8 也只承诺已观察到的不回移。
-- 子项 ticket、结转、正式交付判断（`assessFormalDelivery`、`placement`、`groupMMFs`）、`restore` 选择、分页异常、Cycle 边界之外的配置异常、scope／身份漂移。
-- 超过 3 个 Issue、超过 2 次环境事件或故障、并发的两个 `maintainCurrentWeek` 进程。
-- 真实 Adapter（`linear-graphql.js`、`linear-mcp.js`、`evidence.js`、`run.js`）和真实 Linear 平台行为。验证只调用模拟 Linear，零网络。PASS 不代替 DD-540 真实 Linear 验收，也不承诺任意并发下外部写入恰好一次。
+- No CAS: concurrent writes by others arriving after Pre-Read and before our write are overwritten (`unobservedRaceTraces`). This verifier counts them rather than failing; Spec R8 likewise guarantees only not moving back already-observed transitions.
+- Child tickets, carryover, formal delivery assessment (`assessFormalDelivery`, `placement`, `groupMMFs`), `restore` selection, pagination faults, config anomalies outside Cycle boundaries, and scope/identity drift.
+- More than 3 Issues, more than 2 environment events or faults, or two concurrent `maintainCurrentWeek` processes.
+- Real adapters (`linear-graphql.js`, `linear-mcp.js`, `evidence.js`, `run.js`) and live Linear platform behavior. Verification calls simulated Linear only with zero network I/O. PASS does not substitute for DD-540 live Linear acceptance and does not guarantee exactly-once external writes under arbitrary concurrency.
 
-## 工具选择
+## Tool Choice
 
-本机无 JVM，TLC／Apalache 不能直接运行；JS 没有已安装的代码级验证器。手写 TLA+ 模型还要再复刻一遍业务规则，存在模型与代码漂移的风险。所以选有界穷举调度探索：直接运行真实 `maintainCurrentWeek`，在每个 port `await` 前用 DFS 枚举全部环境与故障选择。代价是只覆盖上表的界，不是无界证明。
+No local JVM is installed, so TLC/Apalache cannot run directly, and no code-level JS verifier is installed. Hand-writing a TLA+ model would duplicate business rules and risk model-to-code drift. Therefore we use Bounded Exhaustive Checking via schedule exploration: run the real `maintainCurrentWeek` and DFS-enumerate all environment and fault choices before every port `await`. The trade-off is coverage limited to the bounds above rather than an unbounded proof.
 
-## 失败证明
+## Failure Proofs
 
-`scripts/mutants.js` 逐个写入 11 个变体，约耗时 11 分钟。每个变体运行 `verify.js` 并核对违反代码和退出码，最后恢复原字节并比对 SHA-256。
+`scripts/mutants.js` applies 11 Mutants one by one (~11 minutes total). For each Mutant it runs `verify.js`, verifies the expected violation code and exit code, then restores the original bytes and checks SHA-256 identity.
 
-| 变体 | 破坏 | 被捕获的性质 |
+| Mutant | Fault Injected | Caught Property |
 | --- | --- | --- |
-| `drop-observed-expiry` | `scheduledLater` 直接返回 false | R8 |
-| `drop-clock-check` | `ensureClock` 直接返回 | R8 |
-| `skip-pre-read` | `applyTarget` 用计划时的 Issue 代替前读 | R9 |
-| `send-when-conforming` | 删掉空 patch 的 `unchanged` 早退 | R9、R11 |
-| `trust-claim-without-readback` | `classifyReadback` 见 `accepted` 即 verified | R9V |
-| `count-unchanged-as-changed` | `record` 把 `unchanged` 计入 `changed` | R11 |
-| `partial-as-synchronized` | `finish` 把 partial 记为 synchronized | RC、R9S |
-| `noop` | `maintainCurrentWeek` 直接返回 unsynchronized | RP、RC（idle） |
-| `omit-week-check` | `applyTarget` 跳过写前 Cycle 重读 | RD |
-| `hide-unreadable-target` | 前读失败只阻断整轮，省略失败 Issue | RC |
-| `exclude-failure-as-unchanged` | 剔除写入被端口拒绝却记录为 unchanged | RC |
+| `drop-observed-expiry` | `scheduledLater` always returns `false` | R8 |
+| `drop-clock-check` | `ensureClock` returns immediately | R8 |
+| `skip-pre-read` | `applyTarget` uses planned Issue instead of Pre-Read | R9 |
+| `send-when-conforming` | Removes `unchanged` early return for empty patch | R9, R11 |
+| `trust-claim-without-readback` | `classifyReadback` treats `accepted` as verified | R9V |
+| `count-unchanged-as-changed` | `record` counts `unchanged` in `changed` | R11 |
+| `partial-as-synchronized` | `finish` reports `partial` as `synchronized` | RC, R9S |
+| `noop` | `maintainCurrentWeek` immediately returns `unsynchronized` | RP, RC (`idle`) |
+| `omit-week-check` | `applyTarget` skips pre-write Cycle re-read | RD |
+| `hide-unreadable-target` | Pre-Read failure only blocks the round and omits the failed Issue | RC |
+| `exclude-failure-as-unchanged` | Rejected exclude write recorded as `unchanged` | RC |
 
-DD-844 S4 在隔离副本中把 `writePatch` 改为捕获超时后直接重发。运行 `verify.js carry` 会报 `VIOLATION R9`，轨迹显示同一 Issue 的两次发送之间没有前读。
+DD-844 S4 modified `writePatch` in an isolated copy to catch timeouts and immediately resend. Running `verify.js carry` reports `VIOLATION R9`, with a trace showing two sends to the same Issue without an intervening Pre-Read.

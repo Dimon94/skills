@@ -5,68 +5,68 @@ description: 为每个写任务建独立工作树，并在暂停、接手、主�
 
 # Git Worktree
 
-主工作树只做集成：checkout `main`，不直接写。每个写任务（一行文档也算）在自己的树和分支里做。树的建、看、收都走本 Skill 目录下的 `scripts/worktree.sh`，不手写 `git worktree add`。
+Keep the Main Worktree strictly for integration: check out `main` and never write directly in it. Perform every write task (even a one-line doc edit) in its own Task Worktree and branch. Create, inspect, and reclaim worktrees through `scripts/worktree.sh` in this skill's directory; never invoke `git worktree add` manually.
 
 ```bash
-WT="<本 Skill 目录>/scripts/worktree.sh"
-cd "$(bash "$WT" new feat/<scope>)"   # 建树，打印路径；可加第二参数作起点
-bash "$WT" ls                          # 在做清单：branch ahead dirty procs last path
-bash "$WT" gc                          # 只报告；gc --apply 才回收
+WT="<this-skill-dir>/scripts/worktree.sh"
+cd "$(bash "$WT" new feat/<scope>)"   # create worktree, print path; optional 2nd arg sets start point
+bash "$WT" ls                          # active list: branch ahead dirty procs last path
+bash "$WT" gc                          # report only; gc --apply reclaims
 ```
 
-## 1. 写之前建树
+## 1. Create a Worktree Before Writing
 
-改文件前在仓库任一工作树内运行 `new <type>/<scope>`，type 取 `fix`、`feat`、`research`、`chore`、`docs`，之后的读写、测试、提交都在打印出的路径里做。
+Before editing any file, run `new <type>/<scope>` from any worktree in the repo, where `type` is `fix`, `feat`, `research`, `chore`, or `docs`. Perform all subsequent reads, writes, tests, and commits inside the printed path.
 
-起点默认是集成基准：本地 `main` 没有自己的提交且有上游时取上游（如 `origin/main`），否则取 `main`。经 PR/MR 合入的项目先 `git fetch`，再建树。集成分支下的子任务把集成分支作为第二参数传入。
+The default start point is the integration baseline: upstream (e.g., `origin/main`) when local `main` has no local commits and has an upstream, otherwise `main`. For PR/MR-integrated repos, run `git fetch` before creating the worktree. For subtasks under an integration branch, pass that integration branch as the second argument.
 
-- `new` 先回收可证明安全的树，再建新树；工作树数量不限。任务合入后及时回收，废弃任务按用户授权清理。
-- 退出码 4 表示分支已存在：那是一棵在做或暂停的树，去接手它，不另起同名任务。
-- 新树里 `node_modules`、`.env`、`.venv` 是指向主工作树的软链，不重装、不复制。本任务改了 lockfile 或依赖版本时，删掉该软链再在本树安装。
+- `new` reclaims provably safe worktrees before creating the new one; there is no cap on worktree count. Reclaim worktrees promptly after merge, and clean up abandoned tasks only with user authorization.
+- Exit code 4 means the branch already exists: it is an active or paused worktree—resume it instead of starting a duplicate task.
+- In the new worktree, `node_modules`, `.env`, and `.venv` are symlinks to the Main Worktree—do not reinstall or copy them. If this task modifies lockfiles or dependency versions, remove the symlink and install inside this worktree.
 
-完成条件：当前目录是新树，`git branch --show-current` 是任务分支。
+Done when: the current directory is the new worktree and `git branch --show-current` is the task branch.
 
-## 2. 主工作树脏了
+## 2. Dirty Main Worktree
 
-主工作树出现未提交改动就是违规，先盘点再搬走，不 stash（stash 在所有工作树间共享）：
+Uncommitted changes in the Main Worktree are a violation. Inventory and move them out; never use `git stash` (stashes are shared across all worktrees):
 
-1. `git -C <main> status --short` 列出每个路径，逐个判断归属；不属于当前任务的改动不动，报告给用户。
-2. 属于当前任务的：在主工作树 `git diff --binary -- <paths> > /tmp/<scope>.patch`，未跟踪文件先 `git add -N` 让它进 diff。
-3. `new` 建树，在树里 `git apply /tmp/<scope>.patch`，确认 `git diff --stat` 与原改动一致。
-4. 回主工作树 `git restore --staged --worktree -- <paths>`，再删掉搬走的未跟踪文件。
+1. Run `git -C <main> status --short` to list every path and determine ownership; leave changes outside the current task untouched and report them to the user.
+2. For paths belonging to the current task: in the Main Worktree run `git diff --binary -- <paths> > /tmp/<scope>.patch`; run `git add -N` on untracked files first so they appear in the diff.
+3. Create the worktree with `new`, run `git apply /tmp/<scope>.patch` inside it, and confirm `git diff --stat` matches the original changes.
+4. Return to the Main Worktree, run `git restore --staged --worktree -- <paths>`, and remove the moved untracked files.
 
-完成条件：主工作树 `git status --short` 不含已搬走的路径，新树含全部改动。
+Done when: `git status --short` in the Main Worktree no longer lists the moved paths, and the new worktree contains all moved changes.
 
-## 3. 暂停
+## 3. Pause
 
-用户明确说暂停，或已授权调用方为本次上下文交接提交 WIP 时，按下列步骤交接。缺少这项授权时在回复中给出分支、当前提交、改动、验证结果与恢复动作。
+When the user explicitly asks to pause, or an authorized caller requests a WIP commit for context handoff, follow these steps. Without that authorization, reply with the branch, current commit, changes, verification results, and recovery action.
 
-1. 停在安全边界：做完或退回当前这一步，不开新步骤。
-2. 不做不可逆动作：不 push、不建 PR、不碰 `main`。
-3. 在任务分支上提交一个 `wip: <scope>`，包括坏掉的树。这次用户授权只覆盖本分支的暂停提交。
-4. 恢复说明写进这个提交的正文，不写到 `/tmp` 或会话里：目标、做到哪、已验证什么、下一步第一个动作、关键文件、坑。
+1. Stop at a safe boundary: finish or revert the current step; do not start a new step.
+2. Perform no irreversible actions: do not push, open a PR, or touch `main`.
+3. Create a `wip: <scope>` commit on the task branch, even if the tree is broken. This user authorization covers only the pause commit on this branch.
+4. Put the resume notes in the commit body—not in `/tmp` or chat: goal, current progress, what is verified, first next action, key files, and gotchas.
 
-回复写：停在哪一步、已落盘的提交与树是否干净、恢复时第一个动作。这是暂停，不是交付报告。
+Reply with: where you stopped, the recorded commit and whether the tree is clean, and the first action on resume. This is a pause, not a delivery report.
 
-完成条件：任务分支顶端是 `wip:` 提交，正文含上面六项恢复说明；除复用软链外没有未提交改动；`main` 与远端未变。
+Done when: the task branch tip is a `wip:` commit whose body contains all six resume items; no uncommitted changes remain besides reused symlinks; `main` and remote are untouched.
 
-## 4. 接手
+## 4. Resume
 
-用 `ls` 找到任务树，再读：
+Locate the Task Worktree with `ls`, then read:
 
 ```bash
-git log --format='%h %s%n%b' main..<branch>   # wip 正文就是恢复说明
+git log --format='%h %s%n%b' main..<branch>   # the wip body is the resume specification
 git -C <path> status --short
 ```
 
-wip 正文和提交历史是权威输入，不从头重做已完成的部分。接着做之前，先在真实产物上核一遍继承来的“已通过”。树里有 wip 提交时，交付前把它和后续改动整理成语义提交。
+Treat the `wip:` body and commit history as authoritative—do not redo completed work. Before continuing, verify any inherited "already passed" claims against real artifacts. If the branch contains `wip:` commits, squash or reorganize them with subsequent changes into semantic commits before delivery.
 
-## 5. 收尾与回收
+## 5. Closeout and Reclamation
 
-一次只合一棵树。本地集成的项目用 `git-rebase-main` 合回 `main`；经 PR/MR 合入的项目在平台合并后，主工作树 `git fetch` 并 `git merge --ff-only` 跟上上游。合完后在主工作树运行 `gc --apply`：`new` 建的树和它的本地分支只由 `gc` 回收。其余临时树、远端源分支和 Issue 的收尾，以及对 `gc` 结果的读回，归 [收尾合同](../git-rebase-main/references/closeout.md)。
+Merge one worktree at a time. For locally integrated repos, use `git-rebase-main` to merge into `main`; for PR/MR-integrated repos, after platform merge, run `git fetch` and `git merge --ff-only` in the Main Worktree to track upstream. Once merged, run `gc --apply` from the Main Worktree: worktrees created by `new` and their local branches are reclaimed exclusively by `gc`. Closeout of other temporary worktrees, remote source branches, issues, and Read-Back of `gc` results belong to the [Merge Closeout Contract](../git-rebase-main/references/closeout.md).
 
-`gc` 只删同时满足这四条的树和分支：没有未提交改动（软链不算）、有过提交、已并入集成基准、没有进程把工作目录放在树里。已并入包括 squash 合入和逐个 rebase 合入：补丁已在基准里就算。其余写明原因保留：`dirty`、`empty`、`unmerged`、`in-use:N`。它从不 `--force`。`prunable` 行是目录已不在的旧记录，只报告；清理它们要单独决定。
+`gc` removes a worktree and branch only when all four conditions hold: no uncommitted changes (excluding symlinks), at least one commit, merged into the integration baseline, and no process with its working directory inside the tree. "Merged" includes squash merges and individual rebase merges (patches already present in the baseline count). Everything else is kept with a reason: `dirty`, `empty`, `unmerged`, or `in-use:N`. It never passes `--force`. `prunable` lines are stale records whose directories are gone; they are reported only and require a separate decision to prune.
 
-废弃任务树、非 `worktree.sh` 托管的外部工作树（如 T3 / IDE 树）以及模拟器与本机缓存的批量磁盘回收，走 [`worktree-cleanup.md`](../dimon-mode/playbooks/worktree-cleanup.md)。
+For abandoned Task Worktrees, external worktrees not managed by `worktree.sh` (such as T3 / IDE trees), and bulk disk cleanup of simulators and local caches, use [`worktree-cleanup.md`](../dimon-mode/playbooks/worktree-cleanup.md).
 
-完成条件：`gc --apply` 已在主工作树运行，输出里本次合入的树是 `remove` 行，或是带原因的 `keep` 行。
+Done when: `gc --apply` has run in the Main Worktree and its output shows the merged tree as a `remove` line, or as a `keep` line with a reason.

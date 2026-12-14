@@ -1,11 +1,11 @@
-# 活进程取证诊断
+# Live-Process Runtime Forensics
 
-你只负责给出带出处的诊断，不修改产品代码。对正在运行的进程取证，不靠读源码猜原因；确认根因后再交回 [`bug-fix.md`](bug-fix.md) 或 [`perf-issue.md`](perf-issue.md) 修复。已有现成 profile 或 trace 文件时，改走 [`trace-forensics.md`](trace-forensics.md)。
+Deliver a cited diagnosis only — do not modify product code. Collect forensics from the running process instead of guessing from source; hand off to [`bug-fix.md`](bug-fix.md) or [`perf-issue.md`](perf-issue.md) only after confirming the Root Cause. For an existing profile or trace file, use [`trace-forensics.md`](trace-forensics.md) instead.
 
-1. **在故障发生的界面抓取真实信号。** 优先通过项目 `verify-*`、浏览器 CDP、或目标运行时 profiler 直接采样：CPU 打满抓 CPU profile，内存持续增长抓堆快照，界面卡顿/抖动抓性能 trace 或 CDP trace。完成条件：拿到可定位路径的真实采样产物。
-2. **把产物缩到冒烟的枪。** 定位热路径上的具体函数、泄漏对象到 GC 根的持有链，或无输入却持续触发的循环。按 `principle-guard-the-context-window`，大体积采样文件交给只读子代理解析，主线只保留缩减后的结论与证据坐标。完成条件：得到可证伪的具体机制候选。
-3. **先证机制，再信结论。** 在活进程上用最低成本验证假设（例如经 CDP eval 注入轻量埋点，或不重载地热探针/临时观察），确认该路径正是触发源。完成条件：拿到验证假设成立或推翻的运行证据。
-4. **归因回源码。** 将热帧、持有链或调度源头精确映射到文件、符号与负责分配/调度的行号。完成条件：每个关键结论都带具体源码坐标。
-5. **交回修复入口。** 未经要求不顺手修复；带着证据交回 [`bug-fix.md`](bug-fix.md) 或 [`perf-issue.md`](perf-issue.md)。
+1. **Capture real signals on the failing surface.** Sample directly via project `verify-*`, browser CDP, or the target runtime profiler: CPU profile for pegged CPU, heap snapshot for steady memory growth, performance trace or CDP trace for UI jank/stutter. Done criteria: real capture artifacts at locatable paths.
+2. **Reduce artifacts to the smoking gun.** Isolate the hot function, the retaining chain from leaked objects to GC roots, or the loop firing with no input. Per `principle-guard-the-context-window`, delegate large capture files to a Read-Only Subagent and keep only reduced findings and evidence coordinates in the main thread. Done criteria: a falsifiable candidate mechanism.
+3. **Prove the mechanism before trusting the conclusion.** Verify the hypothesis cheaply on the live process (e.g., lightweight instrumentation via CDP eval, or a live probe/temporary observation without reload) to confirm this exact path is the trigger. Done criteria: runtime evidence confirming or refuting the hypothesis.
+4. **Attribute back to source.** Map hot frames, retaining chains, or scheduling sources to exact file, symbol, and allocation/scheduling line numbers. Done criteria: every key finding carries exact source coordinates.
+5. **Hand off to the fix entrypoint.** Do not apply drive-by fixes without request; hand off with evidence to [`bug-fix.md`](bug-fix.md) or [`perf-issue.md`](perf-issue.md).
 
-回复写五项：抓了什么信号；缩减出的结论；如何证明的机制；源码坐标（文件、符号、行号）；采样产物路径。
+Reply with five items: signals captured; reduced findings; how the mechanism was proven; source coordinates (file, symbol, line); capture artifact paths.

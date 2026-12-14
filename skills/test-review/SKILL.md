@@ -5,94 +5,94 @@ description: "专项审查分支、PR/MR 或 WIP 中测试的正确性与必要�
 
 # Test Review
 
-只读审查测试及其证明的行为。Standards 判断是否遵循项目测试规范；Spec 判断是否保护已接受需求。相关生产代码、调用方和 CI 用于核实测试证据，不扩展为全仓代码审计。
+Perform a read-only review of tests and the behaviors they prove. `Standards` checks compliance with project testing standards; `Spec` checks protection of accepted requirements. Read related production code, callers, and CI only to verify test evidence—do not expand into a repo-wide code audit.
 
-## 1. 固定范围
+## 1. Pin Scope
 
-记录仓库、固定点、目标 HEAD、工作区状态和请求范围。用户或 caller 提供了 Review Packet / Evidence Bundle 时，核对并复用其精确 base、head、diff 关系和路径清单。未提供固定点且无法从明确的 PR/MR 坐标取得时，只补问该缺口。
+Record the repository, base ref, target HEAD, worktree state, and requested scope. When the user or caller supplies a Review Packet / Evidence Bundle, verify and reuse its exact base, head, diff relation, and path list. If no base ref is provided and none can be obtained from an explicit PR/MR coordinate, ask only for that gap.
 
-分支比较使用解析到提交的固定点与目标 head：记录 `git merge-base <base-sha> <head-sha>`、`git diff <base-sha>...<head-sha>` 和 `git log <base-sha>..<head-sha> --oneline`。caller 要求精确两点比较时沿用其关系，不换成 merge-base。先核对 ref 有效、范围非空，再分派审查。
+For branch comparisons, pin resolved commit SHAs for base and head: record `git merge-base <base-sha> <head-sha>`, `git diff <base-sha>...<head-sha>`, and `git log <base-sha>..<head-sha> --oneline`. When the caller requests an exact two-dot comparison, preserve that relation instead of switching to merge-base. Confirm refs are valid and scope is non-empty before dispatching reviews.
 
-WIP 包含请求范围内的 staged、unstaged 和 untracked 文件；分别保存内容与路径，不让 HEAD diff 漏掉未提交测试。存在其他写者或无关 dirty 时，由 caller 提供隔离快照。两轴读取同一版本；审查后核对 head 与工作区输入，变化使原结论失效。
+For WIP, include staged, unstaged, and untracked files within the requested scope; preserve their contents and paths separately so HEAD diffs do not miss uncommitted tests. If other writers or unrelated dirty files exist, have the caller supply an isolated snapshot. Both axes read the same pinned version; re-verify head and worktree inputs after review—any change invalidates prior conclusions.
 
-枚举新增、修改、删除的测试、共享装置、测试配置和 CI 入口；沿测试导入和被测入口补读相关实现。生产行为变更但没有改测试时，仍核对现有覆盖。空范围报告“无待审改动”；没有测试改动不等于测试正确。
+Enumerate added, modified, and deleted tests, shared fixtures, test configs, and CI entry points; follow test imports and entry points under test to read relevant implementations. Still check existing coverage when production behavior changes without test edits. Report empty scope as "no changes to review"; absence of test edits does not mean tests are correct.
 
-完成条件：两轴有同一份固定证据；高价值行为有待检查的测试坐标或明确缺口，其余行为有覆盖取舍。
+Done when both axes share identical pinned evidence, high-value behaviors have concrete test coordinates or explicit gaps, and remaining behaviors have explicit coverage trade-offs.
 
-## 2. 加载项目依据
+## 2. Load Project Basis
 
-先读目标仓库的根级与最近 `AGENTS.md`，按其导航查测试原则、质量规范、验证流程和模块测试入口。存在 `CODING_STANDARDS.md`、`CONTRIBUTING.md` 时列入规范来源；常见落点包括 `docs/agents/quality-standards.md` 的测试章节、`coding-standards.md`、`ui-e2e.md` 和 `ci-demand.md`，只读取当前命中的部分。
+Read the target repository's root and nearest `AGENTS.md` first, following their navigation to testing principles, quality standards, verification workflows, and module test entry points. Include `CODING_STANDARDS.md` and `CONTRIBUTING.md` when present; common locations include testing sections of `docs/agents/quality-standards.md`, `coding-standards.md`, `ui-e2e.md`, and `ci-demand.md`—read only sections applicable to the current change.
 
-从 manifest、测试配置、pre-commit 和 CI 读取真实发现命令、选择规则和失败传播，特别核对根脚本未覆盖的 CI 独有命令。区分“文档要求”“已接线”“本次实际运行”；已有检查漏接或失效时，问题是接线，不另造相同规则。
+Read actual discovery commands, selection rules, and failure propagation from manifests, test configs, pre-commit hooks, and CI, especially CI-only commands not covered by root scripts. Distinguish "documented requirement", "wired in CI", and "actually run this time"; when an existing check is unwired or broken, report a wiring defect rather than inventing duplicate rules.
 
-Spec 优先使用用户指定的 issue / spec / 验收标准，再按提交或 PR/MR 引用查 originating spec；平台读取遵循目标项目的 issue-tracker 指南。找不到时询问来源，同时继续 Standards；用户确认没有 Spec 或来源不可读时，Spec 标记 Unknown / 未审，不以当前实现或测试期望值充当需求。
+For `Spec`, use user-specified issue/spec/acceptance criteria first, then trace originating specs from commits or PR/MR references following the target project's issue-tracker guide. If missing, ask for the source while proceeding with `Standards`; if the user confirms no Spec exists or the source is unreadable, mark `Spec` as `Unknown` / unreviewed—never treat the current implementation or test expectations as requirements.
 
-项目规范优先于下节的通用审查问题。没有规范时标记“无项目测试规范”，只作有行为证据的判断，不把本 Skill 的经验写成项目硬规则。
+Project standards override the generic review questions below. When no project standards exist, mark "no project testing standards" and make only behavior-evidenced judgments—never present this skill's heuristics as hard project rules.
 
-### 二八原则：先选高价值测试
+### Pareto Principle: Select High-Value Tests First
 
-测试覆盖以少量关键测试保护主要业务价值：聚焦约 20% 能产生约 80% 价值的测试，其余低价值内容允许少覆盖或不覆盖。比例用于取舍，不是测试数量或代码覆盖率配额；没有证据时不编造价值比例。
+Protect primary business value with a small set of critical tests: focus on the ~20% of tests that deliver ~80% of protection, allowing minimal or zero coverage for low-value tails. Treat the ratio as a prioritization heuristic, not a test-count or coverage quota; never fabricate value percentages without evidence.
 
-- 先按已接受需求、真实使用频率、失败损失和已发生回归选出最小关键测试集。优先核心主路径和关键失败边界；本次命中的金额、权限、数据损坏或历史丢失风险即使低频，也属于高价值。
-- 补测必须说明新增的高价值保护，以及现有测试为何不足。重复场景、实现细节和低影响组合穷举优先缩减；不因改了代码就要求每个分支都有测试。
-- 低价值未覆盖只记录取舍与剩余影响，不自动判成漏测、FAIL 或 Unknown。已接受验收和项目强制检查仍须满足；证据不足以判断价值时，写 Unknown，不冒充低价值。
+- Select the minimal critical test set from accepted requirements, real usage frequency, failure impact, and past regressions. Prioritize core happy paths and critical failure Boundaries; money, permissions, data corruption, or history-loss risks touched by this change are high-value even when rare.
+- Every added test must state the new high-value protection it provides and why existing coverage is insufficient. Trim duplicate Scenarios, implementation details, and low-impact combinatorial exhaustion; do not require a test for every branch solely because code changed.
+- For uncovered low-value tails, record the trade-off and residual impact—do not auto-classify them as missing tests, `FAIL`, or `Unknown`. Accepted acceptance criteria and mandatory project checks remain required; when evidence is insufficient to judge value, write `Unknown` instead of calling it low-value.
 
-审查测试价值或删测覆盖时，必须读 [测试启发式](references/test-heuristics.md)：业务结果、独立预期、消融测试与关键词排查。两轴分别取得该文件；用其定位疑点，再按项目规范与 Spec 核实。机械门禁的五类地雷与各语言工具见 repo://skills/test-discipline/references/test-landmines.md；门禁缺失或漏接作为接线建议交回项目 owner。
+Whenever reviewing test value or candidate deletions, read [Test Heuristics](references/test-heuristics.md) (business outcomes, Independent Oracle, Ablation testing, and keyword triage). Both axes load that file; use it to locate suspects, then verify against project standards and Spec. See `repo://skills/test-discipline/references/test-landmines.md` for the five mechanical gate landmines and per-language tools; return missing or unwired gates as wiring recommendations to the project owner.
 
-完成条件：列出适用规则的文件与章节、Spec 来源、最小关键测试集和实际验证入口；必要来源缺失各自标明 Unknown。
+Done when applicable rule files/sections, Spec sources, the minimal critical test set, and actual verification entry points are listed, with missing required sources marked `Unknown`.
 
-## 3. 分别审查两轴
+## 3. Review Both Axes Independently
 
-宿主支持子 agent 时，由 coordinator 启动两个独立只读审查者。分别给出固定坐标、完整路径与提交清单、规范来源、Spec 来源及本节对应轴的要求；允许读取相关实现，但不传递另一轴的结论。单轴审查者只返回本轴，不再次分派两轴。只有 coordinator 执行需要写临时状态的测试；两轴复用其证据。宿主不支持并行时分两轮独立审查，报告执行方式。
+When the host supports subagents, the Coordinator launches two independent Read-Only Subagents. Give each the pinned coordinates, complete path and commit list, standards sources, Spec sources, and its axis requirements below; allow reading relevant implementations, but never pass one axis's conclusions to the other. Single-axis reviewers return only their own axis and never re-dispatch both axes. Only the Coordinator runs tests that write temporary state; both axes reuse that evidence. When the host does not support parallelism, run two separate rounds and report the execution mode.
 
-### Standards：测试机制与必要性
+### Standards: Test Mechanics and Necessity
 
-先检查关键测试的判别力与执行成本，再核对低价值场景能否缩减。按二八原则选定的场景核对项目规则、局部断言、装置所有权、隔离和执行接线：
+Inspect discriminative power and execution cost of critical tests first, then check whether low-value Scenarios can be trimmed. For Pareto-selected Scenarios, audit project rules, local assertions, fixture ownership, isolation, and execution wiring:
 
-| 检查面 | 必须回答的问题 |
+| Aspect | Required Questions |
 | --- | --- |
-| 判别力与独立预期 | 哪个具体错误实现会使断言失败？预期来自哪份独立依据？断言是否执行真实被测入口并观察业务结果、错误或副作用？等价重构为何应改变结果？ |
-| 检查被改动削弱 | 本次 diff 是否同时改了实现和判它的检查：已有断言的期望值、删除或放宽的断言、skip、扩大的豁免清单、门禁或 runner 配置？每处削弱是否有需求坐标说明旧期望本身错了？没有坐标的削弱按把错误实现钉成合同报告。 |
-| 替身边界 | 被测 owner 是否仍执行真实逻辑？替身是否只替换必要的外部 seam？假摘要、假连接池或假状态机是否遮住本次要证明的行为？ |
-| 装置与隔离 | 数据、账号、迁移、服务和等待是否对应本例的角色或失败方式？复用模板后每例可写状态是否独立，并正确清理？时间、随机和并发是否可复跑？ |
-| 重复与失效 | 与现有场景是否保护同一输入、动作和错误？旧合同是否真的退役？保留、合并或删除建议是否给出具体覆盖坐标？ |
-| 执行与成本 | 测试是否被实际发现并接入本地/CI？重试、skip、超时和 allow-failure 是否掩盖失败？项目已有地雷门禁时，CI 是否真跑、本次是否新增抑制注释或扩大豁免清单？选择器是否覆盖调用方、公共输入、删除/重命名，并把子流水线失败向上传播？ |
+| Discriminative Power & Independent Oracle | Which concrete buggy implementation would make the assertion fail? What independent source supplies the expected value? Does the assertion invoke the real entry point under test and observe business outcomes, errors, or side effects? Why should an equivalent refactor change the result? |
+| Weakened Checks in Diff | Does this diff modify both implementation and its checks: changed expected values, deleted or loosened assertions, skips, expanded allowlists, or gate/runner configs? Does every weakening have a requirement coordinate proving the old expectation was wrong? Report ungrounded weakenings as cementing buggy implementation into a contract. |
+| Test Double Boundary | Does the owner under test still run real logic? Do doubles replace only necessary external seams? Do fake digests, fake pools, or fake state machines mask the behavior being proved? |
+| Fixtures & Isolation | Do data, accounts, migrations, services, and waits match the role or failure mode of this case? After reusing templates, is each case's mutable state isolated and cleaned up? Are time, randomness, and concurrency repeatable? |
+| Duplication & Staleness | Does this Scenario protect the same input, action, and error as an existing one? Is the old contract truly retired? Do keep, merge, or delete recommendations cite exact coverage coordinates? |
+| Execution & Cost | Are tests actually discovered and wired into local/CI runs? Do retries, skips, timeouts, or `allow-failure` hide failures? When the project has landmine gates, does CI actually run them, and did this diff add inline suppressions or expand allowlists? Do selectors cover callers, shared inputs, deletions/renames, and propagate sub-pipeline failures? |
 
-按启发式中的关键词查找候选，沿实际值、预期值与被测入口追踪其来源。合法使用场景与风险信号一起核对；关键词命中本身不是 finding。慢测试若保护独有的高价值边界，优先减少装置成本；只有低价值保护的测试可提出缩减，不能仅凭耗时或覆盖率决定。
+Use the heuristics keywords to locate candidates and trace actual values, expected values, and entry points under test. Evaluate legitimate uses alongside risk signals; a keyword match alone is not a finding. For slow tests protecting unique high-value Boundaries, reduce fixture cost first; recommend trimming only for low-value protection—never decide by runtime or coverage alone.
 
-对删除或合并建议，列出被替代场景的入口与断言，核对替代覆盖；没有替代覆盖时，说明为何可接受失去这项低价值保护及其影响。唯一高价值覆盖应保留，存在独有覆盖本身不构成保留全部测试的理由。通过的 lint 不代替业务审查；工具已经可靠报告的表面问题只引用检查结果，不重复制造人工 finding。
+For delete or merge recommendations, list the replaced Scenario's entry point and assertions and verify substitute coverage; if none exists, state why losing that low-value protection is acceptable and its residual impact. Keep unique high-value coverage, though unique coverage alone does not justify keeping every test. Passing lint does not substitute for business review; cite tool-reported surface issues directly rather than duplicating them as manual findings.
 
-新增测试与删测候选先静态核对独有保护；高价值保护或替代覆盖有争议时，才做最小“消融测试”。不能证明保护变化时写 Unknown，不为每条测试追加消融运行。AI 生成成本低不替代业务价值、CI 与维护成本判断。
+Verify unique protection statically first for added tests and deletion candidates; run a minimal Ablation test only when high-value protection or substitute coverage is disputed. Write `Unknown` when protection changes cannot be proved—do not run Ablation on every test. Low AI generation cost does not override business value, CI cost, or maintenance cost.
 
-### Spec：业务证明是否成立
+### Spec: Business Proof Validity
 
-将本次受影响的高价值需求与明确要求的验收逐项映射到受益角色与业务结果、Given 前置状态、When 真实动作/入口、Then 可观察断言和现有覆盖。其余需求说明少覆盖或不覆盖的理由；GWT 用于澄清关键场景，不要求改写全部测试语法：
+Map each affected high-value requirement and explicit acceptance criterion to beneficiary role and business outcome, Given preconditions, When real action/entry point, Then observable assertions, and existing coverage. Document why remaining requirements receive minimal or zero coverage; use GWT to clarify key Scenarios without rewriting all test syntax:
 
-- 测试期望是否符合需求，而非把错误实现钉成合同？主路径与实际命中的失败边界是否有判别力？
-- 删除或弱化断言后，哪种具体回归会漏过？命中权限隔离、支付幂等、历史保留、配额结算、升级/回填/回滚或恢复时，核对相关旧数据与状态，不预建未涉及的测试体系。
-- 新增测试是否保护本次需求，还是重复当前常量、已退役行为或未要求的功能？生产行为变更能否被已有测试实际发现？
-- 证据是否穿过约定入口并读回真实结果？HTTP 成功、全绿、覆盖率、截图、mock 响应或 CI 完成各能证明哪一层，仍缺哪一层？
+- Do test expectations match requirements rather than cementing a buggy implementation? Do the happy path and actually-hit failure Boundaries have discriminative power?
+- Which concrete regression slips through if an assertion is deleted or weakened? When permission isolation, payment idempotency, history retention, quota settlement, upgrade/backfill/rollback, or recovery is touched, check relevant legacy data and state without building speculative test suites for untouched areas.
+- Do added tests protect this requirement, or merely echo current constants, retired behavior, or unrequested features? Can existing tests detect production behavior changes?
+- Does evidence pass through the contracted entry point and read back real outcomes? What layer does each of HTTP 200, green suite, coverage, screenshot, mock response, or CI completion actually prove, and what layer remains unproved?
 
-每条缺口给出需求坐标与可触发反例；缺少依据时列为 Unknown，避免把猜测需求报告成漏测。
+Attach requirement coordinates and a triggerable counterexample to every gap; mark missing basis as `Unknown` rather than reporting guessed requirements as missing tests.
 
-完成条件：两轴检查高价值边界与明确验收，说明其余边界的覆盖取舍；每个 finding 都有具体触发、影响、代码坐标和独立依据。
+Done when both axes audit high-value Boundaries and explicit acceptance criteria, document trade-offs for remaining Boundaries, and ground every finding in a concrete trigger, impact, code coordinates, and independent basis.
 
-## 4. 最小验证
+## 4. Minimal Verification
 
-先读已有执行记录，核对 SHA、输入范围与结果。CI 失败固定 base/head 和同一命令的实际输入，分别判断产品错误、装置错误、检查器接线缺口；基线通过但没有该输入不能证明新增场景无错。受控探针证明的机制与历史 CI 的直接证据分开报告。先解决关键测试中的失败和具体疑问，再决定是否扩大运行；不默认重跑低价值长尾或整套测试。需要验证时，从项目已有命令选择能排除具体疑问的最小检查，项目强制检查照常执行；记录命令、退出结果和日志/报告坐标。缺陷可在隔离临时副本验证一个具体错误实现是否被测试拒绝；静态推断与实际反例运行分别报告。无需全量 mutation、覆盖率工程或真实付费/生产操作。
+Read existing execution logs first and verify SHA, input scope, and results. For CI failures, pin base/head and exact command inputs to separate product bugs, fixture errors, and checker wiring gaps; a green baseline lacking that input does not prove new Scenarios are bug-free. Report mechanisms proved by controlled probes separately from direct historical CI evidence. Resolve failures and concrete questions in critical tests first before widening runs; do not default to rerunning low-value tails or full suites. When verification is needed, choose the minimal existing project command that settles the concrete question while still running mandatory project checks; record command, exit status, and log/report coordinates. Verify whether a concrete buggy implementation is rejected in an isolated temporary copy; report static inference separately from actual counterexample runs. Full mutation suites, coverage engineering, and live paid/production operations are unnecessary.
 
-审查范围保持只读：不修改被审代码、规范、Git 历史或外部系统；临时反例在隔离副本执行。测试运行会接触外部服务或共享可写状态时，先满足项目隔离与授权要求。无法执行时继续静态审查，点名验证缺口。
+Keep the reviewed scope strictly read-only: never modify reviewed code, standards, Git history, or external systems; run temporary counterexamples in isolated copies. Satisfy project isolation and authorization requirements before running tests that touch external services or shared mutable state. If execution is blocked, proceed with static review and name the verification gap.
 
-只有运行范围、环境和缓存条件可比时才比较成本；执行时间、排队与并行链路墙钟分别记录。数据不足时提速比例为 Unknown。
+Compare costs only under comparable run scope, environment, and cache conditions; record execution time, queue time, and parallel wall-clock time separately. Mark speedup ratios `Unknown` when data is insufficient.
 
-完成条件：已解决疑问有对应证据，未解决项和未运行原因可读回；必要检查通过后停止扩大验证。
+Done when resolved questions have evidence, unresolved items and unrun reasons are readable, and verification stops once required checks pass.
 
-## 5. 输出
+## 5. Output
 
-先给 Scope：base/head、diff 关系、WIP 范围、规范/Spec 来源和验证入口。
+Start with `Scope`: base/head, diff relation, WIP scope, standards/Spec sources, and verification entry points.
 
-coordinator 分别使用 `## Standards` 与 `## Spec`；单轴审查者只提交对应轴。各轴内部按项目严重度排序；无项目分级时按可触发影响排列。每条 finding 包含文件与行号、场景、可观察影响、规则或需求坐标、代码/运行证据和最小处理方向。经验性判断标为“判断”，静态因果标为“推断”，证据不足写 Unknown。区分本次引入问题与既有问题。
+The Coordinator outputs separate `## Standards` and `## Spec` sections; single-axis reviewers submit only their own axis. Order findings within each axis by project severity (or triggerable impact when no project scale exists). Every finding includes file and line number, Scenario, observable impact, rule or requirement coordinate, code/run evidence, and minimal remediation direction. Label experiential judgments as "judgment", static causality as "inference", and insufficient evidence as `Unknown`. Distinguish newly introduced issues from pre-existing ones.
 
-每轴单独报告 finding 数、最严重问题与结论：已确认阻断问题为 FAIL；必要来源或验证不足为 Unknown；其余按项目门禁报告，注明仅静态审查或已运行范围。两轴不合并、不跨轴重排，重复关注同一处时各自保留依据。
+Report finding count, highest severity, and verdict per axis: confirmed blockers -> `FAIL`; missing required sources or verification -> `Unknown`; otherwise follow project gates and state static-only vs. executed scope. Never merge or cross-rank the two axes; when both flag the same location, keep each axis's basis separate.
 
-用紧凑列表给出关键保留、合并/删除候选和允许少覆盖或不覆盖的内容，列出独有保护、替代覆盖或接受损失的理由。说明哪些测试承担主要价值，哪些成本可省；不以测试数量或覆盖率高低作为结论。最后列出未运行的必要检查和剩余风险，区分关键缺口与主动接受的低价值取舍。规则或机械门禁建议交回项目 owner；本 Skill 不自动改规范、删测试或批准合并。
+Provide a compact list of critical keeps, merge/delete candidates, and intentionally under-covered or uncovered tails, stating unique protection, substitute coverage, or accepted loss rationale. State which tests carry primary value and which costs can be cut—never conclude from test count or coverage numbers. End with unrun required checks and residual risks, separating critical gaps from accepted low-value trade-offs. Route rule or mechanical gate recommendations to the project owner; this skill never auto-edits standards, deletes tests, or approves merges.

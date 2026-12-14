@@ -132,3 +132,42 @@ test("ADR 状态须独占一行且唯一", () => {
     assert.equal(check(root).status, 1, status);
   }
 });
+
+test("Terminology Linting 拦住目标 Skill 正文中文与禁用中译词，豁免代码块/frontmatter/快照/豁免 Skill", () => {
+  const root = suite({
+    bad: skill("bad", "运行吞吐检查点"),
+    cjk: skill("cjk", "This line has 中文正文 in prose."),
+    ok: "---\nname: ok\ndescription: 保留吞吐检查点中文触发词\n---\n`吞吐检查点`\n```\n中文代码块\n```\nEnglish body only.\n",
+    exempt: skill("exempt", "吞吐检查点与中文正文"),
+    snap: skill("snap", "吞吐检查点与中文正文"),
+  }, []);
+  fs.mkdirSync(path.join(root, "docs/terminology"), { recursive: true });
+  fs.writeFileSync(path.join(root, "docs/terminology/termbase.json"), JSON.stringify({
+    schemaVersion: 1,
+    policy: { exemptSkills: ["exempt"] },
+    entries: [
+      { id: "tc", canonical: "Throughput Checkpoint", avoid: ["吞吐检查点"], disambiguate: false },
+    ],
+  }));
+  const r = check(root);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /error\tskills\/bad\/SKILL\.md\t禁用中译词「吞吐检查点」→ 改用 Throughput Checkpoint/);
+  assert.match(r.stdout, /error\tskills\/cjk\/SKILL\.md\t正文含中文「中文正文」→ 非豁免 Skill 正文须为纯英文/);
+  assert.doesNotMatch(r.stdout, /skills\/(ok|exempt|snap)\//);
+});
+
+test("断锚点 #heading-anchor 让检查失败，标题存在时通过", () => {
+  const root = suite({
+    a: skill("a", "## Throughput Checkpoint\n见 [self](#throughput-checkpoint) 与 [bad](#missing-anchor) 与 [cross](../b/SKILL.md#nope)"),
+    b: skill("b", "## Valid Target\n"),
+  }, []);
+  let r = check(root);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /error\tskills\/a\/SKILL\.md\t断锚点 #missing-anchor/);
+  assert.match(r.stdout, /error\tskills\/a\/SKILL\.md\t断锚点 \.\.\/b\/SKILL\.md#nope/);
+  assert.doesNotMatch(r.stdout, /#throughput-checkpoint/);
+
+  fs.writeFileSync(path.join(root, "skills/a/SKILL.md"), skill("a", "## Throughput Checkpoint\n见 [self](#throughput-checkpoint) 与 [cross](../b/SKILL.md#valid-target)"));
+  r = check(root);
+  assert.equal(r.status, 0, r.stdout);
+});

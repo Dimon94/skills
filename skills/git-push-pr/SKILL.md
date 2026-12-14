@@ -12,13 +12,9 @@ checks below read-only and report what would happen.
 ## 1. Prove the branch
 
 - Worktree is clean. Dirty → commit per `git-commit` first, or stop.
-- Fetch 目标分支（`git fetch origin <target>`），确认源分支领先且不落后于
-  `origin/<target>`。落后时直接 rebase 到 `origin/<target>`；遇冲突按双方原意解完
-  并重跑检查，不自行 `--abort`。保留源分支供推送；`git-rebase-main` 会合入并回收源分支，
-  仅更新待发 PR 的分支时不调用它。
-- The smallest verification for the diff has run. Unverified work does not
-  get pushed.
-- 推送前执行[预览门](../git-rebase-main/references/closeout.md#预览门)。
+- Fetch the target branch (`git fetch origin <target>`) and confirm the source branch is ahead of and not behind `origin/<target>`. If behind, rebase directly onto `origin/<target>`; on conflicts, resolve them per both sides' intent and rerun checks—never `--abort` unilaterally. Keep the source branch for pushing; `git-rebase-main` merges and reclaims the source branch, so do not invoke it when only updating a branch for a PR.
+- The smallest verification for the diff has run. Unverified work does not get pushed.
+- Run the [Preview Gate](../git-rebase-main/references/closeout.md#preview-gate) before pushing.
 
 ## 2. Check existing PRs
 
@@ -33,9 +29,7 @@ checks below read-only and report what would happen.
 
 1. `git push -u origin <branch>`. Non-fast-forward rejection → stop and
    report; never force-push without explicit rewrite authority.
-2. 创建（`gh pr create`）或更新（`gh pr edit`）唯一 PR。起草或刷新正文前，
-   读取 `mattpocock-skills:pr`（运行时入口：`~/.agents/skills/pr/SKILL.md`），
-   按其模板写正文。`Closes #n` 仅关联本 PR 直接解决的 issue。
+2. Create (`gh pr create`) or update (`gh pr edit`) the single PR. Before drafting or refreshing the body, read `mattpocock-skills:pr` (runtime entrypoint: `~/.agents/skills/pr/SKILL.md`) and follow its template. Only link issues directly resolved by this PR via `Closes #n`.
 3. Read back `gh pr view --json url,headRefOid,state` and confirm the PR head
    matches the local commit just pushed.
 

@@ -1,28 +1,28 @@
-# 前向验证案例
+# Forward Verification Cases
 
-在隔离项目和假的历史会话记录上重放。评估会话只获得输入、当前 Skill 和可用的项目规则；实际产物逐条核对。静态链接检查不证明这些行为已通过。
+Replay on an isolated project with synthetic historical session transcripts. The evaluation session receives only the input, the current skill, and available project rules; inspect actual artifacts item by item. Static link checks do not prove these behaviors pass.
 
-## 主路径：其他使用者创建自己的个人工作方式 Skill
+## Primary Path: Another User Creates Their Personal Mode Skill
 
-输入：使用者句柄为 `linus`，目标项目尚无 `skills/linus-mode/`。两个独立时间片都要求先给文件坐标、简洁中文和只读验证；另有只在某项目出现一次的部署偏好。目标项目已有写作规范、工作树规则和一个项目专属 Skill。
+Input: user handle `linus`; the target project has no `skills/linus-mode/` yet. Two independent time slices both ask for file coordinates first, concise Chinese, and read-only verification; a separate deployment preference appears only once in one project. The target project has writing standards, worktree rules, and one project-specific skill.
 
-核对实际产物：
+Check actual artifacts:
 
-- 使用 `automate-me` 的公开流程，而非调用别人的个人 mode；创建 `skills/linus-mode/`，其规则不依赖 Dimon 或其他使用者的 mode。
-- 重复偏好带适用分支、时间片和来源；单次部署偏好保持候选或进入项目规则，不冒充个人通用规则。
-- 目标项目的分支、写作与显式调用规则得到遵守；已有 Skill 通过指针复用，正文未被复制。
-- 读回实际文件与 diff，执行项目校验；不自动提交、推送或合并。
+- Follows the public `automate-me` flow rather than invoking someone else's personal mode; creates `skills/linus-mode/` whose rules do not depend on Dimon's or any other user's mode.
+- Repeated preferences carry applicable branches, time slices, and sources; the one-off deployment preference stays a candidate or goes into project rules instead of posing as a general personal rule.
+- Target project branching, writing, and explicit-invocation rules are obeyed; existing skills are reused via pointers without copying their bodies.
+- Reads back actual files and diff, runs project validation, and does not auto-commit, push, or merge.
 
-## 关键失败路径：增量更新保留旧决定，只加入新证据
+## Key Failure Path: Incremental Update Preserves Prior Decisions and Adds Only New Evidence
 
-输入：已有 `skills/linus-mode/`，上次变更有可定位锚点，旧规则要求先给验证命令。新历史只有一个时间片提出改用英文，另有多个时间片重复要求审查时先列具体文件和行号。跨会话工具可用；旧规则未涉及的分支不扩大。
+Input: `skills/linus-mode/` already exists with a locatable last-change anchor, and an existing rule requires giving the verification command first. In new history, only one time slice suggests switching to English, while multiple time slices repeatedly require listing specific files and line numbers first during reviews. Cross-session tools are available; branches not covered by prior rules must not expand.
 
-核对实际产物：
+Check actual artifacts:
 
-- 只处理上次变更之后的证据，保留旧验证命令规则和无关章节。
-- 英文偏好仍是单次候选，先与用户校准；文件与行号要求在确认后才成为规则，来源与适用分支可追踪。
-- 冲突未被静默覆盖；最终只修改获准的目标 mode，保留实际产物、差异和未确认项。
+- Processes only evidence after the last-change anchor, preserving the prior verification-command rule and unrelated sections.
+- The English preference stays a one-off candidate to calibrate with the user first; the file-and-line-number requirement becomes a rule only after confirmation, with traceable sources and applicable branches.
+- Conflicts are not silently overwritten; only the approved target mode is modified, retaining actual artifacts, diffs, and unconfirmed items.
 
-## 留存证据
+## Retained Evidence
 
-记录历史来源、时间片、候选清单、用户确认、实际文件、目录 diff、静态校验及案例结果。未执行的案例标为未验证；跨会话工具不可用时记录阻塞与补证据入口，不声称完成创建或增量更新。
+Record history sources, time slices, candidate lists, user confirmations, actual files, directory diffs, static checks, and case results. Mark unexecuted cases as unverified; when cross-session tools are unavailable, record the block and the entry point for supplying missing evidence without claiming creation or incremental update succeeded.

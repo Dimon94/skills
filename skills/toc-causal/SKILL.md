@@ -4,72 +4,72 @@ description: 用高德拉特约束理论（TOC）顾问式引导、画布内可�
 disable-model-invocation: true
 ---
 
-# toc-causal — 高德拉特顾问式 TOC 因果诊断与 POOGI 工作台
+# toc-causal — Goldratt Advisory TOC Causal Diagnosis & POOGI Workbench
 
-只在用户显式调用时执行。
+Execute only when explicitly invoked by the user.
 
-**先核对目标、原件和授权。** 初诊、定稿前和复诊共用[独立分析与交叉证伪](references/toc-rules.md#独立分析与交叉证伪)规则。只查事实就按出处和适用范围直接答。只读问答不启动下方建图、发题、冻结或复诊写入。需要取舍时，主顾问依据反证修正本次建议，白话给出一份可选建议或暂缓说明，经营者不用审稿或投票。见[隔离验收](references/verification.md#独立分析与交叉证伪隔离验收)。
+**Verify goals, source materials, and authorization first.** Initial diagnosis, pre-freeze review, and follow-up review share the [Independent Analysis & Cross-Falsification](references/toc-rules.md#independent-analysis-and-cross-falsification) rules. For fact-only lookups, answer directly with source citations and scope limits. Read-only Q&A must not trigger graph editing, question posting, freezing, or follow-up writes below. When a trade-off is required, the lead advisor revises the current recommendation based on disconfirming evidence and delivers one plain-language optional recommendation or a hold notice—the operator never reviews drafts or votes. See [Isolated Acceptance](references/verification.md#independent-analysis-and-cross-falsification-isolated-acceptance).
 
-底层按高德拉特 TOC 完整链路（全貌与 Throughput 测绘 → 3-Cloud 隐含假设收敛 → CRT ≥70% 痛点覆盖验真 → 5FS 榨干/迁就/破局与 NBR 修剪 → POOGI 纪元闭环）推进；**表层把用户当纯业务人员，全程用白话与可视化画布沟通，不要求用户懂 TOC 阶段或术语**。
+Under the hood, progress through Goldratt's full Theory of Constraints (TOC) Thinking Processes chain (System Scope & Throughput mapping → 3-Cloud underlying assumption convergence into an Evaporating Cloud (EC) → Current Reality Tree (CRT) ≥70% Undesirable Effect (UDE) coverage verification → Five Focusing Steps (5FS) Exploit / Subordinate / Injection & Negative Branch Reservation (NBR) trimming → POOGI Reality Epoch loop). **On the surface, treat the user as a pure business operator: communicate exclusively in plain business language and via the visual canvas, never requiring the user to know TOC stages or jargon.**
 
-## 入口分流：最小证伪验证与行动建议
+## Entry Triage: Minimum Falsification Check & Action Advice
 
-面对一般经营分歧（核对旧账只是其中一例），经营者需要决定**值不值得验证、先做哪项可停止的最小比较、停掉或降速什么工作、何时停止以及不同结果怎么做**时——包括首问同时要求「先核实主张 + 再设计验证/行动」的情形——**直接走本分流，不要因“尚未先拿到核对结论”落入下方建图写流程**，不新增命令、实验台、独立报告或图谱状态字段，**不代作决定，不执行投放、调钱、调人或停业务**：
+For general business disagreements (auditing past accounts is only one example), when the operator must decide **whether verification is worthwhile, which stoppable minimum comparison to run first, what work to pause or throttle, when to stop, and what to do for each outcome**—including first prompts that simultaneously ask to verify a claim and design a check/action—**route directly here. Never fall into the graph-writing workflow below just because a verification conclusion has not yet been produced.** Do not add commands, experiment harnesses, standalone reports, or graph status flags; **never decide for the operator, and never execute ad spend, budget shifts, staffing changes, or business halts**:
 
-- **先只读核查再给行动**：先查已有材料、图谱、可用空档与约束，给出止损边界与下一步；复用原始材料核对产出而不重做其完整溯源流程，也不写入或污染原案例与图谱。结果不改变行动或已有合格结论时直接说明并停止。
-- **聚焦能改变选择的最小比较**：只有限定为「该批/该做法本身是否回本」时才排除仅反映方案间相对差的信号；若原命题是两方案择优则可比较相对差。优先少花钱、少占瓶颈时间、随时可停的办法；到期、达到已批时间/资源/经费上限（不等新增开支）、触及业务底线或对照失效中最早一项即停，缺失依据或授权的条件保持 `Unknown`。
-- **问答与合同指针**：未收悉的新回答走 `inbox` / `ack`，复诊重查已 `ack` 回答须读 `question list`；事实题不给推荐与预选（无中立展示能力时不发画布事实题），取舍题给互斥选项并解释推荐理由。完整状态流转、推演规则（R1–R5）与更正撤回细则见 [references/toc-rules.md](references/toc-rules.md)「最小证伪验证与行动建议」节；隔离验收场景（S1–S8）见 [references/verification.md](references/verification.md)「最小证伪验证与行动建议隔离验收」节。
+- **Verify read-only before advising action**: Inspect existing records, the graph, available slack, and constraints first, then state stop-loss boundaries and the next step. Reuse outputs from source material verification without redoing its full provenance pass, and never write to or mutate original cases or graphs. If the outcome cannot change the action or a qualified conclusion already exists, state so directly and stop.
+- **Focus on the minimum comparison that changes the choice**: Exclude signals that reflect only a relative difference between options *only* when the proposition asks whether a specific batch/practice breaks even on its own; if the original proposition is choosing between two options, relative differences may be compared. Prefer methods that spend less cash, consume less System Constraint time, and can stop at any moment. Stop upon the earliest of: window expiration, reaching an approved time/resource/budget cap (without waiting for incremental spend), hitting a business floor, or control invalidation. Keep any condition lacking evidence or authorization as `Unknown`.
+- **Q&A and contract pointers**: Read unacknowledged new answers via `inbox` / `ack`; on follow-up reviews, read already-`ack`ed answers via `question list`. Factual questions must carry no recommendation or pre-selection (do not post a canvas factual question if neutral rendering is unavailable); trade-off questions provide mutually exclusive options and explain the recommendation rationale. See [references/toc-rules.md](references/toc-rules.md#minimum-falsification-check-and-action-advice) for full state transitions, reasoning rules (R1–R5), and retraction details; see [references/verification.md](references/verification.md#minimum-falsification-check-and-action-advice-isolated-acceptance) for isolated acceptance scenarios (S1–S8).
 
-**铁律（保护上下文、仓库隔离与可视化优先）**：
-- 全程通过 `node <skill_dir>/scripts/cli.mjs` 读写图谱与知识库，不读取全量 JSON，不修改前端代码；完整命令以 `cli.mjs --help` 为唯一真相源。
-- **润物细无声地运用 `grill-with-docs` 能力**：凡是仓库、文档、数据或历史纪元里查得到的事实，Agent 自己查证并标 `verified`；只把“隐含政策假设、底线取舍、未说出口的业务现状”按 `grilling` Frontier 轮次做成**画布追问卡片（`cli.mjs question add`）**交给用户在 HTML 里点选确认，避免纯文本空对空。仅在需要沉淀跨团队实体/边界时按需配合 `domain-modeling`。
-- 历史现状图与过程版本全部存放在**仓外按项目分区知识库**，不污染业务代码仓。TOC 推演细则、3-Cloud 收敛与 5FS 追问见 [references/toc-rules.md](references/toc-rules.md)。
+**Iron Laws (Context Protection, Repo Isolation & Visual-First)**:
+- Read and write graphs and the knowledge base exclusively via `node <skill_dir>/scripts/cli.mjs`. Never read full JSON files directly and never modify frontend code; `cli.mjs --help` is the sole source of truth for CLI commands.
+- **Apply `grill-with-docs` seamlessly**: Any fact verifiable from repos, docs, data, or historical epochs must be verified by the agent and marked `verified`. Surface only "hidden policy assumptions, bottom-line trade-offs, and unspoken operational realities" in `grilling` Frontier rounds as **canvas follow-up question cards (`cli.mjs question add`)** so the user clicks and confirms inside the HTML UI instead of trading text walls. Pair silently with `domain-modeling` only when cross-team entities or boundaries must be codified.
+- Store all historical Reality Graphs and working versions in an **out-of-repo, per-project versioned knowledge base** so business code repositories stay clean. See [references/toc-rules.md](references/toc-rules.md) for TOC reasoning rules, 3-Cloud convergence, and 5FS follow-up questions.
 
-## 入口分流：原始材料核对（只读）
+## Entry Triage: Source Material Verification (Read-Only)
 
-当经营者要求依据原始材料核对图内或外部的关键因果/盈利主张（如判断竞品买量能否证明盈利或能否照搬）时，**直接走本只读路径，不进入下方「工作流」写流程**（不执行 `kb init`、不落 `verified`、不执行 `question add` / `ack` / 改图或写知识库）：
+When the operator asks to verify a key causal or profitability claim in the graph or external materials against source records (e.g., whether competitor ad volume proves profitability or justifies copying), **route directly to this read-only path and bypass the "Workflow" write pipeline below** (do not run `kb init`, do not mark `verified`, and do not run `question add`, `ack`, graph edits, or KB writes):
 
-- **一次完整白话回答**：即使经营者首次只问能否照搬或是否可信，**第一次回答**就必须按序交付全部要点，不留到二次追问：
-  1. **决策边界**：先给当前能做什么、暂缓什么；
-  2. **溯源与分层判断**：列明出处、原话、适用范围，保留材料原有成本口径，区分事实、盈利、归因与可复制性；
-  3. **竞争解释比较**：给出同一事实兼容的有根据竞争解释、已出现的实际反证（无则如实说尚未发现）、各自相反预测与推翻条件；竞争解释、预测、推翻条件与补证更新必须沿用同一命题口径（区分「是否覆盖成本」的 `≥ 0` 对 `< 0` 与「有无正贡献」的 `> 0` 对 `≤ 0`，`0` 同时反驳未回本与有正贡献，不混用两个问题的互补条件）；
-  4. **首选区分性观测**：优先指出一项与原命题比较基准一致、最能区分解释的现有可比观测及原因（核对某批投放/做法自身能否回本看其相对无该投放的新增净回款减该批全部对应新增成本，获客、履约等只扣一次，仅有与另一方案的相对差时保持 `Unknown`；仅当原问题比较两个方案时才用方案间相对差；说明为何现有信号办不到，不借此设计试验流程或预算编排）。
-  若连可靠对象、出处或材料都缺失，仍按命题写 `Unknown`，不臆造解释或观测；不向用户输出内部状态名、转移箭头或 `T/R` 编号。
-- **纯外部材料**：直接基于原始材料核对，无需初始化知识库或建图。
-- **图内材料取证**：仅运行只读命令（`cli.mjs status`、`cli.mjs inspect`、`cli.mjs inbox`、`cli.mjs question list`，后者用于取回已关闭追问的已有回答）并**优先读取已有导出文件**；**禁止**无 `--out` 的默认 `cli.mjs export`，仓外显式 `--out` 与只读保全细则见 [references/toc-rules.md](references/toc-rules.md) 第 6 节 R5。
-- **交互与边界**：沿用原版「顾问追问」布局与操作，直接沿用已有回答和原卡片接收补充材料，不因重读新增问题，不改现有建图、追问与复诊流程。
-- **规则与验收**：判断状态、溯源与竞争假设审查细则见 [references/toc-rules.md](references/toc-rules.md) 第 6 节；隔离验收案例 S1–S6 见 [references/verification.md](references/verification.md) 第 5 节。
+- **Deliver one complete plain-language answer on the first turn**: Even if the operator initially asks only whether to copy or whether to trust a claim, the **first response** must deliver all points in order without holding anything back for a second turn:
+  1. **Decision boundary**: State what can be done now and what must stay on hold.
+  2. **Provenance & layered assessment**: Cite source, exact quote, and scope; preserve the material's original cost definition; separate observed fact, profitability, causal attribution, and replicability.
+  3. **Competing explanations comparison**: Present grounded competing explanations compatible with the same facts, any actual disconfirming evidence already observed (or state plainly that none has been found yet), each explanation's opposing predictions, and its falsification conditions. Competing explanations, predictions, falsification conditions, and follow-up updates must use the exact same proposition boundary (distinguish "covers costs / breaks even" `≥ 0` vs `< 0` from "positive contribution" `> 0` vs `≤ 0`; `0` refutes both unrecovered cost and positive contribution—never mix complementary conditions across the two questions).
+  4. **Primary discriminating observation**: Identify one existing comparable observation whose baseline matches the original proposition and best separates the explanations, along with why (to check whether a batch/practice breaks even on its own, compare incremental net revenue of that batch relative to no-campaign minus full incremental costs of that batch, counting acquisition, fulfillment, etc. once—keep `Unknown` if only a relative difference against another option is available; use relative differences only when the original question compares two options; explain why existing signals fail, without expanding into an experiment design or budget plan).
+  If even reliable subjects, sources, or records are missing, mark each affected proposition `Unknown` without fabricating explanations or observations. Never expose internal state names, transition arrows, or `T/R` IDs to the user.
+- **Pure external materials**: Verify directly from the source materials without initializing a KB or building a graph.
+- **In-graph evidence gathering**: Run read-only commands only (`cli.mjs status`, `cli.mjs inspect`, `cli.mjs inbox`, `cli.mjs question list`—the last retrieves answers to closed questions) and **prefer reading existing export files**. **Forbid** default `cli.mjs export` without `--out`; see [references/toc-rules.md](references/toc-rules.md#62-review-rules-r1-r5) R5 for explicit out-of-repo `--out` and read-only preservation rules.
+- **Interaction & boundaries**: Reuse the existing "Advisor Questions" layout and controls; reuse existing answers and original cards for supplemental materials without adding new questions on re-reads or altering existing graphing, questioning, or follow-up flows.
+- **Rules & acceptance**: See [references/toc-rules.md](references/toc-rules.md#6-source-material-verification-and-competing-hypotheses) for assessment states, provenance, and competing hypotheses review; see [references/verification.md](references/verification.md#structural-change-verification) item 5 for isolated acceptance cases S1–S6.
 
-## 工作流
+## Workflow
 
-1. **检查仓外知识库配置与项目现状（首次必问、一次配置终身复用）**：
-   - 运行 `cli.mjs kb config`。若返回 `UNCONFIGURED`，先问用户的知识库目录，拿到后执行 `cli.mjs kb config --set <路径>`。
-   - 运行 `cli.mjs kb status <project>`；项目不存在则 `cli.mjs kb init <project> --title <标题> --goal <终局目标>`。用 `cli.mjs kb draft-path <project>` 拿到活跃草稿 `<file>`；已有草稿先跑 `cli.mjs status <file>` 与 `cli.mjs inbox <file>`。
-   - 复诊时用 `cli.mjs kb list <project> --epoch <id>` 按提交顺序查看该纪元每次验真的时间、结论、证据和备注。旧纪元只读。对当前纪元运行 `cli.mjs kb verify <project> --epoch <id> --outcome <resolved|unresolved> --evidence <真实结果>`。同一结论和证据再次出现时，用 `--note <观察期>` 区分新一轮。
-   - 保存中断、写入竞争或回执丢失时，按原纪元和原参数重试。结论、证据和备注相同的观察只记一次，比较时忽略证据和备注的首尾空白。旧资料只能查到当时留下的记录，缺失的观察标为 Unknown。
-   - 只补录标题可继续验真。所有纪元的冻结图均只读，补证用 `kb draft-path` 返回的草稿。遇到草稿冲突，保留现场，用 `status`、`inspect` 和 `inbox` 核对新增材料，先向用户说明差异。不要用冻结图覆盖草稿或删除提交凭据。
-2. **先铺全貌草图 + 挂出画布追问，让瓶颈自然现形**（详见 [references/toc-rules.md](references/toc-rules.md)）：
-   - 先自查已有资料，用 `node add` / `edge add` 搭出已知痛点（`ude`）与因果草图。只把查不到且会改变下一步的 1–3 个问题按[出题规则与示例](references/toc-rules.md#2-画布追问)挂到画布上。核实事实时不暗示答案，经营取舍时在题干说明建议和理由。两类题都不预选、不代选。用户从原顶栏「顾问追问」打开右侧卡片作答。
-   - 每件没坐实的痛点都要有未关闭的追问跟着：`status` 列出「还没追问的待办」时，每轮按其顺序挑 1–3 件，用 `question add --anchors <痛点ID>` 挂题；能自己查实的先查，查不到再问，直到清空。经营者在画布顶栏点一件事，右侧栏就打开它和相关追问。
-   - 联合关系前提失效影响行动时，按 [references/toc-rules.md](references/toc-rules.md) §2.1–2.4 先查证与合问，仅在确有行动取舍时挂入原追问卡片。
-   - 随多轮问答逐步收敛出核心冲突云（`cloud set` + `cloud add-assumption`）、唯一核心卡点（标注 `--constraint-type policy|physical`）与破局动作（`injection`，写明 `--subordinate` 停做/降速清单）及潜在风险（`nbr`）。
-   - 仅附带真实来源的节点标 `--status verified`；被证伪路径标 `--status refuted` 折叠留痕；无争议子链用 `group add ... --collapsed` 收起。
-   - 草稿期用 `check <file>` 检查格式，用 `status <file>` 核对痛点依据；画布顶栏只给经营者看白话摘要和下一句该聊什么，编号与规则缺口不上画布。格式通过仍可能缺少定稿条件。按[痛点依据与定稿](references/toc-rules.md#痛点依据与定稿)区分节点材料和因果证据，确认材料能支持这段解释后，才在目标节点上用 `evidence add` 的 `--supports-edge` 标明边号。
-3. **自动打开画布并发图到会话**：
-   - 每次更新后执行：
-     1. `cli.mjs serve <file> --daemon --open`（自动打开网页，默认居中适应；有未答追问时顶栏亮起「顾问追问」按钮，用户点选后可一键复制回答发回）；
-     2. `cli.mjs snapshot <file>`（生成零交叉高清 PNG），用 Markdown `![因果图](<绝对路径>)` 发到会话。
-4. **消费回答与批注并热更新迭代**：
-   - 用 `cli.mjs inbox <file>` 读回本人保存的回答、补充和未读批注。推荐不能当作回答或核实依据。原答可用 `cli.mjs question list <file>` 回查。
-     - **未读批注与常规追问**：逐条更新图谱后再执行 `cli.mjs ack <file> <annId|qId>`；
-     - **联合前提失效后的行动取舍题**：按 [references/toc-rules.md](references/toc-rules.md) §2.3 核对最新有效回答（含改选、补充或自填），查证并向用户反馈结果、数据缺口或下一步后再执行 `cli.mjs ack <file> <qId>`（过时题先解释变化再关闭）。
-   - 更新后重跑 `serve --daemon --open` 与 `snapshot` 发新版本截图。
-5. **锁定约束、冻结现状基线（Reality Epoch）并收尾**：
-   - 先和用户确认核心卡点、破局动作、停做或降速安排与验收标准。没有痛点先补录。有痛点但结构覆盖低于 70% 时，确属独立问题才用 `--force-reason` 写明理由。
-   - 运行 `cli.mjs kb freeze <project> --solution <方案> --criteria <验收标准>`。拒绝时按提示修正草稿再试。成功后核对基线编号和待核项，再运行 `cli.mjs stop <file>`。定稿只保存当时判断，经营结果留待复诊。
-6. **定稿复盘与 Skill 自进化闭环**：
-   - 冻结完成后，自动按 `retro` 复盘本次原始沟通、追问质量、被推翻假设与编排失误，提炼可沉淀进 `toc-causal` 的改进提案等用户批准；若发现需固化为硬检查的重复失误，收口点名请用户运行 `/correct`。
+1. **Check external KB configuration and project status (prompt once, reuse forever)**:
+   - Run `cli.mjs kb config`. If it returns `UNCONFIGURED`, ask the user for their knowledge base directory, then run `cli.mjs kb config --set <path>`.
+   - Run `cli.mjs kb status <project>`. If the project does not exist, run `cli.mjs kb init <project> --title <title> --goal <goal>`. Get the active draft `<file>` via `cli.mjs kb draft-path <project>`; if a draft already exists, run `cli.mjs status <file>` and `cli.mjs inbox <file>` first.
+   - On follow-up reviews, run `cli.mjs kb list <project> --epoch <id>` to inspect each verification's timestamp, outcome, evidence, and note in submission order. Past epochs are read-only. Run `cli.mjs kb verify <project> --epoch <id> --outcome <resolved|unresolved> --evidence <actual-result>` against the current epoch. When the same outcome and evidence recur, use `--note <window>` to distinguish a new review round.
+   - On save interruption, write contention, or lost receipt, retry with the original epoch and arguments. Identical outcome, evidence, and note observations are recorded once (ignoring leading/trailing whitespace on evidence and note). Legacy records show only what was captured at the time; missing observations remain `Unknown`.
+   - Adding a missing title still allows verification to proceed. All frozen epoch graphs are read-only; apply supplemental evidence on the draft returned by `kb draft-path`. On draft conflict, preserve the working state, inspect new materials with `status`, `inspect`, and `inbox`, and explain differences to the user first. Never overwrite a draft with a frozen graph or delete commit receipts.
+2. **Draft the overview tree + post canvas follow-up questions so the System Constraint surfaces naturally** (see [references/toc-rules.md](references/toc-rules.md)):
+   - Inspect available materials first, then map known Undesirable Effects (`ude`) and causal links via `node add` / `edge add`. Post only the 1–3 unverified questions that would change the next step onto the canvas following [Question Rules & Examples](references/toc-rules.md#2-canvas-follow-up-questions). Never hint at an answer in factual questions; state your recommendation and rationale in the prompt for trade-off questions. Never pre-select or answer on the user's behalf in either type. Users answer via the "Advisor Questions" button in the top bar.
+   - Every unverified UDE must have an open follow-up question attached: when `status` lists unasked UDEs, pick 1–3 in order per round and attach questions via `question add --anchors <ude-id>`. Verify what you can first and ask only what cannot be verified until the backlog is cleared. Clicking an item in the top bar opens that item and its related questions in the right panel.
+   - When an invalidated AND-gate premise affects action, follow [references/toc-rules.md](references/toc-rules.md#21-premise-invalidation-verification-consolidation-and-threshold) (§2.1–2.4) to verify and consolidate first, posting to the original question card only when a genuine action trade-off exists.
+   - Across Q&A rounds, converge on the Core Conflict / Evaporating Cloud (`cloud set` + `cloud add-assumption`), the single Core Problem / System Constraint (tagged `--constraint-type policy|physical`), the Injection (`injection`, specifying the `--subordinate` pause/throttle list), and Negative Branch Reservations (`nbr`).
+   - Tag `--status verified` only on nodes backed by real sources; tag disproven paths `--status refuted` so they fold into history; collapse undisputed subchains with `group add ... --collapsed`.
+   - During drafting, run `check <file>` for structural validity and `status <file>` for UDE evidence coverage. The canvas top bar shows only a plain-language summary and what to discuss next—never expose node IDs or rule gaps on the canvas. Passing structural checks does not guarantee freeze readiness. Follow [UDE Evidence & Freezing](references/toc-rules.md#ude-evidence-and-freezing) to separate node-level facts from causal evidence, and pass `--supports-edge` on `evidence add` at the target node only after confirming the material directly supports that causal link.
+3. **Auto-open the canvas and send the diagram to chat**:
+   - After each update:
+     1. Run `cli.mjs serve <file> --daemon --open` (opens the web UI centered to fit; highlights the "Advisor Questions" button when unanswered questions exist so the user can click and copy answers back in one click).
+     2. Run `cli.mjs snapshot <file>` (generates a zero-crossing high-resolution PNG) and post it in chat as `![Causal Tree](<abs-path>)`.
+4. **Consume answers and annotations and hot-update**:
+   - Run `cli.mjs inbox <file>` to read user-saved answers, notes, and unread annotations. Advisor recommendations never count as user answers or verification evidence. Retrieve original answers via `cli.mjs question list <file>`.
+     - **Unread annotations & routine questions**: Update the graph item by item, then run `cli.mjs ack <file> <annId|qId>`.
+     - **Action trade-off questions after AND-gate premise invalidation**: Follow [references/toc-rules.md](references/toc-rules.md#23-follow-up-and-closing-on-latest-valid-answer) (§2.3) to check the latest valid answer (including changed selections, notes, or custom text), verify and report findings, data gaps, or next steps to the user, and only then run `cli.mjs ack <file> <qId>` (explain changes before closing obsolete questions).
+   - After updating, re-run `serve --daemon --open` and `snapshot` to share the updated diagram.
+5. **Lock the System Constraint, freeze the Reality Epoch, and wrap up**:
+   - Confirm the Core Problem, Injection, subordinate pause/throttle plan, and acceptance criteria with the user first. Add UDEs if none exist. When UDEs exist but structural coverage is below 70%, pass `--force-reason` only for genuinely independent problems.
+   - Run `cli.mjs kb freeze <project> --solution <solution> --criteria <criteria>`. If rejected, fix the draft per the prompt and retry. Once frozen, verify the epoch ID and open verification items, then run `cli.mjs stop <file>`. Freezing records point-in-time judgment only; business outcomes are verified at follow-up.
+6. **Post-freeze retrospective & skill self-evolution loop**:
+   - After freezing, automatically run a `retro` review of the raw conversation, question quality, overturned assumptions, and orchestration errors; distill improvement proposals for `toc-causal` for user approval. If recurring mistakes require hard checks, ask the user at wrap-up to run `/correct`.
 
-## 验真检查
+## Verification Checks
 
-[验证清单](references/verification.md)列出[按图判定](scripts/lib.mjs)、[纪元读写](scripts/kb.mjs)与[项目文件写入](scripts/project-files.mjs)的隔离回归入口。
+[Verification Checklist](references/verification.md) lists isolated regression entry points for [graph evaluation](scripts/lib.mjs), [epoch persistence](scripts/kb.mjs), and [project file writes](scripts/project-files.mjs).

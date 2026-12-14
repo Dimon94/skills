@@ -1,20 +1,20 @@
-# 盲评与消融实验（Eval）
+# Cross-Judge and Ablation Experiments (Eval)
 
-你负责实验设计：**预注册、盲测、运行、综合**。按改动风险缩放规模：机械修复跳过全量评测，只做能改变合入决策的对照实验。
+You own the experiment design: **preregister, blind, run, synthesize**. Scale to the risk of the change: skip full evals for mechanical fixes, and run only controlled experiments that can change the merge decision.
 
-## 盲测硬约束（不可违反）
+## Blinding Hard Constraints (Non-Negotiable)
 
-- 候选可见的任何目录名、文件名或提示词中，**禁止**出现 `eval`、`test`、`judge`、`experiment`、`rubric`、`score`、`compare`、`benchmark`、`candidate`、`arena` 等泄题词。
-- 给候选的提示词必须像真实用户的自然请求——只说目标，不说元规则。
-- 禁止引导式提问（不问“你用了哪些 skill 或原则”）；从最终代码形状和运行结果（Outcome）结合完整轨迹（Transcript）判分，不信自述。
-- 裁判只看脱敏标签（如 A/B），绝不暴露模型名或变体名。
-- 成对比较时做两轮 A/B 顺序互换以消除位置偏差（换序翻转计为平局），并核查胜出者是否仅仅因为字数更长（冗长偏差）。
+- Never include leakage words (`eval`, `test`, `judge`, `experiment`, `rubric`, `score`, `compare`, `benchmark`, `candidate`, `arena`) in any directory name, filename, or prompt visible to candidates.
+- Candidate prompts must look like organic user requests — state the goal, never meta-rules.
+- No leading questions (never ask "which skills or principles did you apply?"); grade from final code shape and runtime results (Outcome) combined with the full trajectory (Transcript), never self-report.
+- Judges see sanitized labels only (e.g., A/B), never model names or variant names.
+- For pairwise comparisons, run two passes with swapped A/B order to cancel position bias (order flips count as ties), and check whether winners are merely longer (verbosity bias).
 
-## 步骤
+## Steps
 
-1. **预注册。** 跑前冻结待测变体、控制臂（未改基线）、评测任务、确定性判分脚本、排除规则与晋级门槛。多处改动做消融实验（最小子集或逐条剔除），淘汰无效或有害文本；加入 1 道负对照任务防止过度触发。
-2. **搭建隔离脱敏环境。** 每个候选独立工作目录，植入真实项目上下文；确定性行为检查优先，仅主观维度写 3–6 条可打分准则（准则不给候选看）。
-3. **运行并分两层判分。** 按 `GLOSSARY.md` 的 **Outcome vs. Transcript Grading** 分别产出结果通过率、盲评得分与单任务成本（token 中位数）。
-4. **按预注册门槛裁决。** 回归评测通过率下降即视为回退，直接拒绝合入；只保留实测净收益为正的改动。
+1. **Preregister.** Freeze the variants under test, unmodified control arm, Eval Tasks, deterministic grading scripts, exclusion rules, and promotion thresholds before running. For multi-part edits, run an Ablation (minimal subset or leave-one-out) to cut dead or harmful text; add 1 negative-control task to catch over-triggering.
+2. **Build isolated sanitized environments.** Give each candidate its own working directory with realistic project context; prefer deterministic behavioral checks, and write a 3–6 criterion Rubric only for subjective dimensions (never show the Rubric to candidates).
+3. **Run and grade on two layers.** Produce pass rates, Cross-Judge scores, and Cost per Task (median tokens) per `GLOSSARY.md`'s **Outcome vs. Transcript Grading**.
+4. **Decide against preregistered thresholds.** Any drop in Regression Eval pass rate is a regression and blocks merge; keep only changes with measured positive net gain.
 
-回复写：预注册方案与对照臂；Outcome 与 Transcript 两层实测数据；消融结论与合入裁决。
+Reply with: preregistered design and control arm; observed Outcome and Transcript metrics; Ablation conclusions and merge decision.

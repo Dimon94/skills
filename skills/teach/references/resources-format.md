@@ -1,32 +1,32 @@
-# RESOURCES.md 格式
+# RESOURCES.md Format
 
-`RESOURCES.md` 是本主题精选的可信来源。讲解里的知识从这里取，不靠参数记忆猜；智慧来自这里列出的社区。
+`RESOURCES.md` is the curated list of trusted sources for this topic. Ground lesson knowledge here rather than guessing from parametric memory; draw wisdom from the communities listed here.
 
-## 结构
+## Structure
 
 ```md
-# {主题} 资源
+# {Topic} Resources
 
-## 知识
+## Knowledge
 
-- [书：_The Science and Practice of Strength Training_，Zatsiorsky & Kraemer](https://example.com)
-  训练计划与适应的基础教材。用于：周期化、恢复、强度区间。
-- [文章：「How Much Should I Train?」，Greg Nuckols（Stronger By Science）](https://example.com)
-  训练量标志点的循证综述。用于：每个肌群的每周组数目标。
+- [Book: _The Science and Practice of Strength Training_, Zatsiorsky & Kraemer](https://example.com)
+  Foundational textbook on programming and adaptation. Use for: periodization, recovery, intensity zones.
+- [Article: "How Much Should I Train?", Greg Nuckols (Stronger By Science)](https://example.com)
+  Evidence-based review of volume landmarks. Use for: weekly set targets per muscle group.
 
-## 智慧（社区）
+## Wisdom (Communities)
 
 - [r/weightroom](https://reddit.com/r/weightroom)
-  高信号 subreddit，管理严格。用于：训练计划点评、平台期排查。
-- 线下：{健身房名} 周二力量课
-  用于：动作的实时纠正。
+  High-signal, strictly moderated subreddit. Use for: program critiques, plateau troubleshooting.
+- In-person: {Gym Name} Tuesday strength class
+  Use for: real-time form feedback.
 ```
 
-## 规则
+## Rules
 
-- **只收高可信来源。** 优先一手来源、公认专家、同行评审成果和管理严格的社区。披着教育外衣的营销不收。
-- **每条都注释。** 光秃秃的链接三个月后没用。加一行：覆盖什么、什么时候用。
-- **按知识 / 智慧分组。** 对应 SKILL.md 的理念。一个资源只出现在一组里没问题。
-- **显式写出缺口。** 学习目标需要但找不到好资源的领域，写进 `## 缺口` 一节，驱动之后的搜索。
-- **狠心删减。** 证明有错、浅薄或偏离学习目标的资源直接删，不埋着。五个锋利的来源胜过三十个平庸的。
-- **记下社区偏好。** 用户不想加入社区时记在这里，之后的会话不再反复推荐。
+- **High-trust sources only.** Prefer primary sources, recognized experts, peer-reviewed work, and strictly moderated communities. Reject content marketing disguised as education.
+- **Annotate every entry.** A bare link is useless three months later. Add one line: what it covers and when to use it.
+- **Group by Knowledge / Wisdom.** Matches `SKILL.md`'s philosophy. A resource appearing in only one group is fine.
+- **Record gaps explicitly.** Areas needed for the mission without good sources yet go under `## Gaps` to drive future search.
+- **Prune ruthlessly.** Delete sources proven wrong, shallow, or off-mission rather than burying them. Five sharp sources beat thirty mediocre ones.
+- **Record community preferences.** If the user does not want to join communities, note it here so later sessions stop suggesting them.

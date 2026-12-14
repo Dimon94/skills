@@ -4,30 +4,38 @@ description: "并行派发 N 个候选同题竞技，交叉盲评后选出基座
 disable-model-invocation: true
 ---
 
-# Arena（多候选同题竞技与嫁接）
+# Arena
 
-在启动任何候选前，先在待办列表建 6 个阶段：`Frame`、`Fan out`、`Cross-judge`、`Pick`、`Graft`、`Verify`。
+Open a todo list with six phases before launching any candidate: `Frame`, `Fan out`, `Cross-judge`, `Pick`, `Graft`, `Verify`.
 
-## Phase A: Frame（锁定合同与评分尺）
-每个候选收到同一份提示词，提示词就是合同。
-1. 明确每个候选必须产出的交付物形态。
-2. 制定 3–6 条可打分的验收准则（rubric），供 Phase D 裁判使用；**准则不给候选看**。
-3. **选模型与隔离输出**：按 [dimon-mode 的选模型](../dimon-mode/SKILL.md#选模型) 读取 `~/.config/delivery-pipeline/model-roles.json` 选择 2–3 个候选（优先跨 vendor/不同推理配置）；若某模型不可用则降级同族或保底 2 个并如实说明。按 `principle-separate-before-serializing-shared-state` 为每个候选分配独立输出位置（优先独立 worktree，否则 `/tmp/arena-<slug>/candidate-<n>/`）。
+## Phase A: Frame
 
-## Phase B: Fan out（并行派发）
-单轮并行派发 N 个独立后台子代理，给每个候选相同任务、共享上下文坐标、各自输出目录，以及要求附带简短取舍说明（考虑过哪些替代、否决了什么）。某候选无产出时按 N-1 继续并记明 dropout。
+Every candidate receives the same prompt, so the prompt is the contract.
 
-## Phase C: Cross-judge（跨模型只读盲评）
-候选全部结束后，派发 1 个与主线不同 vendor 的只读裁判，仅按路径标签（不暴露模型名）对着 Phase A 的准则逐项打分并推荐基座。无法跨 vendor 时显式说明跳过或降级。
+1. State the deliverable shape each candidate must produce.
+2. Define 3–6 gradeable Rubric criteria for the Phase D judge; **do not show the Rubric to candidates**.
+3. **Select models and isolate outputs**: Read `~/.config/delivery-pipeline/model-roles.json` per [model selection in dimon-mode](../dimon-mode/SKILL.md#model-selection) and select 2–3 candidates (prefer cross-vendor or distinct reasoning configurations); if a model is unavailable, fall back within the same family or keep at least 2 runners and state so explicitly. Assign each candidate an isolated output location per `principle-separate-before-serializing-shared-state` (prefer a dedicated git worktree; otherwise `/tmp/arena-<slug>/candidate-<n>/`).
 
-## Phase D: Pick a base（选基座）
-通读全部候选产物，逐条对照准则打分并与裁判结论比对（分歧意味着存在偏见或准则模糊，须先读双方理由再定）。优先选未来维护者最容易扩展且不破坏不变量的基座；打平时按 `principle-laziness-protocol` 选边界更干净、API 更小的方案。
+## Phase B: Fan out
 
-## Phase E: Graft（手工嫁接）
-复查落选候选，每个最多抽取 1–2 处明显更优的机制，按 `principle-redesign-from-first-principles` 手工融入基座，保持单一心智模型，不机械拼接。若候选高度收敛直接采用共识形状；若极度发散说明 Phase A 欠约束，重定 Frame 再跑，不搞折中平均。
+Fan out N independent background Subagents in a single turn. Give each candidate the same task, shared context coordinates, its own output directory, and instructions to include a brief trade-off rationale (alternatives considered and what was rejected). If a candidate produces no output, proceed with N-1 and note the dropout.
 
-## Phase F: Verify（真产物验证）
-按 `principle-prove-it-works` 对综合产物执行真实运行验证。若验出新问题，回看是 Frame 漏约束还是漏嫁接，补齐不掩盖。
+## Phase C: Cross-judge
 
-## 输出
-一份综合产物，附简短合成说明：选定基座与理由、盲评结论、每处嫁接及来源候选、否决项与理由、收敛/缺席情况及真实运行验证结果。
+After all candidates finish, spawn one Read-Only Subagent judge from a different vendor than the main thread. Have it score each candidate by path label only (without exposing model names) criterion by criterion against the Phase A Rubric and recommend a base. If cross-vendor judging is unavailable, state explicitly that it was skipped or downgraded.
+
+## Phase D: Pick a base
+
+Read every candidate end to end, score each against the Rubric criterion by criterion, and compare with the Cross-Judge verdict (disagreement signals bias or an ambiguous Rubric—read both rationales before deciding). Prefer the base a future maintainer can extend most easily without breaking Invariants; on a tie, choose the cleaner Boundary and smaller API per `principle-laziness-protocol`.
+
+## Phase E: Graft
+
+Walk each losing candidate once more, extract at most 1–2 clearly superior mechanisms per candidate, and Graft them into the base by hand per `principle-redesign-from-first-principles` to keep a single mental model—never paste mechanically. If candidates converge strongly, ship the consensus shape; if they wildly diverge, Phase A was under-specified—reframe and re-run instead of averaging the divergence.
+
+## Phase F: Verify
+
+Run real execution verification on the synthesized artifact per `principle-prove-it-works`. If verification uncovers a new issue, check whether Phase A missed a constraint or Phase E missed a Graft, and fix it rather than papering over it.
+
+## Outputs
+
+One synthesized artifact accompanied by a brief synthesis note: chosen base and rationale, Cross-Judge verdict, each Graft with its source candidate, rejected items and reasons, convergence or dropouts, and real-run verification results.

@@ -46,7 +46,7 @@ function readChecklist(skillDirectory) {
   } catch (error) {
     throw new Error(`无法读取写前自检小节：无法读取 SKILL.md（${error.code}）`, { cause: error });
   }
-  const body = markdown.split(/^## 写前自检\r?\n/m)[1]?.split(/^## /m)[0];
+  const body = markdown.split(/^## (?:Pre-Write Self-Check|写前自检)\r?\n/m)[1]?.split(/^## /m)[0];
   if (!body?.trim()) throw new Error("无法读取写前自检小节：缺少 ## 写前自检 或正文为空");
   return body;
 }

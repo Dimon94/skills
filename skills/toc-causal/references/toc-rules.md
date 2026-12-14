@@ -1,287 +1,287 @@
-# TOC 顾问推演规则、可视化追问与白话映射
+# TOC Advisory Reasoning Rules, Visual Follow-Up Questions, and Plain-Language Mapping
 
-本文件供 Agent 在顾问引导、建图与审查因果边时查阅。画布面向纯业务人员，默认隐藏下列专业术语，统一转译为业务白话。
+Consult this reference during advisory guidance, Current Reality Tree (CRT) construction, and Categories of Legitimate Reservation (CLR) causal edge audits. The canvas serves pure business operators: hide technical TOC jargon by default and translate every concept into plain business language.
 
-## 独立分析与交叉证伪
+## Independent Analysis and Cross-Falsification
 
-初诊、定稿前、补证和复诊共用这套诊断流程（`diagnose`）。先弄清经营者想达成什么、眼下能改变哪个选择。主顾问从本轮材料、授权和宿主记录判断进度，最终只交付**一份可选建议或一份暂缓说明**。下列阶段和编号只供顾问使用，不写入图谱。
+Initial diagnosis, pre-freeze review, supplemental evidence review, and follow-up review share this diagnostic flow (`diagnose`). First clarify what the operator wants to achieve and which immediate choice can change. The lead advisor tracks progress from the current round's materials, authorizations, and host logs, and delivers **only one optional recommendation or one hold notice**. The stages and IDs below are for advisor use only; never write them into the graph.
 
-### 何时分开看原件（R1）
+### When to Inspect Source Materials Separately (R1)
 
-只问一个事实就查原件，答明出处和不能推出什么，不扩展分析。出现多种可信解释、经营者指出重大投入、准备定稿或复诊结果偏离预期时，才检查独立分析条件。不自定金额线。
+When asked only a single factual question, check the source material, state the citation and what cannot be inferred, and do not expand the analysis. Check conditions for independent analysis only when multiple plausible explanations exist, the operator flags a major commitment, a freeze is approaching, or follow-up results diverge from expectations. Never invent a monetary threshold.
 
-逐种核对宿主能否隔离只读上下文、材料可以交给谁、实际模型和数据去向、全程费用能否落在批准的总预算内。同模型也须核对数据授权。模型负责判断内容，权限、路由、版本、顺序与费用以宿主实际记录为准。条件不足或无法核实的方式记 `Unknown`，不影响其他合规方式。没有合规独立方式，就由主顾问在已授权范围内按原件回答，说明局限。不得自行外发、提档、追加费用、换模型或重试。
+Verify each mode individually: whether the host can isolate read-only contexts, who may receive the materials, the actual model and data destination, and whether end-to-end cost stays within the approved total budget. Verify data authorization even for the same model. Models judge content; permissions, routing, versions, ordering, and costs are governed by actual host records. Mark any mode with insufficient conditions or unverifiable provenance as `Unknown` without blocking other compliant modes. If no compliant independent mode is available, the lead advisor answers from the source materials within authorized scope and states the limitations. Never exfiltrate data, upgrade tiers, spend extra budget, switch models, or retry on your own.
 
-### 两轮首稿都留好再交换（R2、R6）
+### Preserve Both Initial Rounds Before Exchange (R2, R6)
 
-1. **分别重构问题。** 至少两人，各用空白、相互隔离的只读上下文。共同输入仅含同版原件及出处、真实目标与约束、相同的中性任务和交付要求。原文判断注明谁说的，保留原话和适用范围。每人独自写出经营目标、真正要解决的问题和选择、另一种问法及缺失信息。不得分派立场。
-2. **分别收紧判断。** 收齐问题首稿后，每人只据原输入和本人的问题首稿完成原始材料核对（`assess`）。即使换上下文，也只多带回本人的问题首稿。各自交出有出处的事实、主张能成立到哪一步、竞争解释及反证、可区分的观测和当前建议。两轮均隔离主持人的倾向、归纳或排名、预设方案、历史答复、他稿与尚未揭示的结果。可以依次起草，主顾问若起草也须同样隔离。
-3. **核实首次交换时点。** 主顾问逐人逐轮用宿主记录核对实际收到的全文和版本、附加提示、上下文来源与继承、共享记忆、可读范围、工具访问、实际模型及交稿次序。先留存全部有效原稿，再首次开放互读。共享历史里轮换视角不算独立，摘要相同、角色名、模型数或结论一致都不能证明独立。
-4. **各自反驳并修订。** 各人指出对方最强依据、可能漏掉的反例、什么观测会推翻自己的判断。若影响选择，各自先提出能区分解释的结果。保留每份原判、反驳、修订及理由，维持原判也要说明依据。主顾问把每项采纳或排除理由对回原件和最终答复。只留获准的产物和操作记录，不索取隐藏推理。
+1. **Reframe the problem independently.** Use at least two participants, each in a blank, mutually isolated read-only context. Shared input contains only the same version of the source materials with citations, real goals and constraints, and identical neutral instructions and deliverables. Attribute every claim in the source to its speaker, preserving exact quotes and scope. Each participant independently writes the business goal, the real problem and decision to make, an alternative framing, and missing information. Never assign opposing stances.
+2. **Tighten the assessment independently.** Once all initial problem framings are collected, each participant completes source material verification (`assess`) using only the original input and their own initial problem framing. Even across a context switch, carry back only that participant's own initial problem framing. Each submits sourced facts, how far the claim holds, competing explanations and disconfirming evidence, discriminating observations, and a current recommendation. Both rounds must isolate the facilitator's leanings, summaries or rankings, preset solutions, prior answers, other drafts, and unrevealed outcomes. Drafting may run sequentially; if the lead advisor also drafts, it must observe identical isolation.
+3. **Verify the first exchange point.** The lead advisor inspects host logs per participant and per round for actual full inputs and versions, appended prompts, context origin and inheritance, shared memory, readable scope, tool access, actual model, and submission order. Preserve all valid initial drafts before opening mutual read access for the first time. Role-playing multiple perspectives in a shared history is not independent; matching summaries, role names, model counts, or agreement cannot prove independence.
+4. **Cross-critique and revise independently.** Each participant identifies the other's strongest evidence, potentially missed counterexamples, and what observation would falsify their own judgment. If the disagreement changes the choice, each first proposes an outcome that separates the explanations. Preserve every initial judgment, rebuttal, revision, and rationale; maintaining an initial judgment also requires stating the basis. The lead advisor traces every adoption or exclusion back to the source materials and final response. Retain only approved artifacts and operation logs; never solicit hidden chain-of-thought.
 
-任一轮缺稿、提前可见、继承偏好、混版或缺轨迹，立即停用整组，独立性记 `Unknown`。回原件核对，不拿受污染的共识补证，不自动重派。按材料版本、任务、参与者和轮次识别重送，不覆盖原稿、不补入新轮、不重复发题。只在原因消除且重做仍获授权时，才从干净上下文重新开始。
+If any round has a missing draft, premature visibility, inherited bias, mixed versions, or missing audit trail, immediately discard the entire batch and record independence as `Unknown`. Return to the source materials; never use contaminated consensus as supplemental evidence and never auto-redispatch. Deduplicate retries by material version, task, participant, and round—never overwrite initial drafts, inject into a new round, or re-ask questions. Restart from clean contexts only after the root cause is eliminated and a rerun remains authorized.
 
-### 让反证改变这一次建议（R3–R5）
+### Let Disconfirming Evidence Change the Current Recommendation (R3-R5)
 
-- **按原始观测取舍。** 主顾问对齐同一对象、期间和口径。同一调查的表格、截图、转述合并引用一次。同值异源各留出处，源头关系不明则独立性为 `Unknown`。共同背景不偏向任何解释。把已见冲突、相反预测和推翻条件分开，疑点仍待核，不凑解释。
-- **把改判落到行动上。** 哪怕只有一人找到反证，也要核对它击中了原建议的哪个前提。前提被推翻就当次撤回依赖它的建议，说明哪条记录让下一步从什么改成什么。票数和发言顺序不影响取舍。补证、更正时只重核受影响的判断，保留仍成立的事实。旧答只供对照，缺证不判假。
-- **只核会改变行动的分歧。** 结果已足够就据此建议。若现在都该做同一件事，保留不同预测，说明为何无需追加调查。否则把各方预测交给最小证伪验证（`designCheck`），优先核可比旧记录，选少占关键人手和资金、随时可停的一项。首答说清谁在什么空档停做什么、比较对象和观察期、受影响的工作和保护办法。预告支持、反驳、边界、分不清各怎么办，先留首答再看新结果。
-- **只有主顾问能沿原入口写入。** 参与者只交分析。只读问答不改图、不写知识库、不发题、不执行 `ack`。恢复时先查原件、`inbox` 和 `question list`（含已 `ack` 的选择），不重问。获准互动后只问查不到又会改变下一步的事。原顶栏「顾问追问」和右卡每题给 2–4 个互斥选项。事实题不推荐，取舍题给出推荐和理由，两者均不预选。先满足这些条件再用后文卡片写法，不能确认中立展示就不发事实题，保留缺口并注明未联验。经营者可另选或暂缓。推荐、选择和执行授权分开，收悉不触发实验、冻结或调配资源。
+- **Decide by primary observations.** Align on the exact same subject, period, and metric definition. Merge tables, screenshots, and paraphrases from the same study into one citation. Keep separate citations for matching values from distinct sources; if source lineage is unclear, mark independence `Unknown`. Shared background favors no explanation. Separate observed conflicts, opposing predictions, and falsification conditions; keep doubts open for verification rather than forcing an explanation.
+- **Translate revised judgments into action.** Even when only one participant finds disconfirming evidence, check which premise of the original recommendation it hits. If a premise is refuted, withdraw every recommendation depending on it in the same turn and state which record changed the next step from X to Y. Vote counts and speaking order never determine the outcome. On supplemental evidence or corrections, re-verify only affected judgments and keep intact facts that still hold. Prior answers serve only for comparison; missing evidence never proves a claim false.
+- **Verify only disagreements that change action.** If existing results suffice, recommend accordingly. If all explanations lead to the same immediate action, keep the differing predictions and explain why no extra investigation is needed. Otherwise pass the competing predictions to Minimum Falsification Check (`designCheck`), prioritizing comparable past records and selecting one option that consumes minimal bottleneck time and cash and can stop anytime. State in the first response who pauses what during which slack window, the comparison subject and observation window, potentially affected normal work, and safeguards. Pre-register actions for support, refutation, boundary, and inconclusive outcomes, and lock the first response before inspecting new results.
+- **Only the lead advisor may write through the original entry points.** Participants submit analysis only. Read-only Q&A never edits the graph, writes to the KB, posts questions, or runs `ack`. On resume, inspect source materials, `inbox`, and `question list` (including already-`ack`ed selections) first; never re-ask. Once interaction is authorized, ask only what cannot be verified and changes the next step. In the original "Advisor Questions" top bar and right panel, give 2–4 mutually exclusive options per question. Factual questions carry no recommendation; trade-off questions give a recommendation and rationale; neither pre-selects. Meet these conditions before using the card format below: if neutral rendering cannot be verified, do not post factual questions—keep the gap open and note it as unverified in integration. The operator may choose another option or hold. Recommendation, selection, and execution authorization stay strictly separate; acknowledging an answer never triggers experiments, freezes, or resource reallocation.
 
-### 允许的转移
+### Allowed Transitions
 
-只走下表。**用户叫停优先**，立即停止后续调用，不补调用、不写图、不发题，迟到稿不推进。核实建议沿用最小证伪的停止和恢复条件，事先说明观察期结束、已批上限耗尽、底线受损、对照失效或选择暂缓，哪项先到就停。已有合格结果按预告给建议。暂缓时只说明已知、缺口和恢复条件，未完成项为 `Unknown`，不催问、不自动续期。
+Follow only the table below. **User stop always takes precedence**: halt subsequent calls immediately, make no extra calls, do not edit the graph or post questions, and do not advance on late drafts. Verification recommendations inherit the stop and resume conditions of Minimum Falsification Check—state upfront that work stops on whichever comes first: observation window expiration, approved cap exhaustion, business floor impact, control invalidation, or operator hold. When a qualified result exists, advise per the pre-registered plan. On hold, state only what is known, what is missing, and resume conditions; mark unfinished items `Unknown`; never nag or auto-extend.
 
-| 编号 | 从 | 到 | 条件与处理 |
+| ID | From | To | Condition & Handling |
 |---|---|---|---|
-| T1 | 核对 | 建议 | 常规问题或独立条件不足，按可核事实回答 |
-| T2 | 核对 | 问题 | 需要且具备独立条件，分开重构问题 |
-| T3 | 问题 | 判断 | 全员问题首稿有效留存，继续各自定界 |
-| T4 | 判断 | 交叉 | 两轮首稿全部通过隔离核对，才交换证伪 |
-| T5 | 问题 | 核对 | 问题轮失效，弃用该组，回原件 |
-| T6 | 判断 | 核对 | 判断轮失效，同样回原件 |
-| T7 | 交叉 | 建议 | 已有充分依据，或分歧不改当前行动 |
-| T8 | 交叉 | 建议 | 分歧改变行动，有可停止的最小核实办法，说明选项及推荐理由 |
-| T9 | 交叉 | 暂缓 | 缺可比资料或关键条件，无法给出安全选择 |
-| T10 | 建议 | 核对 | 补证、更正或复诊带来新判断，按原预测重核 |
-| T11 | 建议 | 暂缓 | 选择暂缓，或最早停止条件已到且证据不足 |
-| T12 | 暂缓 | 核对 | 缺口补齐并获准继续，先重核 |
-| T13 | 核对 | 暂缓 | 现有材料连安全的下一步也不支持 |
-| T14 | 交叉 | 核对 | 交换后发现污染、轨迹不全或依据换版，弃用该组 |
-| T15 | 核对 | 暂缓 | 核对时叫停 |
-| T16 | 问题 | 暂缓 | 重构时叫停 |
-| T17 | 判断 | 暂缓 | 收紧判断时叫停 |
-| T18 | 交叉 | 暂缓 | 交换后叫停 |
+| T1 | Verify | Advise | Routine question or insufficient independence conditions; answer from verifiable facts |
+| T2 | Verify | Frame | Needed and independence conditions met; reframe problem separately |
+| T3 | Frame | Assess | All initial problem framings validly preserved; proceed to independent assessment |
+| T4 | Assess | Cross-Check | Both initial rounds pass isolation audit before exchanging for cross-falsification |
+| T5 | Frame | Verify | Framing round invalidated; discard batch and return to source materials |
+| T6 | Assess | Verify | Assessment round invalidated; discard batch and return to source materials |
+| T7 | Cross-Check | Advise | Sufficient basis exists, or disagreement does not change current action |
+| T8 | Cross-Check | Advise | Disagreement changes action and a stoppable minimum check exists; present options and recommendation rationale |
+| T9 | Cross-Check | Hold | Missing comparable records or critical conditions; no safe choice available |
+| T10 | Advise | Verify | Supplemental evidence, correction, or follow-up brings new judgment; re-verify against prior predictions |
+| T11 | Advise | Hold | Operator chooses hold, or earliest stop condition is reached with insufficient evidence |
+| T12 | Hold | Verify | Gaps filled and continuation authorized; re-verify first |
+| T13 | Verify | Hold | Available materials do not support even a safe next step |
+| T14 | Cross-Check | Verify | Contamination, incomplete trail, or material version mismatch discovered after exchange; discard batch |
+| T15 | Verify | Hold | User stops during verification |
+| T16 | Frame | Hold | User stops during problem framing |
+| T17 | Assess | Hold | User stops during assessment |
+| T18 | Cross-Check | Hold | User stops after exchange |
 
-## 1. 四阶段顾问推演（润物细无声，不强掰用户）
+## 1. Four-Stage Advisory Reasoning (Seamless, Never Forced)
 
-不要向用户汇报“现在是 Stage 几”，而是根据当前图谱缺口自然推进，每一轮把关键问题挂进画布 `question add` 让用户点选：
+Never report "we are now in Stage X" to the user. Advance naturally from current graph gaps, surfacing key questions each round via canvas `question add` cards for click-to-answer confirmation:
 
-1. **全貌与产出流测绘（System Scope & Throughput）**：
-   - 先自查项目仓库/文档/历史纪元，明确终局有效产出指标（T）与端到端业务流（4–6 步）。
-   - 用 `ude` 节点铺出 5–10 个跨环节真实痛点。若信息不足，挂出追问卡片让用户确认“目前哪一步最耗时间？”。
-2. **3-Cloud 隐含假设挖掘（借力 `grilling` Frontier 协议）**：
-   - 从痛点中挑 2–3 个表面无关的跨环节痛点，用业务白话追问：“明知这件事很痛，为什么现在还不得不这么做？换做法会撞上哪条你不敢碰的底线？”
-   - 把原因和底线分成两道题，先问会影响下一步判断的那一道。
-   - 将背后的两难收敛为 1 朵**核心冲突云（Core Conflict Cloud）**，把撑起对立的隐含假设挂到 `B-D`、`C-D'` 或 `D-D'` 边上。
-3. **CRT 自下而上验真（70% 痛点覆盖门槛）**：
-   - 把核心卡点（`core_problem`）放到底部，标注 `--constraint-type policy`（政策/规则卡点，商业项目占 ~90%）或 `physical`（资源/产能卡点）。
-   - 自下而上连回原始痛点，按[痛点依据与定稿](#痛点依据与定稿)检查结构覆盖和支持范围。
-4. **5FS 聚焦破局与护航（Exploit → Subordinate → Injection → NBR）**：
-   - 禁止跳过“榨干”和“迁就”直接堆新资源：
-     - **榨干（Exploit）**：不加预算/人手，怎么把当前瓶颈的产出先拉满？
-     - **迁就（Subordinate）**：为了保瓶颈，必须**停掉或降速**哪些非瓶颈动作？（写入 `injection` 的 `--subordinate`）
-     - **破局（Injection）与修剪（NBR）**：打破核心假设产出破局动作，并至少追问 1 条潜在负面后果（`nbr`）与修剪动作。
+1. **System Scope & Throughput Mapping**:
+   - Inspect project repos, docs, and historical epochs first to define the ultimate Throughput metric (T) and end-to-end operational flow (4–6 steps).
+   - Map 5–10 real cross-stage Undesirable Effects (`ude`). If information is missing, post a follow-up question card asking "Which step currently consumes the most time?"
+2. **3-Cloud Underlying Assumption Mining (via `grilling` Frontier protocol)**:
+   - Pick 2–3 seemingly unrelated cross-stage UDEs and ask in plain business language: "Knowing this hurts, why do you still have to do it this way today? What bottom line would you hit if you changed it?"
+   - Split the reason and the bottom line into two separate questions; ask whichever affects the next judgment first.
+   - Converge the underlying dilemmas into one **Core Conflict / Evaporating Cloud (EC)**, attaching the hidden assumptions sustaining the conflict to edges `B-D`, `C-D'`, or `D-D'`.
+3. **Bottom-Up Current Reality Tree (CRT) Verification (70% UDE Coverage Threshold)**:
+   - Place the Core Problem (`core_problem`) at the bottom, tagged `--constraint-type policy` (policy/rule constraint, ~90% of business cases) or `physical` (resource/capacity constraint).
+   - Connect bottom-up back to the original UDEs using Sufficiency-Based Logic, and verify structural coverage and evidence support per [UDE Evidence and Freezing](#ude-evidence-and-freezing).
+4. **Five Focusing Steps (5FS) Breakthrough & Protection (Exploit → Subordinate → Injection → NBR)**:
+   - Never skip Exploit and Subordinate to throw new resources at the problem:
+     - **Exploit**: Without adding budget or headcount, how do we maximize output from the current System Constraint?
+     - **Subordinate**: To protect the System Constraint, which non-constraint activities must be **paused or throttled**? (Record in `injection`'s `--subordinate`.)
+     - **Injection & Negative Branch Reservation (NBR) Trimming**: Break a core assumption to produce an Injection (`injection`), and surface at least one potential negative side effect (`nbr`) with a trimming action.
 
-### 痛点依据与定稿
+### UDE Evidence and Freezing
 
-1. 用 `check` 看结构错误和阻断项。原图无效先修引用或结构。图例和 `status` 只统计活跃痛点。沿原始关系从核心卡点连过去，联合前提须全部活跃，至少一个在核心路径上。推翻、归档或解除其中一个就暂停整条联合解释，保留其他独立解释。折叠不改变判断。
-2. 用 `inspect <file> <节点号或边号>` 核对原话、证据编号和适用范围。沿用第 6 节核实主张，区别能区分不同解释的记录和共同背景。同源转述、节点标签、样本数及连线备注不能证明因果。事实材料仍用 `evidence add <file> <节点号> --source <来源> --summary <摘要>`。只有确认材料直接支持该推导时，才在**目标节点**追加证据并带 `--supports-edge <边号>`。这会记录原边、完整前提和结论原文，换前提或改写命题后需重新核实。
-3. 同一痛点有一条完整路径逐段有对应证据、前提和结论都已核实，记为「有证据支持」。只要能连通，缺核实或缺对应依据就记为「待核」，原主张的真假保留 Unknown。没有有效路径才记为「未解释」。每项只数一次，前两类合计为结构覆盖数。核实事实时中立提问。需要取舍时可先查记录、保留假设或另查原因，解释推荐哪项和为什么，不预选。
-4. 没有痛点时先写下一件实际发生的问题，不算比例。定稿须有合法原图、活跃核心卡点、破局动作、方案和验收标准。结构覆盖按未取整比例判断，低于 70% 时先查共同原因，仅独立问题允许用非空 `--force-reason` 说明。顾问须核对停做安排，缺停做或缺证据分别提醒，不另设证据比例门槛。
-5. 定稿时重读当前草稿。拒绝不创建纪元，通过后从画布历史选择该纪元查看当时依据、缺口和例外。旧纪元未记录的判断显示 Unknown。复诊仍按原纪元验真，不用今天的材料改写当时结论。
-6. 补图或解除卡点后若有孤立节点，画布保留可读关系和暂停原因，暂不计算覆盖比例。旧纪元中前提重复的边只展示原文和问题，不能据此画单因箭头或写入新图。
-7. 新证据编号避开全图已有编号。定稿引用遇到重号，先按节点核对原件，在草稿副本中区分来源。查看历史判断、验真或中断重试时，若当时的分类、计数或证据链与冻结图冲突，保留现场，核对同一纪元的 `graph.json` 和 `record.json`。
+1. Run `check` to inspect structural errors and blockers. Fix invalid references or structure in the source graph first. Legends and `status` count only active UDEs. Trace along original causal links from the Core Problem: all premises of an AND-gate (`--gate and`) must be active, with at least one on the core path. Refuting, archiving, or resolving any premise suspends the entire joint explanation while preserving other independent explanations. Collapsing groups does not alter evaluation.
+2. Run `inspect <file> <nodeId|edgeId>` to verify exact quotes, evidence IDs, and scope. Apply Section 6 to verify claims, distinguishing records that separate competing explanations from shared background. Same-source paraphrases, node labels, sample counts, and edge notes do not prove causality. Add factual records with `evidence add <file> <nodeId> --source <source> --summary <summary>`. Pass `--supports-edge <edgeId>` on the **target node** only after confirming the material directly supports that causal derivation. This snapshots the original edge, full premises, and conclusion text; changing premises or rewriting propositions requires re-verification.
+3. A UDE with at least one complete path whose every link has matching causal evidence and whose premises and conclusion are all verified is classified as "evidence-supported". Any reachable UDE missing verification or link-specific evidence is classified as "pending verification", keeping the underlying claim's truth value `Unknown`. Only a UDE with no valid path is "unexplained". Count each UDE once; the first two categories sum to structural coverage. Ask factual questions neutrally. For trade-offs, offer options such as checking records first, keeping an assumption, or investigating another cause; explain which option you recommend and why without pre-selecting.
+4. If no UDEs exist, record at least one observed problem first instead of computing a ratio. Freezing requires a valid graph, an active Core Problem, an Injection, a solution, and acceptance criteria. Evaluate structural coverage on the unrounded ratio; below 70%, search for a common cause first—allow a non-empty `--force-reason` only for genuinely independent problems. The advisor must verify the subordinate pause/throttle plan; flag missing subordination and missing evidence separately without imposing a separate evidence-ratio gate.
+5. Re-read the active draft at freeze time. A rejected freeze creates no epoch. Once frozen, select the epoch in canvas history to inspect its point-in-time evidence, gaps, and exceptions. Unrecorded judgments in legacy epochs display `Unknown`. Follow-up reviews always verify against the original epoch—never rewrite historical conclusions with today's materials.
+6. If editing the graph or resolving a constraint leaves isolated nodes, the canvas preserves readable links and suspension reasons while temporarily excluding coverage ratio calculation. Legacy epoch edges with duplicate premises display only their original text and defect; never render them as single-cause arrows or copy them into new graphs.
+7. New evidence IDs must avoid all existing IDs across the graph. If freeze references collide on an ID, inspect source records per node and disambiguate in a draft copy. When inspecting historical judgments, verifying, or retrying after interruption, if recorded classifications, counts, or evidence chains conflict with the frozen graph, preserve the state and compare `graph.json` and `record.json` of that epoch.
 
-## 2. 画布追问
+## 2. Canvas Follow-Up Questions
 
-- 顾问先查仓库、文档、数据和历史纪元。只问仍缺且影响决策的信息，一题一件事。事实与行动混在一起时，先核实事实，再根据回答讨论行动。
-- 每题给 2–4 个具体、互斥的非空选项，用 `|` 分隔。用 `--anchors` 关联原图已有的节点或边。
-- **核实事实**时省略 `--recommend`，题干和选项保持中立。情况可能未知时，给出“暂时不清楚”。
-- **经营取舍**时在 `--prompt` 里说清建议做什么、受什么约束、为什么有用。用 `--recommend` 标同一项，从 0 编号。由本人点选或自填。
-- 禁止在选项里出现 `UDE`、`CRT`、`CLR`、`Exploit`、`Subordinate` 等术语；统一用“表层痛点 / 核心卡点 / 规则限制 / 产能不够 / 先停掉什么动作”。
-- 仅当业务诊断涉及跨团队概念扯皮或需要沉淀长期架构边界时，按需静默配合 `domain-modeling`。
+- Check repos, docs, data, and historical epochs first. Ask only for missing information that affects the next decision—one topic per question. When fact-finding and action trade-offs are mixed, verify the fact first and discuss action after receiving the answer.
+- Provide 2–4 concrete, mutually exclusive, non-empty options separated by `|`. Attach existing graph node or edge IDs via `--anchors`.
+- **Factual verification**: Omit `--recommend` and keep prompt and options neutral. Include "Not sure yet" whenever the fact may be unknown.
+- **Business trade-offs**: State in `--prompt` what you recommend, under which constraint, and why it helps. Pass `--recommend` (0-indexed) matching that option. The user selects or enters custom text.
+- Never expose TOC jargon (`UDE`, `CRT`, `CLR`, `Exploit`, `Subordinate`) in options; use plain business language ("surface symptom / core bottleneck / policy limit / capacity limit / what to pause first").
+- Pair silently with `domain-modeling` only when diagnosis uncovers cross-team terminology disputes or needs durable architectural boundaries.
 
-在含 n1、n2、n3 的图副本上，先问订单，再根据已核实的订单讨论选品。两题分轮发出。
+On a graph copy containing `n1`, `n2`, and `n3`, verify orders first, then discuss product selection based on verified orders—sent in separate rounds:
 
 ```sh
-node scripts/cli.mjs question add "$file" --id orders --title '核实订单' --prompt '上周有没有收到付费订单？' --options '有|没有|暂时不清楚' --anchors n1
-node scripts/cli.mjs question add "$file" --id choice --title '选品顺序' --prompt '下一轮选品，先做哪件事？预算有限，我建议先算每单能剩多少钱。用已有订单扣掉获客和视频生成成本，就能先排除越卖越亏的方向。' --options '先找新的选品方向|先算每单能剩多少钱|先弄清用户愿意为什么付钱' --recommend 1 --anchors n2,n3
+node scripts/cli.mjs question add "$file" --id orders --title 'Verify paid orders' --prompt 'Did you receive any paid orders last week?' --options 'Yes|No|Not sure yet' --anchors n1
+node scripts/cli.mjs question add "$file" --id choice --title 'Product selection priority' --prompt 'For the next product selection round, what should we do first? With a tight budget, I recommend calculating net margin per order first—deducting acquisition and video generation costs from existing orders filters out money-losing directions early.' --options 'Find new product directions first|Calculate net margin per order first|Clarify what users are willing to pay for first' --recommend 1 --anchors n2,n3
 ```
 
-### 2.1 前提失效后的查证、合问与发问门槛（仅限联合关系前提失效场景）
+### 2.1 Premise-Invalidation Verification, Consolidation, and Threshold
 
-以下 2.1–2.4 仅适用于**联合关系（`--gate and`）的任一必要条件被推翻（`refuted`）或归档（`archived`，含复诊确认解除）、原建议暂停采用后**的行动取舍追问；其他常规追问沿用第 2 节既有规则。顾问按以下顺序处理：
+Subsections 2.1–2.4 apply **only to action trade-off questions triggered after any necessary premise of an AND-gate (`--gate and`) is refuted (`refuted`) or archived (`archived`, including resolved at follow-up), suspending the original recommendation**. Routine questions follow Section 2 above. Handle in this order:
 
-1. **先查证再决定是否发问**：先运行 `cli.mjs status <file>`、`cli.mjs inspect <file> <edgeId>` 查看原前提、失效项与原因，并核对业务目标、已有证据，再运行 `cli.mjs question list <file>` 与 `cli.mjs inbox <file>` 检查是否已有未处理的同类问题。
-2. **能直接回答就不发问**：凡是能从现有材料查清的事实，或前提变化后只有一个明确合理的下一步，顾问直接给出结论与下一步，不发追问卡片。
-3. **仅在存在真实行动取舍时发问**：只有当失效的条件影响了下一步行动，且确有多种合理做法时，才把最关键的取舍放进原追问卡片。
-4. **同取舍合问，不让用户逐条审图**：多个失效原因或多条受影响关系指向同一行动取舍时，合并为一道追问；同一取舍只问一次，不重复发问。
-5. **只读操作不触发提问**：刷新画布、导出 Markdown、切换查看只读历史纪元均不触发新追问，也不在只读历史图上答题。
+1. **Verify before deciding whether to ask**: Run `cli.mjs status <file>` and `cli.mjs inspect <file> <edgeId>` to inspect original premises, invalidated items, and reasons; check business goals and existing evidence; then run `cli.mjs question list <file>` and `cli.mjs inbox <file>` to confirm no duplicate open question exists.
+2. **Do not ask if you can answer directly**: If existing materials settle the fact, or only one clear reasonable next step remains after the premise change, state the conclusion and next step directly without posting a question card.
+3. **Ask only when a real action trade-off exists**: Post to the original question card only when the invalidated condition changes the next action and multiple reasonable courses exist.
+4. **Consolidate identical trade-offs; never make the user audit the graph**: Merge multiple invalidated causes or affected links pointing to the same action trade-off into one question; ask each trade-off once.
+5. **Read-only operations never trigger questions**: Refreshing the canvas, exporting Markdown, or viewing read-only historical epochs never creates new questions, and answers are never submitted on read-only historical graphs.
 
-### 2.2 失效取舍题的题干、选项与动态推荐
+### 2.2 Prompt, Options, and Dynamic Recommendation for Invalidated Trade-Off Questions
 
-- **说清变化、影响与推荐理由**：`--prompt` 用业务白话简述原建议因哪个前提变化而不能直接沿用、对当前行动的影响，并在题干中明确说清**推荐哪一项及理由**；`--options` 给 2–4 个能实质区分下一步动作的业务白话选项（`|` 分隔），不出现因果图术语。
-- **显式推荐索引与锚点（不预选）**：明确传入从 `0` 开始的 `--recommend <index>` 对应题干推荐项，用 `--anchors <ids>` 关联相关节点以便悬停高亮；保留原有顶栏入口、右侧追问卡片、悬停关联高亮、收起、点选保存、改选、自填与复制回答，沿用 `open` / `answered` / `closed` 状态与 `question add` / `question list` / `inbox` / `ack` 接口，不新增顶部选项区、自动弹窗或额外题型；导出报告保留原关系与失效原因，不额外导出追问选项或用户选择。
-- **推荐随目标动态调整**：推荐项以用户当前业务目标、预算/资源限制和已有证据为准。当业务目标改变时，可保持选项顺序不变，按新目标调整 `--recommend <index>` 并在题干改写理由，同样不预选、不代选。
-- **资料不足直说缺口**：现有资料缺关键数据时，在题干或跟进中如实列出缺口，不让用户靠点选去“确认”一个尚未查证的未知事实。
+- **Explain the change, impact, and rationale**: In `--prompt`, state in plain business language which premise changed so the old recommendation no longer applies directly, its impact on current action, and **which option you recommend and why**. Provide 2–4 mutually exclusive plain-language `--options` (`|`-separated) that meaningfully differentiate next actions, with no causal-graph jargon.
+- **Explicit recommendation index and anchors (no pre-selection)**: Pass 0-indexed `--recommend <index>` matching the prompt's recommendation and `--anchors <ids>` for hover highlighting. Preserve the original top-bar button, right-side question card, hover highlight, collapse, click-to-save, re-selection, custom input, and copy-answer flow; reuse `open` / `answered` / `closed` statuses and `question add` / `question list` / `inbox` / `ack`. Do not add top option bars, auto-popups, or extra question types. Exported reports preserve original links and invalidation reasons without exporting question options or user choices.
+- **Adjust recommendations dynamically with goals**: Base the recommendation on the user's current business goal, budget/resource constraints, and available evidence. When the goal changes, keep option order stable, update `--recommend <index>`, and rewrite the rationale in `--prompt`—still without pre-selecting or answering for the user.
+- **State data gaps explicitly**: When key data is missing, list the gaps plainly in the prompt or follow-up; never ask the user to "confirm" an unverified unknown fact by clicking an option.
 
-### 2.3 按最新有效回答跟进与关闭（`inbox` → 查证反馈 → `ack`）
+### 2.3 Follow-Up and Closing on Latest Valid Answer
 
-1. **取舍回答的语义边界**：在前提失效取舍题中，用户点选、改选或自填表达的是**行动优先级或打算**；**不证明因果、不自动恢复失效连线、也不授权花钱或自动投放**。收起卡片不产生答案。
-2. **核对最新有效回答**：下一轮先运行 `cli.mjs inbox <file>` 读取最新有效回答（含 `choice` 与 `note` 补充或自填原话）；跟进前用户改选的，以最新保存的回答为准。
-3. **先查资料并反馈，处理完再 `ack`**：按所选方向或自填原话查阅现有资料，向用户反馈具体结果、数据缺口或下一步（资料不足时直列缺口、不断言结论），**确认完成反馈后再执行 `cli.mjs ack <file> <qId>` 关闭问题**。
-4. **旧问题失去适用条件时**：仅当所有失效必要条件恢复活跃（如未归档的推翻节点取得新核实材料恢复为 `verified`，且其余必要条件均未推翻、未归档）时，联合关系才恢复有效推导；对已归档节点单改 `verified` 不会取消归档，只要任一必要条件仍失效（推翻或归档）则关系不恢复。确认关系已恢复或条件变化使旧题不再适用后，须先向用户解释变化，不再沿用旧答案指导行动，并关闭过时问题；无剩余取舍时直接给结论和下一步。
+1. **Semantic boundary of trade-off answers**: Clicking, changing, or typing an answer expresses **action priority or intent only**; it **never proves causality, never auto-restores an invalidated edge, and never authorizes spend or ad launches**. Collapsing a card produces no answer.
+2. **Inspect the latest valid answer**: On the next turn, run `cli.mjs inbox <file>` to read the latest saved answer (including `choice` and `note` or custom text). If the user changed their selection before follow-up, act on the latest saved answer.
+3. **Verify and report before running `ack`**: Inspect available records according to the chosen direction or custom text, report concrete findings, data gaps, or next steps to the user (listing gaps plainly without asserting conclusions when data is insufficient), and **only then run `cli.mjs ack <file> <qId>` to close the question**.
+4. **When an old question becomes obsolete**: An AND-gate restores valid derivation *only* when every invalidated necessary premise becomes active again (e.g., an unarchived refuted node receives new verified evidence and returns to `verified`, while all other necessary premises remain neither refuted nor archived). Changing an archived node's status to `verified` does not unarchive it; if any necessary premise remains invalidated (refuted or archived), the link does not restore. Once the link restores or conditions make an old question obsolete, explain the change to the user first, stop relying on the old answer, and close the obsolete question; if no trade-off remains, give the conclusion and next step directly.
 
-### 2.4 示例：海外视频选品（`e1` 推翻 `n1` 后的取舍追问与跟进）
+### 2.4 Example: Overseas Video Product Selection (Trade-Off Question & Follow-Up After `e1` Refutes `n1`)
 
-以海外视频选品（`overseas-video-selection` v19）为例：联合关系 `e1`（`n1 + n2 --(and)--> n3`）原本要求「缺少可验证的真实付费需求信号（`n1`）」与「跑量泛视频 APP 靠垂类素材买量赚钱（`n2`）」同时成立，才建议「抓竞品跑量素材反推 JTBD 并分类（`n3`）」。当 `n1` 被推翻或归档（含复诊确认解除）后，`e1` 暂停采用。
+In `overseas-video-selection` (v19), AND-gate `e1` (`n1 + n2 --(and)--> n3`) originally required both "Lack of verifiable real paid demand signals (`n1`)" and "High-spend general video apps monetize via vertical ad creatives (`n2`)" to recommend "Scrape high-spend competitor creatives to reverse-engineer and classify JTBD (`n3`)". When `n1` is refuted or archived (including resolved at follow-up), `e1` is suspended.
 
-顾问先查业务目标、已有材料、`question list` 与 `inbox`，确认当前尚未决定下一轮优先级且未重复提问后，按业务目标挂出原追问卡片：
+After checking business goals, available materials, `question list`, and `inbox` to confirm next-round priorities are undecided and no duplicate question exists, post to the original question card:
 
-- **场景 A：预算有限，优先避免越卖越亏（推荐第 1 项 `--recommend 0`，锚点 `n2,n3`）**
+- **Scenario A: Tight budget, prioritize avoiding money-losing bets (recommend option 1, `--recommend 0`, anchors `n2,n3`)**
 
 ```bash
 node <skill_dir>/scripts/cli.mjs question add <file> \
   --id q-e1-priority \
-  --title "下一轮选品优先级" \
-  --prompt "光看同行投了哪些广告，算不出我们能赚多少。下一轮选品，你想先弄清什么？预算有限，我建议先算每单扣掉获客和视频生成成本后还剩多少钱，避免越卖越亏。" \
-  --options "先算每单能剩多少钱|先弄清用户愿意为什么付钱|先从竞品广告里找新方向" \
+  --title "Next product selection priority" \
+  --prompt "Watching which ads competitors run cannot tell us how much we would earn. What do you want to clarify first in the next round? With a tight budget, I recommend calculating net margin per order after acquisition and video generation costs so we avoid scaling money-losing directions." \
+  --options "Calculate net margin per order first|Clarify what users are willing to pay for first|Find new directions from competitor ads first" \
   --recommend 0 \
   --anchors n2,n3
 ```
 
-- **场景 B：本轮目标改为「拓宽候选范围」（选项顺序不变，改为推荐第 3 项 `--recommend 2`）**
-  - 选项保持 `先算每单能剩多少钱|先弄清用户愿意为什么付钱|先从竞品广告里找新方向` 不变，仅将 `--recommend` 调整为 `2`，并在 `--prompt` 中说明：当前目标转向拓宽候选范围、可选点子偏少，建议先从竞品广告里按用途整理新方向（同样不预选、不代选）。
+- **Scenario B: Goal shifts to "broadening the candidate pool" (keep option order unchanged, switch to option 3, `--recommend 2`)**
+  - Keep `--options "Calculate net margin per order first|Clarify what users are willing to pay for first|Find new directions from competitor ads first"` unchanged; update `--recommend` to `2` and explain in `--prompt` that because the goal is now broadening a thin candidate list, organizing competitor ads by use case comes first (still no pre-selection or proxy answering).
 
-- **按用户最新回答跟进对照**：
+- **Follow-up matrix by latest user answer**:
 
-| 选项 | 哪种情况下值得选 | 选完后顾问怎么跟进（处理并反馈后再 `ack`） |
+| Option | When it fits | How the advisor follows up (verify & report before `ack`) |
 |---|---|---|
-| **先算每单能剩多少钱**（预算有限时 `--recommend 0`） | 预算有限，先用手头记录筛掉明显不划算的方向，省下试投的钱 | 按方向对照收入、获客和视频生成成本。若手头只有收入和获客成本、缺视频生成成本，须明确列出缺失成本并说明暂时算不出每单能剩多少，不断言盈利也不建议追加投放 |
-| 先弄清用户愿意为什么付钱 | 已有方向，还拿不准哪个卖点值得主推 | 对照用户反馈和付款记录，分清表达兴趣与实际付费 |
-| **先从竞品广告里找新方向**（拓宽候选范围时 `--recommend 2`） | 可选的点子还太少，目标是拓宽候选范围 | 结合用户补充说明按用途整理候选方向，逐项标明哪些已有付费证据、哪些尚无付费证据 |
+| **Calculate net margin per order first** (`--recommend 0` when budget is tight) | Budget is tight; filter out clearly unprofitable directions with existing records before test spend | Compare revenue, acquisition cost, and video generation cost by direction. If records have revenue and acquisition cost but lack video generation cost, explicitly list the missing cost and state net margin cannot yet be calculated—never assert profitability or advise extra spend |
+| Clarify what users are willing to pay for first | Directions exist, but unclear which value proposition to lead with | Compare user feedback against payment records, separating expressed interest from actual payments |
+| **Find new directions from competitor ads first** (`--recommend 2` when broadening candidates) | Candidate pool is too thin; goal is widening options | Group candidate directions by use case incorporating user notes, marking which have paid evidence and which do not |
 
-- **改选、自填与恢复对照**：
-  - 用户在跟进前可于原卡片改选或补充说明，也可收起卡片（不产生答案）后重开直接自填打算；顾问从 `inbox` 读回最新回答或自填原话并据此查证反馈，不改变节点事实状态、不恢复 `e1` 有效推导、不授权投放花钱，反馈后再 `ack`。
-  - 仅当 `n1` 未归档且取得新核实材料恢复为 `verified`、同时其他必要条件（如 `n2`）仍活跃时，`e1` 才恢复联合推导，旧追问不再适用；顾问先解释变化、不再沿用旧答案并关闭旧题。若 `n1` 已归档（含复诊解除），单改 `verified` 不会取消归档，或只要任一必要条件仍失效，`e1` 均不恢复。
+- **Re-selection, custom input, and restoration**:
+  - Before follow-up, the user may change their choice, add notes, or collapse (producing no answer) and reopen to enter custom text. Read the latest answer or custom text via `inbox`, verify and report without altering node factual status, restoring `e1`, or authorizing ad spend, then run `ack`.
+  - `e1` restores joint derivation only if `n1` is unarchived and returns to `verified` with new evidence while all other necessary premises (e.g., `n2`) remain active. Then the old question is obsolete: explain the change, stop using the old answer, and close it. If `n1` is archived (including resolved at follow-up), setting `verified` does not unarchive it, and `e1` stays suspended while any necessary premise remains invalid.
 
-## 3. 节点角色、约束类型与状态护栏
+## 3. Node Roles, Constraint Types, and Status Guardrails
 
-- **角色（`--kind`）**：`ude`（表层痛点）、`intermediate`（中间因果）、`core_problem`（核心卡点）、`injection`（破局动作）、`desirable_effect`（目标结果）、`nbr`（潜在风险）。
-- **约束类型（`--constraint-type`，用于 `core_problem`）**：`policy`（政策/规则卡点）、`physical`（资源/产能卡点）。
-- **状态（`--status`）**：
-  - `verified`：已核实事实，**必须**附至少 1 条真实 `evidence`（否则 `check` 拒绝）。
-  - `assumption`：待验证假设，画布标橙色提醒优先补证据。
-  - `refuted`：已推翻假设，自动折入「已推翻历史」页签。
-- **逻辑门（`--gate`）**：单因用 `single`；多因缺一不可用 `and`（≥2 源节点），画布渲染为「且」汇合门。
+- **Role (`--kind`)**: `ude` (Undesirable Effect / surface pain), `intermediate` (intermediate cause-effect), `core_problem` (Core Problem / System Constraint), `injection` (Injection / breakthrough action), `desirable_effect` (Desirable Effect / target outcome), `nbr` (Negative Branch Reservation / potential risk).
+- **Constraint type (`--constraint-type`, for `core_problem`)**: `policy` (policy/rule constraint), `physical` (resource/capacity constraint).
+- **Status (`--status`)**:
+  - `verified`: Confirmed fact; **must** carry at least one real `evidence` record (otherwise `check` rejects it).
+  - `assumption`: Unverified hypothesis; highlighted orange on the canvas to prioritize evidence gathering.
+  - `refuted`: Disproven hypothesis; automatically folded into the "Refuted History" tab.
+- **Logic gate (`--gate`)**: `single` for a single sufficient cause; `and` for Sufficiency-Based Logic requiring ≥2 necessary source nodes together, rendered as an "AND" convergence gate on the canvas.
 
-## 4. CLR 因果质检（底层规则 → 表层白话）
+## 4. CLR Causal Quality Check (Underlying Rules → Plain-Language Prompts)
 
-| 底层 CLR 维度 | 画布白话追问 | 修复动作 |
+| Categories of Legitimate Reservation (CLR) | Plain-Language Canvas Prompt | Remediation Action |
 |---|---|---|
-| Cause Sufficiency | 只有原因发生，就一定会导致结果吗？还缺什么前提？ | 补齐缺失前提节点，改用 `--gate and` |
-| Entity Existence | 这个前提本身有真实证据吗，还是我们拍脑袋猜的？ | 标为 `assumption`，或用 `evidence add` 补证据 |
-| Cause-Effect Reversal | 因果方向会不会反了（其实是结果导致了原因）？ | 反转连线方向并重跑 `check` |
-| Additional Cause | 还有没有别的独立原因也能造成同样结果？ | 新增独立源节点与连线 |
-| Clarity | 这句话超过 25 字或含糊不清吗？ | 压缩标题为一句业务白话，背景放进 `--detail` |
+| Cause Insufficiency | If this cause occurs alone, does the effect *necessarily* follow? What premise is still missing? | Add missing necessary premise node(s) and switch to `--gate and` |
+| Entity Existence | Is there real evidence that this premise exists, or are we guessing? | Mark `assumption`, or attach evidence via `evidence add` |
+| Cause-Effect Reversal | Could the causal arrow be backwards (the effect actually drives the cause)? | Reverse edge direction and re-run `check` |
+| Additional Cause | Could another independent cause produce the exact same effect? | Add an independent source node and edge |
+| Clarity | Is this statement vague or over 25 words? | Tighten title into one plain-language sentence; move background to `--detail` |
 
-## 最小证伪验证与行动建议
+## Minimum Falsification Check and Action Advice
 
-面向一般经营分歧（核对旧账只是其中一例），把原始材料核对产出的主张、来源、竞争解释预测与区分性观测，转成经营者可直接拍板的可停止验证与行动建议。首问同时要求核实与设计时，先只读核查手头材料再给止损与下一步，复用原始材料核对产出而不重做其完整溯源流程，也不写入或污染原案例。本节只负责验证设计、投入取舍、停止/恢复条件、结果行动与更正撤回，不新增图谱节点、持久化标志或运行时接口。
+For general business disagreements (auditing past accounts is only one example), convert the claims, sources, competing predictions, and discriminating observations produced by source material verification into a stoppable verification check and action advice the operator can decide on directly. When the first prompt asks both to verify and to design a check, inspect available records read-only first before giving stop-loss boundaries and next steps; reuse source material verification outputs without redoing its full provenance pass or mutating the original case. This section governs check design, effort trade-offs, stop/resume conditions, outcome actions, and retractions only—never add graph nodes, persistent flags, or runtime APIs.
 
-### 顾问建议状态、转移与约定（非持久化）
+### Advisory Recommendation States, Transitions, and Conventions (Non-Persistent)
 
-每次依据当前可用材料、补证与资源约束（`designCheck({ advice, records, constraints })`）得出唯一状态；恢复或复诊时重读原文、更正与既有回答（已 `ack` 的回答须读 `question list`，不能只读 `inbox`），不在图谱中维护“进行中/已同意/已执行”等同步标志。**下列内部状态名、转移箭头与 `T/R` 编号仅供内部判定与验收对照，禁止直接输出给经营者**；面向经营者统一使用简洁业务白话，关键缺口保持 `Unknown`：
+Derive a single state each turn from current materials, supplemental evidence, and resource constraints (`designCheck({ advice, records, constraints })`). On resume or follow-up, re-read source texts, corrections, and prior answers (**read `question list` for already-`ack`ed answers; never rely solely on `inbox`**)—never store sync flags like "in progress / approved / executed" in the graph. **The internal state names, transition arrows, and `T/R` IDs below are strictly for internal evaluation and acceptance; never output them to the operator.** Speak in concise plain business language and keep critical gaps as `Unknown`:
 
-- **四种状态**：
-  - `review`：核对要做的决定、手头材料与资源约束。
-  - `hold`：暂缓，写明受限/缺口原因（`reason`）与恢复条件（`resume`）。
-  - `proposed`：已有可选的最小验证办法（`check`：`who`、`compare`、`measure`、`window`、`effort`、`pause`、`risk`、`protection`、`stop`、`outcomes[{ prediction, observation, weakens, action }]`）。
-  - `decided`：已有合格结果可直接判断下一步，写明依据（`evidence`）与适用边界（`limit`）。
-- **唯一允许的 7 条转移**（未列出一律禁止；外部结果仅由经营者已有或补交的材料带入，顾问不启动实验）：
-  - `T1`：`review -> hold` — 材料不足、结果不改变行动或找不到投入可控且值得做的比较。
-  - `T2`：`review -> proposed` — 找到能改变选择且投入可控的最小比较。
-  - `T3`：`review -> decided` — 已有合格结果可以直接判断，不再重复验证。
-  - `T4`：`proposed -> hold` — 经营者选择暂缓或触及停止条件。
-  - `T5`：`proposed -> review` — 收到补证或资源/口径条件改变，重新核对。
-  - `T6`：`hold -> review` — 缺口补齐或经营者要求重看。
-  - `T7`：`decided -> review` — 原依据得到更正，重算范围并撤回旧依据支持的结论。
+- **Four states**:
+  - `review`: Verify the decision at stake, available materials, and resource constraints.
+  - `hold`: Pause, specifying the constraint/gap `reason` and `resume` condition.
+  - `proposed`: An optional minimum check is ready (`check`: `who`, `compare`, `measure`, `window`, `effort`, `pause`, `risk`, `protection`, `stop`, `outcomes[{ prediction, observation, weakens, action }]`).
+  - `decided`: A qualified result already determines the next step, stating `evidence` and scope `limit`.
+- **Only 7 allowed transitions** (all others forbidden; external results enter only via operator-supplied records—the advisor never launches experiments):
+  - `T1`: `review -> hold` — Insufficient materials, outcome cannot change action, or no worthwhile cost-bounded comparison exists.
+  - `T2`: `review -> proposed` — A cost-bounded minimum comparison that changes the choice is found.
+  - `T3`: `review -> decided` — A qualified result already settles the decision; do not re-test.
+  - `T4`: `proposed -> hold` — Operator chooses hold or a stop condition triggers.
+  - `T5`: `proposed -> review` — Supplemental evidence arrives or resource/metric conditions change; re-verify.
+  - `T6`: `hold -> review` — Gaps are filled or the operator requests a re-check.
+  - `T7`: `decided -> review` — Original evidence is corrected; recompute scope and withdraw conclusions resting on old evidence.
 
-### 推演规则（R1–R5）
+### Reasoning Rules (R1-R5)
 
-1. **R1 · 只处理会改变经营选择的分歧**：
-   - 适用于一般经营分歧：先定清楚本次要改变的经营行动及其适用范围，再为每个有根据的竞争解释写明相反预测及推翻/削弱条件。
-   - 若所有可能结果都导向同一行动（例如某批素材仅用于需求分类，无论盈亏都不改分类动作），直接说明为何无需验证、可以就此停下。
-   - 优先排除两种解释都会出现的便宜信号（如 `8/9` 跑量做法或 `269` 条素材链接只供选品，继续多收同类广告仍看不出是否回本）。
-   - **相对差适用边界（同差 `+30` 反例）**：**只有限定为「该批/该做法本身是否回本」时，才排除仅反映方案间相对差的信号**——例如只知垂类比泛素材多赚 `30`，本批是否回本必须保持 `Unknown`（因「泛 `-50` / 垂 `-20`」与「泛 `+20` / 垂 `+50`」的相对差同为 `+30`，前者垂类仍亏 `20`，后者才有正贡献 `+50`），不得推荐用相对胜出裁决本批回本；**若原命题本身是「两方案择优」**，在同范围可比前提下则可以比较方案间相对差。
-2. **R2 · 先查已有证据与资源，再比投入与机会成本**：
-   - 先只读核对现有记录、可用人力空档与业务/结算约定，再比较可行办法；同样能区分解释时，优先少花钱、少占瓶颈时间、随时可停的办法（以核账为例：由经手人挪用原本重复整理素材的空档核一批已结清旧账，而非多收素材或追加投放），并说明为何优于被舍弃的办法。无法比较代价时如实说明取舍，不得宣称“成本最低”。
-   - 方案须写明**投入来源**、**停做或降速项**（如暂停重复整理素材）、**可能受损的正常工作**（如正常结算）、**保护办法**（先确认确有空档、不得挤占结算人手）与**停止信号**。
-3. **R3 · 行动前定齐比较要素、停止点与未知边界**：
-   - 先留事前预测与各结果行动，再给验证方案；不得在看到结果后倒写原方案。
-   - 验证方案须写清：谁执行、用什么记录、比较谁、如何保持可比、观测什么、观察期（按已知起止事件或获准时段，两边成熟度一致）、投入与停做项、保护目标、停止与恢复条件，以及支持、边界、反驳和无法判断各自对应的行动（以核账为例：限定同产品、同市场、同期、可比人群与未投放或可靠增量对照，剔除自然回款，对齐原结算和退款期，对比同批可归因增量净回款与完整新增成本，获客、履约等各项成本只扣一次）。
-   - **最早条件优先停止，分清证据不足与证据足够的行动**：**观察期到期、达到已批准的时间/资源/经费上限（不以出现新增开支为前提，耗尽即停）、触及业务底线（如挤占正常结算）、对照失效、或经营者选择暂缓**，取**最先发生的一项**立即停止。停止后明确分流：**证据不足**（到期仍分不清、已批上限耗尽仍无合格对照、缺资料或对照失效）落入暂缓并说明缺口与恢复条件，不得私自续期、默认追加投入、反复催问或将证据不足误判成失败/亏损；**证据足够**（已有合格结果）则直接按事前对应行动给出判断，不再重复试验。
-   - 能缩小范围时缩到仍可比较的最小单位，否则暂缓。缺少依据或授权的预测、期限天数、资金/资源额度与判定阈值一律保持 `Unknown`，先查可比记录与既有约定，禁止硬编。
-4. **R4 · 区分预测、已见结果与撤回判断，严守口径与范围**：
-   - 严格区分事前预测、已核实结果和已撤回判断；已有合格结果就直接给出行动结论，不重复做同类试验。
-   - 仅在同批次、同口径范围内解读结果，禁止外推到整家产品、公司整体或本方照搬一定盈利；收支相抵（回本边界）仅适用于对应回本检验，不得套作其他业务的成功标准。
-   - 以核账例「同批完整新增成本 `100`」下同范围已结清有效对照的三种结果为例：
-     - 可归因增量净回款 `130`（净贡献 `+30`）：削弱未回本解释，保留该批作为正贡献候选继续研究，仍不外推整体或本方照搬盈利；
-     - 可归因增量净回款 `70`（净贡献 `-30`）：排除该批回本，从回本案例中剔除，仅保留素材作选品线索；
-     - 可归因增量净回款 `100`（净贡献 `0`）：刚好保本，单列为保本（反驳未回本，也不能列为正贡献）。
-   - 缺资料、口径冲突或归因失效均不得判成亏损。收到依据更正时（如 `130` 更正为含自然流量的全站回款），立即从原材料重算适用范围：**撤回**依赖旧依据的结论（正贡献与该批归因），**保留**未受影响的事实（已核新增成本 `100` 与素材事实），指出缺口，盈亏先回到 `Unknown`；直到独立补入同批有效可归因回款（如 `70`）后，才更新判断。
-5. **R5 · 顾问先查事实，追问兼容原卡与中立/推荐语义，不代拍板不执行**：
-   - 凡仓库、图谱、文档或既有记录里查得到的事实由顾问自查，不重问已知事实。
-   - 仅对影响下一步且查不到的关键事实或经营取舍发起追问，复用原版「顾问追问」顶栏与右卡及 `cli.mjs question add` / `inbox` / `ack` / `question list`，不改界面布局：
-     - **事实核实题**（如「这笔回款覆盖哪部分订单？」）：选项覆盖事实可能（如「这批广告带来的新增订单」「全站订单，含自然流量」「目前分不清」），**无推荐、无预选、无引导**。若当前版本缺少无推荐中立展示能力，**禁止**向画布发会暗示首项的事实核实题，改在顾问文字答复中保留待核事实并记录未联验缺口（中立能力查验边界见 [verification.md](verification.md)「最小证伪验证与行动建议隔离验收」节）。
-     - **经营取舍题**（如「是否暂停重复整理素材，先核这批账？」）：给互斥选项，标注推荐项并说明推荐理由，**同样无预选**。
-     - 两类问题按各自触发条件独立出现，不固定连问。
-   - **未收悉与已 `ack` 复诊读回**：尚未收悉的新回答走 `inbox` 读回并用 `ack` 确认；**复诊或重查已 `ack`（已关闭）的既有回答不能只读 `inbox`，必须读取 `question list` 取回既有选择**，`ack` 后不重问同一题。经营者选暂缓即停，不反复催问；回答或同意方案只更新顾问建议，**不授权**任何投放、资金、人力调度或业务变更。
+1. **R1 · Handle only disagreements that change business action**:
+   - Define the specific business action to change and its scope first, then state opposing predictions and falsification/weakening conditions for every grounded competing explanation.
+   - If all possible outcomes lead to the same action (e.g., creatives are used solely for demand classification regardless of profitability), state plainly why no check is needed and stop.
+   - Filter out cheap signals predicted by both explanations (e.g., `8/9` high-spend practices or `269` creative links serve selection only; collecting more similar ads still cannot prove breakeven).
+   - **Relative-difference boundary (`+30` same-difference counterexample)**: **Exclude signals reflecting only a relative difference between options *only* when the proposition asks whether a specific batch/practice breaks even on its own.** Knowing only that vertical creatives earn `30` more than general creatives leaves batch breakeven `Unknown` (because "general `-50` / vertical `-20`" and "general `+20` / vertical `+50`" share the exact `+30` spread, yet vertical loses `20` in the first case and contributes `+50` in the second)—never recommend relative outperformance to adjudicate standalone breakeven. **When the original proposition is choosing between two options**, relative differences may be compared under a comparable scope.
+2. **R2 · Audit existing evidence and resources first, then compare effort and opportunity cost**:
+   - Read-only check existing records, available staff slack, and operational/settlement rules before comparing feasible methods. Among equally discriminating methods, prefer less cash, less System Constraint time, and instant stoppability (e.g., having the owner use slack currently spent re-sorting creatives to audit one settled past batch instead of scraping more ads or adding spend), and explain why it beats rejected alternatives. If costs cannot be compared, state the trade-off honestly—never claim "lowest cost".
+   - Specify **effort source**, **paused/throttled work** (e.g., pause duplicate creative sorting), **normal work at risk** (e.g., regular settlement), **protection** (confirm real slack first; never pull settlement staff), and **stop signal**.
+3. **R3 · Lock comparison elements, stop points, and unknown boundaries before action**:
+   - Record pre-registered predictions and outcome-specific actions before presenting the check plan; never retroactively rewrite the plan after seeing results.
+   - Specify: who executes, which records, what is compared, how comparability is maintained, what is measured, the observation window (from known start/end events or approved period with equal maturity on both sides), effort and paused work, protected operations, stop and resume conditions, and actions for support, boundary, refutation, and inconclusive outcomes (for an account audit: same product, market, period, comparable audience, and unexposed or valid incremental control; strip organic revenue; align original settlement and refund windows; compare attributable incremental net revenue against full incremental costs counted once).
+   - **Stop on earliest condition; separate insufficient evidence from sufficient evidence**: Stop immediately on whichever occurs first: **observation window expires, approved time/resource/budget cap is exhausted (stop on cap exhaustion without waiting for incremental cash spend), business floor is threatened (e.g., crowding out regular settlement), control is invalidated, or operator chooses hold**. Branch cleanly after stopping: **insufficient evidence** (still inconclusive at expiry, cap exhausted without a valid control, missing data, or invalidated control) moves to hold with explicit gaps and resume conditions—never auto-extend, add unapproved spend, nag, or misclassify insufficient evidence as failure/loss. **Sufficient evidence** (qualified result in hand) delivers the pre-registered decision directly without re-testing.
+   - Narrow to the smallest comparable unit when possible; otherwise hold. Keep unsupported or unauthorized predictions, window durations, budget/resource caps, and thresholds as `Unknown`—check comparable records and existing agreements first; never fabricate numbers.
+4. **R4 · Separate predictions, observed results, and retracted judgments; enforce metric and scope discipline**:
+   - Strictly separate pre-registered predictions, verified results, and retracted judgments. Act directly when a qualified result exists without repeating similar tests.
+   - Interpret results strictly within the same batch and metric definition; never extrapolate to the entire product, whole company, or guaranteed profitability when copied. Breakeven applies only to breakeven checks—never reuse it as a generic success bar.
+   - Example (account audit with full incremental cost `100` under a settled, valid, same-scope control):
+     - Attributable incremental net revenue `130` (net contribution `+30`): weakens the unrecovered-cost explanation; keep the batch as a positive-contribution candidate without extrapolating company-wide or to self-copying.
+     - Attributable incremental net revenue `70` (net contribution `-30`): rules out breakeven for this batch; remove from profitable examples and keep creatives only as selection clues.
+     - Attributable incremental net revenue `100` (net contribution `0`): exact breakeven; list separately as breakeven (refutes unrecovered cost, and cannot be listed as positive contribution).
+   - Never classify missing data, metric conflicts, or failed attribution as a loss. Upon a basis correction (e.g., `130` turns out to be site-wide revenue including organic traffic), immediately recompute scope from source materials: **retract** conclusions resting on the old basis (positive contribution and batch attribution), **preserve** unaffected facts (verified incremental cost `100` and creative facts), flag the gap, and return profitability to `Unknown` until valid attributable batch revenue (e.g., `70`) is independently supplied.
+5. **R5 · Verify facts first; keep cards neutral/recommended as specified; never decide or execute**:
+   - Self-verify any fact available in repos, graphs, docs, or existing records; never re-ask known facts.
+   - Post follow-up questions only for unverified facts or business trade-offs that change the next step, reusing the original "Advisor Questions" top bar, right card, and `cli.mjs question add` / `inbox` / `ack` / `question list` without altering UI layout:
+     - **Factual verification questions** (e.g., "Which orders does this revenue cover?"): cover all factual possibilities (e.g., "Incremental orders from this ad batch", "Site-wide orders including organic traffic", "Cannot separate right now") with **no recommendation, no pre-selection, and no leading language**. If the current build lacks neutral rendering without a recommendation, **never** post a factual question to the canvas that implies the first option; instead keep the open fact in text and record the unverified integration gap (see [verification.md](verification.md#minimum-falsification-check-and-action-advice-isolated-acceptance) for neutral-rendering verification boundaries).
+     - **Business trade-off questions** (e.g., "Pause duplicate creative sorting to audit this batch first?"): give mutually exclusive options, mark the recommended option with rationale, and **still never pre-select**.
+     - Trigger each question type independently by its own condition; never chain them rigidly.
+   - **Unacknowledged vs. already-`ack`ed follow-up reads**: Read unacknowledged answers via `inbox` and confirm with `ack`. **On follow-up or re-checks, never rely solely on `inbox` for already-`ack`ed (closed) answers—read `question list` to recover prior selections**, and never re-ask an `ack`ed question. Stop immediately when the operator chooses hold without nagging. User answers or plan agreement update advisory recommendations only; they **never authorize** ad spend, budget shifts, staffing changes, or operational changes.
 
-## 5. 顾问防呆铁律（真实复盘沉淀）
+## 5. Advisory Poka-Yoke Guardrails (Distilled from Real Retrospectives)
 
-1. **冲突云禁写「流程先后步骤」**：D 与 D' 必须是无法兼得的真实两难动作，禁止把正常前置步骤（反例：「等调研跑完再立项」vs「要不要测」）误写成对立动作。
-2. **先问清既有基建，再画风险分支（`nbr`）**：提出风控/合规类负面分支前，先通过画布追问卡确认团队既有隔离基线（反例：未核实团队本就「独立广告户 + 独立支付户」，盲目脑补小额测试期「共户连坐/拒付封户」）。
-3. **显式区分「过渡期抢跑」与「终局主力打法」**：破局方案（`injection`）涉及新老渠道切换时，必须写清阶段边界（反例：APP 上架前用 H5 测人群抢跑是一鱼多吃，APP 上架后直投 APP 才是主力，不可把过渡期动作当成永久主渠道）。
-4. **改文案一律用 `node edit` / `meta set`**：禁止通过 `edge rm + node rm + node add` 删点重建来改字，防止丢失历史证据与撞边 ID。
+1. **Never put sequential workflow steps in an Evaporating Cloud**: `D` and `D'` must be genuinely mutually exclusive dilemma actions; never frame normal prerequisites (anti-pattern: "wait for research before kickoff" vs. "whether to test") as opposing actions.
+2. **Verify existing infrastructure before drawing Negative Branch Reservations (`nbr`)**: Before raising risk/compliance NBRs, confirm the team's existing isolation baseline via a canvas question card (anti-pattern: inventing "shared-account ban / chargeback contagion" during small tests without checking that the team already uses isolated ad and payment accounts).
+3. **Explicitly separate transitional fast-start moves from end-state core plays**: When an Injection (`injection`) spans channel transitions, state phase boundaries clearly (anti-pattern: using H5 to test audiences before app launch is a transitional multi-purpose move, whereas direct app acquisition post-launch is the primary channel—never treat a transitional tactic as the permanent main channel).
+4. **Always edit copy with `node edit` / `meta set`**: Never delete and recreate nodes via `edge rm + node rm + node add` just to change wording; doing so destroys historical evidence and collides edge IDs.
 
-## 6. 原始材料核对与竞争假设审查
+## 6. Source Material Verification and Competing Hypotheses
 
-用于经营者把原始材料或图内节点交给顾问，核对某条因果/盈利主张能证明到哪一步、是否值得照搬，以及补证后建议应如何修正。
+Use when the operator submits source materials or in-graph nodes to verify how far a causal or profitability claim holds, whether it is worth copying, and how recommendations must change after supplemental evidence.
 
-### 6.1 判断状态、转移与问答边界（非持久化）
+### 6.1 Assessment States, Transitions, and Q&A Boundaries (Non-Persistent)
 
-每次审查围绕同一条主张，按本轮可用材料得出判断状态（不写入图谱或知识库）。**以下状态名、转移箭头与 `T/R` 编号仅供内部判定与验收对照，禁止直接输出给经营者**（如不得输出 `review → bounded`、`unknown → review → bounded`、`T1`、`R2`）；面向用户统一用业务白话表达判断与变化，证据不足处保留 `Unknown`：
+For a single claim each round, derive an assessment state from currently available materials (never written to the graph or KB). **State names, transition arrows, and `T/R` IDs below are strictly for internal evaluation and acceptance; never output them to the operator** (e.g., never output `review → bounded`, `unknown → review → bounded`, `T1`, or `R2`). Use plain business language for judgments and updates, keeping unsupported items as `Unknown`:
 
-- 状态：`review`（核对原判断）、`unknown`（证据不足，暂不能判断）、`bounded`（已有依据，结论限于本次材料）。
-- 仅允许 4 条转移，未列出一律禁止：
-  - `T1`：`review -> unknown` — 材料不足、矛盾或不能区分竞争解释。
-  - `T2`：`review -> bounded` — 可比证据支持或反驳具体判断。
-  - `T3`：`unknown -> review` — 补充材料后再核对。
-  - `T4`：`bounded -> review` — 新材料质疑原有依据（如口径更正或新反证）。
-- 问答边界：输入包含经营目标、原主张、原始材料（出处、原话、适用范围）及可选的先前答复（仅作前后对照，不充当新证据）；**首次回答即一次交付完整输出**，包含当前决策建议、原始事实与出处、分层判断（依据、`支持`/`反驳`/`Unknown` 与适用限制）、竞争解释比较（各自支持/冲突/共同材料、实际反证现状、相反预测与推翻条件，无可靠解释时写 `Unknown`）以及首选区分性观测（无法提出有根据观测时写 `Unknown`），不留到后续追问。
+- States: `review` (verifying original judgment), `unknown` (insufficient evidence to judge), `bounded` (supported by evidence, bounded strictly to current materials).
+- Only 4 allowed transitions (all others forbidden):
+  - `T1`: `review -> unknown` — Materials are insufficient, contradictory, or cannot separate competing explanations.
+  - `T2`: `review -> bounded` — Comparable evidence supports or refutes a specific judgment.
+  - `T3`: `unknown -> review` — Supplemental materials arrive; re-verify.
+  - `T4`: `bounded -> review` — New materials challenge prior evidence (e.g., metric correction or new disconfirming evidence).
+- Q&A boundary: Inputs include business goal, original claim, source materials (citation, exact quote, scope), and optional prior answers (for before/after comparison only, never as new evidence). **Deliver the complete output in the first response**: current decision boundary, primary facts and citations, layered assessment (evidence, `Supported` / `Refuted` / `Unknown`, and scope limits), competing explanations comparison (supporting/conflicting/shared evidence, current status of actual disconfirming evidence, opposing predictions, and falsification conditions; write `Unknown` if no grounded explanation exists), and primary discriminating observation (write `Unknown` if none can be grounded). Never defer parts to a follow-up turn.
 
-### 6.2 审查规则（R1–R5）
+### 6.2 Review Rules (R1-R5)
 
-1. **R1 · 逐条溯源与边界分离**：
-   - 先从原材料提取出处、原话与适用范围，逐条区分**原始记录**、**因果主张**和**决策**，只下材料可支持的最窄结论。
-   - **严格保留材料所给的成本与收益口径**：不擅自将「新增成本」改写为单一「获客费」，也不默认未含而重复扣除履约成本；口径含混（如未写明是否含履约或其他关联支出）时，仅按材料已知范围给出条件结论并单列口径边界。
-   - 原有 `verified`（「已核实」）、`cli.mjs check` 通过或同源转述都不能扩大证明范围；重复引用必须追到同一出处，不重复计证。
-   - 读到旧结论却找不到原始依据时，点明缺失来源并保留原话为待核主张；先前答复只用于对照前后判断，不能充当新证据。
-2. **R2 · 竞争假设分析（ACH）与不利证据**：
-   - 对影响选择的因果主张，**在首次回答即完成**原因是否存在及若成立还会看到什么的比较，不把竞争解释留到二次追问。
-   - 将有根据的竞争解释放在同一组材料前逐项比较，写清各自的支持材料、冲突材料与共同背景，优先寻找冲突材料；两种解释都会预测的现象只能作共同背景，不增加单方支持。
-   - 保留不利证据，明确区分**已出现的实际反证**与**将来什么结果可推翻它**；尚未发现实际反证时如实说明，不把将来的反例写成已经发生。
-   - **跨场景命题与反证口径一致**：竞争解释、各自预测、推翻条件与后续补证更新必须沿用同一命题，禁止混用「是否覆盖成本（回本）」与「有无正贡献」的互补条件：
-     - 核对**是否覆盖成本（回本）**：已覆盖/已回本对应差额 `≥ 0`（正或零），未覆盖/未回本仅对应 `< 0`（负）；不得把「未覆盖成本」的预测写成「零或负」，差额 `≥ 0`（含 `= 0` 刚好回本）即推翻未回本。
-     - 核对**有无正贡献**：有正贡献仅对应 `> 0`（正），无正贡献对应 `≤ 0`（零或负）；差额 `≤ 0`（含 `= 0`）即推翻有正贡献。
-     - 差额 `= 0`（刚好回本）既反驳「未回本/未覆盖成本」，也反驳「有正贡献」；若并列比较「有正贡献（`> 0`）」与「未回本（`< 0`）」，须按各自命题写清预测与推翻条件，并说明 `= 0` 同时排除两者。
-   - **`Unknown` 按命题收窄**：缺少可靠解释时，仅将缺少依据的解释及对应预测写 `Unknown` 并说明缺口，禁止凑数或硬编原因，**绝不抹掉已有可靠事实与出处**；仅当连对象、出处或可查事实都缺失时，事实依据、可靠解释、预测与区分性观测才各自记 `Unknown`。
-3. **R3 · 区分性观测与优先调查项**：
-   - **在首次回答即**先写出各竞争解释不同的可观察后果，再按区分力优先指出与原命题比较基准一致的**一项现有可比观测**，不留到二次追问：核对某批投放/做法自身能否回本，看同一产品、市场、时期、可比人群下归因成立的**该批投放相对无该投放**的新增净回款，减该批全部对应新增成本（获客、履约等只扣一次）；仅当原问题本身是比较两个方案时，才用方案间相对差。
-   - 按同一命题口径写明各自相反预测、何种结果（负/零/正）推翻或削弱谁，以及为什么现有信号办不到（如再多收一批广告素材、同源转述、链接数与应用数口径不同不能相加，或仅有与另一种投放的相对差而无法推断本批回本）。
-   - 没有可比口径时说明限制；无法提出有根据的区分性观测时写 `Unknown`。仅聚焦区分性观测本身，不延伸设计试验步骤、观察期、预算、阈值、停止条件或多模型编排。
-4. **R4 · 分层判断、受限更新与白话顺序**：
-   - 对四个命题分别下判断并写明适用范围与限制，互不越界：
-     1. **事实成立**（样本内观察到的做法或现象）；
-     2. **存在盈利**（区分「样本内某批有正贡献」与「整家公司/整个产品盈利」）；
-     3. **盈利归因**（同一产品、市场、时期、可比人群下，归因成立的该批投放相对无该投放的新增净回款减该批全部对应新增成本，获客、履约等只扣一次；差额小于、等于、大于 `0` 分别判为未回本、刚好回本、正贡献，正贡献不升级为整家盈利或照搬；若只有与另一种投放的相对差，本批能否回本保持 `Unknown`；成本口径含混时按已知范围给条件结论）；
-     4. **能否照搬**（换成自己的产品、渠道与团队是否同样盈利可复制）。
-   - 证据不足或冲突未解的命题写 `Unknown`，保留已确定的部分；证据相互冲突时并列保留来源与口径，指出重新判断需要什么。
-   - 补证后对照原预测沿用同一命题口径更新（如 `= 0` 同时反驳未回本与有正贡献，不把「未覆盖成本」的推翻条件偷换为仅 `> 0`），说明哪些判断变了、哪些仍然未知，**仅更新证据实际触及的判断和建议，不以缺证或口径更正判假**（例如归因前提被撤销时撤回正贡献、归因回到 `Unknown`，不把口径更正当作亏损证据）。
-   - 面向经营者的**首次白话回答**即按序一次给全：先给当前可执行的决策边界，再说明事实出处、分层判断与竞争解释比较（含实际反证现状、相反预测与推翻条件），最后给出首选区分性观测及原因；全程用业务白话，不输出内部状态名、转移箭头或 `T/R` 编号。
-5. **R5 · 只读分析与原貌保全**：
-   - 保留出处和原判断，不篡改案例以迎合结论；分析本身**不改图、不代答、不写入知识库，不因重读新增追问**。
-   - 图内材料仅经只读命令（`cli.mjs status`、`cli.mjs inspect`、`cli.mjs inbox`、`cli.mjs question list`，后者用于取回已关闭追问的已有回答）并**优先读取已有导出文件**取证；**禁止**执行无 `--out` 的默认 `cli.mjs export`（默认导出会在图旁写 `<graph.id>.md`）。确需再导出时，仅在隔离副本使用显式 `--out <路径>` 输出到知识库及仓库外的独立临时目录，并核对全部知识库文件内容（哈希）与清单不变。
-   - 确需经营者补充新材料时，沿用已有回答或原版「顾问追问」卡片，不要求经营者对每条解释投票。
+1. **R1 · Item-by-item provenance and boundary separation**:
+   - Extract citation, exact quote, and scope from source materials first; separate **primary records**, **causal claims**, and **decisions** item by item, drawing only the narrowest conclusion the materials support.
+   - **Strictly preserve the material's cost and revenue definitions**: Never rewrite "incremental cost" into "ad acquisition cost alone", and never assume fulfillment costs were excluded and deduct them twice. When definitions are ambiguous (e.g., unclear whether fulfillment or related costs are included), issue a conditional conclusion for the known scope and list the definition boundary separately.
+   - Existing `verified` tags, passing `cli.mjs check`, or same-source paraphrases never expand proof scope; trace duplicate citations back to their single source without double-counting.
+   - If an old conclusion lacks primary evidence, flag the missing source and keep the quote as an unverified claim; prior answers serve only for comparison, never as new evidence.
+2. **R2 · Analysis of Competing Hypotheses (ACH) and adverse evidence**:
+   - For causal claims affecting a choice, **complete on the first turn** both Entity Existence / Causality Existence checks and Predicted Effect Existence comparisons—never defer competing explanations to a second turn.
+   - Evaluate every grounded competing explanation against the same evidence set, listing supporting evidence, conflicting evidence, and shared background. Prioritize searching for conflicting evidence; observations predicted by both explanations are shared background only and add no support to either side.
+   - Preserve adverse evidence and separate **actual disconfirming evidence already observed** from **future outcomes that would falsify it**. If no actual disconfirming evidence has been found yet, say so plainly—never write future counterexamples as already observed.
+   - **Proposition and falsification consistency across scenarios**: Competing explanations, predictions, falsification conditions, and follow-up updates must adhere to the exact same proposition—never mix the complementary conditions of "covers costs (breaks even)" and "positive contribution":
+     - Checking **whether costs are covered (breakeven)**: covered / broken even corresponds to net `≥ 0` (positive or zero); unrecovered cost corresponds strictly to `< 0` (negative). Never write the prediction for "unrecovered cost" as "zero or negative"; net `≥ 0` (including `= 0` exact breakeven) refutes unrecovered cost.
+     - Checking **whether positive contribution exists**: positive contribution corresponds strictly to `> 0` (positive); no positive contribution corresponds to `≤ 0` (zero or negative). Net `≤ 0` (including `= 0`) refutes positive contribution.
+     - Net `= 0` (exact breakeven) refutes **both** "unrecovered cost" and "positive contribution". When comparing "positive contribution (`> 0`)" alongside "unrecovered cost (`< 0`)", write each proposition's prediction and falsification condition accurately and note that `= 0` rules out both.
+   - **Narrow `Unknown` per proposition**: When grounded explanations are lacking, mark only the unsupported explanation and its predictions `Unknown` and state the gap—never pad or fabricate causes, and **never erase reliable observed facts and citations**. Mark facts, grounded explanations, predictions, and discriminating observations all `Unknown` only when even the subject, source, or checkable facts are missing.
+3. **R3 · Discriminating observation and priority investigation**:
+   - **On the first turn**, state the distinct observable consequences of each competing explanation, then identify **one existing comparable observation** whose baseline matches the original proposition and has the highest discriminating power: to check whether a batch/practice breaks even on its own, compare attributable incremental net revenue of **that batch relative to no campaign** minus full incremental costs of that batch (same product, market, period, comparable audience; acquisition, fulfillment, etc. counted once). Use relative differences between two options only when the original question compares two options.
+   - Under the same proposition boundary, state opposing predictions, which outcome (negative / zero / positive) refutes or weakens which explanation, and why existing signals fail (e.g., collecting more ad creatives, same-source paraphrases, mixing incomparable counts like creative links vs. apps, or having only a relative difference against another campaign).
+   - State limits when no comparable metric exists; write `Unknown` if no grounded discriminating observation can be proposed. Focus strictly on the discriminating observation itself—do not expand into experiment steps, observation windows, budgets, thresholds, stop conditions, or multi-model orchestration.
+4. **R4 · Layered assessment, bounded updates, and plain-language order**:
+   - Assess four propositions separately with explicit scope and limits, never crossing boundaries:
+     1. **Fact holds** (practice or phenomenon observed within the sample);
+     2. **Profitability exists** (distinguish "positive contribution on one batch in sample" from "whole-company / whole-product profitability");
+     3. **Causal attribution of profit** (same product, market, period, comparable audience: attributable incremental net revenue of that batch relative to no campaign minus full incremental costs counted once; `< 0`, `= 0`, `> 0` classify as unrecovered cost, exact breakeven, and positive contribution respectively; positive contribution never upgrades to company-wide profit or replicability; if only a relative difference against another campaign exists, standalone breakeven stays `Unknown`; if cost scope is ambiguous, issue a conditional conclusion for the known scope);
+     4. **Replicability** (whether copying it with our own product, channels, and team will also be profitable).
+   - Mark propositions with insufficient evidence or unresolved conflicts `Unknown` while preserving established parts. For conflicting evidence, retain both sources and definitions side by side and state what is needed to re-judge.
+   - On supplemental evidence, update against original predictions under the same proposition boundary (e.g., `= 0` refutes both unrecovered cost and positive contribution—never narrow the falsification condition of "unrecovered cost" to `> 0` only), stating what changed and what remains unknown. **Update only judgments actually touched by the evidence; never treat missing evidence or metric corrections as proof of falsity** (e.g., revoking an attribution premise retracts positive contribution and returns attribution to `Unknown` rather than treating the correction as proof of loss).
+   - **First plain-language response order** (all in one turn): current actionable decision boundary first; then primary facts/citations, layered assessment, and competing explanations comparison (actual disconfirming evidence, opposing predictions, falsification conditions); finally the primary discriminating observation and rationale. Use plain business language throughout; never expose internal state names, transition arrows, or `T/R` IDs.
+5. **R5 · Read-only analysis and state preservation**:
+   - Preserve citations and original judgments without tampering with cases to fit a conclusion. Analysis itself **never edits the graph, answers on the user's behalf, writes to the KB, or adds new questions on re-reads**.
+   - Gather in-graph evidence exclusively via read-only commands (`cli.mjs status`, `cli.mjs inspect`, `cli.mjs inbox`, `cli.mjs question list`—the last retrieves answers to closed questions) and **prefer existing export files**. **Forbid** default `cli.mjs export` without `--out` (default export writes `<graph.id>.md` next to the graph). If re-export is strictly necessary, run it only on an isolated copy with an explicit `--out <path>` pointing to a temporary directory outside both the KB and the repo, and verify zero changes to all KB file contents (hashes) and file listings.
+   - When supplemental materials from the operator are genuinely needed, reuse existing answers or the original "Advisor Questions" card; never ask the operator to vote on individual explanations.

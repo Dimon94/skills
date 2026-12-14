@@ -1,18 +1,18 @@
-# 接手上一段会话与跨会话召回
+# Session Pickup and Cross-Session Recall
 
-上一段留下的记录与共享现场（git、PR、Linear Issue、事故记录）都是权威输入。读它，不重做它。会话压缩后续接、离开几天回看或需要跨会话召回“我之前做到哪了”，都按本剧本。
+Records left by prior sessions and shared ground truth (git, PRs, Linear Issues, incident logs) are authoritative inputs. Read them — do not redo them. Use this playbook after session compaction, returning after days away, or recalling "where did I leave off" across sessions.
 
-1. **锁定范围**。明确时间窗（默认最近 7 天）、主题与当前工作区（绝不跨项目读无关私人对话）；若用户已给完整状态简报，直接沿用跳过挖掘。
-2. **找记录并扫共享现场**。
-   - **本地会话与树**：按 `git-worktree` 第 4 节读 `ls` 和 wip 正文；读取当前项目的会话记录与压缩摘要（按真实修改时间排序，长记录先读尾部再用 grep 找决策点，大段交给只读子代理只收摘要）。
-   - **共享现场（点名具体功能/文件/缺陷时默认必扫）**：同步查 `git log` / `gh pr list` / Linear Issue 历史评论与回退记录，防止只看个人聊天漏掉别人修过或回滚过的坑。
-3. **对着活状态核验**。对挖出来的分支、PR 和票号，用 `git` / `gh` / tracker 读回真实当前状态，不轻信旧对话自述。
-4. **对比已做和计划，点名恢复点**。不重跑上一段已确认的复现，不重做已完成部分；交付前按 `principle-prove-it-works` 在真实产物上核对继承来的“已通过”。
-5. **把剩下的工作路由到对应剧本或 Skill**，接着做。
+1. **Lock the scope.** Define the time window (default: last 7 days), topic, and current workspace (never read unrelated private chats across projects); if the user already gave a complete status brief, use it directly and skip mining.
+2. **Find records and sweep shared ground truth.**
+   - **Local sessions and worktrees**: read `ls` and `wip:` bodies per `git-worktree` section 4; read this project's session logs and compaction summaries (sorted by true mtime; for long logs read the tail first then grep for decision points; delegate large chunks to a Read-Only Subagent and receive summaries only).
+   - **Shared ground truth (mandatory when a specific feature, file, or bug is named)**: check `git log` / `gh pr list` / Linear Issue comment history and revert records in parallel, so reading only personal chats never misses fixes or reverts made by others.
+3. **Verify against live state.** For every discovered branch, PR, and ticket ID, Read-Back true current state via `git` / `gh` / tracker rather than trusting stale conversation claims.
+4. **Compare done vs. planned and name the resume point.** Do not re-run repros already confirmed in the previous session, and do not redo finished work; before delivery, verify inherited "already passed" claims on the real artifact per `principle-prove-it-works`.
+5. **Route remaining work to the matching playbook or Skill** and continue.
 
-## 紧致简报格式（超过一屏先砍细节、不砍线索）
+## Compact Brief Format (Trim Details Before Leads When Over One Screen)
 
-- **总览（≤5 条）**：这件事是什么、现在卡在哪。
-- **线索清单（每条一行，必带状态标签）**：`[merged #N]`、`[open PR #N]`、`[in flight <branch>]`、`[verified, uncommitted]`、`[reverted #N]`、`[planned, not started]`。
-- **反复出现的问题（≤5 条）**：含已尝试但未成立或被回滚的修复，避免重踩旧坑。
-- **下一步**：唯一最有价值的具体恢复动作。
+- **Overview (≤5 bullets)**: what this is and where it is blocked.
+- **Lead list (one line each, mandatory status tag)**: `[merged #N]`, `[open PR #N]`, `[in flight <branch>]`, `[verified, uncommitted]`, `[reverted #N]`, `[planned, not started]`.
+- **Recurring issues (≤5 bullets)**: include attempted fixes that failed or were reverted to avoid stepping into old traps.
+- **Next step**: the single highest-value concrete resume action.

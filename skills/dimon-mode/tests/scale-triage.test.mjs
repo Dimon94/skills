@@ -13,13 +13,13 @@ function section(markdown, heading) {
 }
 
 const dimon = read('../SKILL.md');
-const triage = section(dimon, '### 判定规模');
-const ruleLine = /^- ([①②③]) (.+?)。写入 `(scope:[\w-]+)`，走 \[[^\]]+\]\(([^)]+)\)。/gm;
+const triage = section(dimon, '### Scope Triage');
+const ruleLine = /^- ([①②③]) (.+?)\. Apply `(scope:[\w-]+)` and follow \[[^\]]+\]\(([^)]+)\)\./gm;
 const conditions = [
-  [/^已有行为偏离已承诺的预期（[^）]+），且能写出复现步骤$/, task => task.regression && task.reproducible],
-  [/^新需求只有一个可检查结果（谁 · 入口 · 做什么 · 看到什么），不新增跨 Module Interface 或共享状态，也不需要业务决定$/,
+  [/^Existing behavior deviates from a promised expectation \([^)]+\) and reproduction steps can be written$/, task => task.regression && task.reproducible],
+  [/^New requirement has a single checkable outcome \(who · entrypoint · action · observable result\), adds no cross-module interface or shared state, and needs no business decision$/,
     task => task.newRequest && task.results === 1 && !task.crossModule && !task.sharedState && !task.businessDecision],
-  [/^其余任务$/, () => true],
+  [/^Everything else$/, () => true],
 ];
 
 function classify(markdown, task) {
@@ -48,37 +48,37 @@ for (const [name, task, expected] of scenarios) {
 
 test('S14 判定顺序、标签读回和改线', () => {
   assert.deepEqual([...triage.matchAll(ruleLine)].map(([, hit]) => hit), ['①', '②', '③']);
-  assert.match(dimon, /任务进来判规模[^\n]+\]\(#判定规模\)/);
-  assert.match(triage, /先中先停/);
-  assert.match(triage, /写入 Issue[^\n]+读回[^\n]+回复写出命中的条目/);
-  assert.match(triage, /判不准[^\n]+推荐[^\n]+问用户/);
-  assert.match(triage, /用户改标签[^\n]+改线/);
-  assert.match(triage, /多个可单独上线的部分[^\n]+to-epic/);
+  assert.match(dimon, /Triage incoming task scope[^\n]+\]\(#scope-triage\)/);
+  assert.match(triage, /stop at the first match/);
+  assert.match(triage, /Write the scope label to the Issue and Read-Back[^\n]+State the matched item/);
+  assert.match(triage, /If uncertain[^\n]+recommendation[^\n]+ask the user/);
+  assert.match(triage, /changes the label[^\n]+switch routes/);
+  assert.match(triage, /multiple independently shippable parts[^\n]+to-epic/);
 });
 
 test('S15 实现越界时停止并升级到 MMF', () => {
-  const upgrade = triage.split('\n').find(line => line.startsWith('实现中，')) ?? '';
-  assert.match(upgrade, /`scope:small` 或 `scope:bug`/);
-  assert.match(upgrade, /第二个可检查结果、新的跨 Module Interface 或需要业务决定/);
-  assert.match(upgrade, /改变已承诺的预期[^\n]+停止实现[^\n]+改为 `scope:mmf` 并读回/);
-  assert.match(upgrade, /下一步给出 `\/to-spec <Issue>`[^\n]+该分支不走变更预览/);
+  const upgrade = triage.split('\n').find(line => line.startsWith('During implementation,')) ?? '';
+  assert.match(upgrade, /`scope:small` or `scope:bug`/);
+  assert.match(upgrade, /second checkable outcome, a new cross-module interface, or a business decision/);
+  assert.match(upgrade, /changing a promised expectation[^\n]+stop immediately[^\n]+`scope:mmf` and Read-Back/);
+  assert.match(upgrade, /`\/to-spec <Issue>`[^\n]+skip the change preview on this branch/);
 });
 
 test('小需求剧本按 Issue 从实现走到合入前预览', () => {
   const playbook = '../playbooks/small-change.md';
   assert.ok(existsSync(new URL(playbook, import.meta.url)), '缺少 small-change 剧本');
   const markdown = read(playbook);
-  assert.match(markdown, /Issue 即票[^\n]+不写 Spec[^\n]+不做事前预览/);
-  assert.match(markdown, /^1\. .*bdd.*公开入口.*先红后绿/m);
-  assert.match(markdown, /^2\. .*逐项自检.*#判定规模/m);
-  assert.match(markdown, /^3\. 合入前.*spec-preview.*`delta`.*生成变更预览.*closeout\.md#预览门.*等用户确认/m);
+  assert.match(markdown, /The Issue is the ticket[^\n]+no Spec, no upfront preview/);
+  assert.match(markdown, /^1\. .*bdd.*red-then-green at the public entrypoint/m);
+  assert.match(markdown, /^2\. .*Self-check item by item.*#scope-triage/m);
+  assert.match(markdown, /^3\. Before integrating.*spec-preview.*`delta`.*closeout\.md#preview-gate/m);
 });
 
 test('Herdr 的 small 入队复用 bugfix 并引用 dimon-mode', () => {
   const autopilot = read('../../herdr-autopilot/SKILL.md');
-  const enqueue = section(autopilot, '### 2. 新需求或 Bug 入队（仅当用户给出新任务时）');
-  assert.match(enqueue, /^\| `small` \| `bugfix` \| .*\/dimon-mode .*「判定规模」.*scope:small.*playbooks\/small-change\.md/m);
-  assert.match(enqueue, /\.\.\/dimon-mode\/SKILL\.md#判定规模/);
+  const enqueue = section(autopilot, '### 2. Enqueue New Work or Bugs (only when the user provides a new task)');
+  assert.match(enqueue, /^\| `small` \| `bugfix` \| .*\/dimon-mode .*scope:small.*playbooks\/small-change\.md/m);
+  assert.match(enqueue, /\.\.\/dimon-mode\/SKILL\.md#scope-triage/);
   assert.doesNotMatch(autopilot, /[①②③]|scope:bug/);
 });
 

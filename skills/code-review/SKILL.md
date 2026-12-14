@@ -5,46 +5,46 @@ description: "Two-axis diff review (Spec + conditional Standards) since a fixed 
 
 # Code Review
 
-承担 MMF 收口的**独立验真者（Independent Verifier，作者/裁判分离，ADR 0026）**职责：在真实运行环境执行 `parent vs head` 探索式用户验收（纯库/无交互项目降级为真实公开 API 实证）+ 1 轮 P0/P1 关键缺陷把关，取代围绕散文 Spec 抠字眼的重型双轴反复审查。保留 ADR 0025 增量复审、必需检查前置与连续 2 轮 `block` 停审；当调用方显式要求双轴或 Spec 带 `Preview:` 锁行时兼容保留双轴并行输出。
+Fulfill the **Independent Verifier** role (author/judge separation, ADR 0026) for closing out an MMF: run exploratory `parent vs head` user acceptance in a real runtime environment (degrading to real public API verification for pure libraries/headless projects) plus one round of P0/P1 critical-defect gating, replacing heavy repetitive two-axis reviews over Prose specs. Retain ADR 0025 Interdiff Review, pre-run Required Checks, and stopping after 2 consecutive `block` rounds; keep parallel two-axis output for compatibility when the caller explicitly requests both axes or when the Spec contains a `Preview:` lock line.
 
-## 1. 锁定基线、机械门禁前置与真实环境 `parent vs head` 验收
+## 1. Pin Baseline, Pre-Run Mechanical Gates, and Real-Environment `parent vs head` Verification
 
-1. 确定 fixed point（`parent` / `main` / commit SHA；未指定则询问），核验 `git rev-parse <fixed-point>` 有效且 diff 非空。
-2. 统一捕获范围：`git diff --merge-base <fixed-point>` + `git ls-files --others --exclude-standard` + `git log <fixed-point>..HEAD --oneline`。调用方提供 Review Evidence Bundle 时，核验 fixed point、HEAD 与路径清单后复用。
-3. 先跑项目 canonical CI / lint / 类型 / 必需检查（调用方已跑且 HEAD 未变时直接引用）。机械检查失败直接退回调用方修复，不派独立验真者。
-4. **独立验真（`parent vs head` 探索式实证）**：由未参与本 MMF 编写的独立子代理对照 `Done Means` 与 BDD 场景，在真实运行环境（应用/浏览器/CLI，纯库降级为真实公开 API）实测 `parent` 与 `head` 的行为差异，确认核心路径、边界反例与回归风险，不采信作者口头自述。**代码优先**：Spec 是给人看的，对 Agent 而言代码与可执行验收是唯一实现真相；若 Spec 散文与代码冲突且真实运行证明代码行为正确，以代码为准并将 Spec 措辞标为过期/待同步（不判 P0/P1 阻断正确实现）。
+1. Pin the fixed point (`parent` / `main` / commit SHA; ask if unspecified). Verify `git rev-parse <fixed-point>` resolves and the diff is non-empty.
+2. Capture unified scope: `git diff --merge-base <fixed-point>` + `git ls-files --others --exclude-standard` + `git log <fixed-point>..HEAD --oneline`. If the caller supplies a Review Evidence Bundle, verify fixed point, HEAD, and file list before reusing it.
+3. Run the project's canonical CI / lint / typecheck / Required Checks first (cite existing results if the caller already ran them and HEAD is unchanged). If mechanical checks fail, return directly to the caller to fix; do not dispatch the Independent Verifier.
+4. **Independent verification (`parent vs head` exploratory evidence)**: Have an independent Subagent who did not author this MMF test behavioral differences between `parent` and `head` in a real runtime environment (app/browser/CLI, or real public APIs for pure libraries) against `Done Means` and BDD Scenarios. Verify core paths, boundary counterexamples, and regression risks; do not trust author self-reports. **Code first**: Specs are for humans; for agents, code and executable acceptance tests are the sole implementation truth. If Spec Prose conflicts with code and real execution proves the code behavior is right, treat code as truth and flag the Spec wording as stale/needs-sync (do not raise a blocking P0/P1 against a correct implementation).
 
-完成条件：基线有效、diff 非空、项目机械门禁已绿，独立验真者已基于真实运行输出给出 `parent vs head` 实证。
+Exit criteria: valid baseline, non-empty diff, green mechanical gates, and `parent vs head` evidence from the Independent Verifier based on real runtime output.
 
-## 2. 确定两轴输入与按需专项
+## 2. Identify Two-Axis Inputs and On-Demand Modules
 
-- **Spec 来源**（按序查找）：① commit message 里的 issue 引用；② 用户传入路径；③ `docs/`、`specs/` 或 `.scratch/` 下匹配分支/功能的文件；④ 仍缺失则询问用户，确认无 Spec 时跳过 Spec 轴并注明 `Spec: skipped`。
-- **Standards 来源**：收集仓内规范文档（含 `CODING_STANDARDS.md`、`CONTRIBUTING.md`、相关 `AGENTS.md`）。仅当 diff 触及**权限、数据外泄、持久状态/schema 或外部合同**且无机械检查/形式验证覆盖，或用户点名 OCR native 时才启用 Standards 轴；否则写 `Standards: skipped` 及理由。
-- **按需扩展**（仅命中条件时读取）：
-  - diff 含应用代码（非纯 Markdown）或用户点名 OCR native → 读 [references/ocr.md](references/ocr.md)。
-  - Spec Dependencies 含 `Preview:` 锁定行 → 读 [references/preview-verdicts.md](references/preview-verdicts.md)。
+- **Spec source** (search in order): (1) issue references in commit messages; (2) path passed by the user; (3) file under `docs/`, `specs/`, or `.scratch/` matching the branch or feature; (4) ask the user if still missing. If confirmed absent, skip the Spec axis and note `Spec: skipped`.
+- **Standards source**: Collect repo standard docs (including `CODING_STANDARDS.md`, `CONTRIBUTING.md`, relevant `AGENTS.md`). Enable the Standards axis only when the diff touches **permissions, data exfiltration, persistent state/schema, or external contracts** without mechanical check or formal verification coverage, or when the user explicitly requests OCR native; otherwise write `Standards: skipped` with the reason.
+- **On-demand modules** (read only when triggered):
+  - Diff contains application code (non-Markdown) or user explicitly requests OCR native -> read [references/ocr.md](references/ocr.md).
+  - Spec Dependencies contain a `Preview:` lock line -> read [references/preview-verdicts.md](references/preview-verdicts.md).
 
-## 3. 并行派发子代理
+## 3. Dispatch Subagents in Parallel
 
-前台同时启动启用的轴，向子代理提供统一 diff 命令、commit 列表、对应输入与按需扩展产物。
+Launch enabled axes together in the foreground, passing each Subagent the unified diff commands, commit list, axis inputs, and any on-demand artifacts.
 
-- **Standards brief**：聚焦 P0/P1，追踪主路径、权限、持久状态与外部合同，跳过工具/lint 已强制的项以及品味/命名建议。每找到一类问题顺查 diff 中同类。报告引用违反的规范文件与规则。P0/P1 不限字数，其余 ≤200 字。
-- **Spec brief**：聚焦 P0/P1，报告三类缺陷：(a) 遗漏或部分实现的需求；(b) 改变外部可观察行为的计划外改动；(c) 看似实现但行为错误。每条引用 Spec 原句并顺查同类。审查前先读 Spec 或合同声明的威胁模型与适用边界；超出边界的对抗场景最高记 P2，不得标 P0/P1 阻断。Spec 措辞本身容许两种不同可观察行为时，不判实现对错，列为「Spec 缺口」并给出两种读法。P0/P1 不限字数，其余 ≤200 字。
+- **Standards brief**: Focus on P0/P1. Trace critical paths, permissions, persistent state, and external contracts; skip anything tooling/lint already enforces as well as taste/naming nits. Whenever you find one issue class, scan the diff for siblings. Cite the violated standard file and rule. No word limit for P0/P1; <=200 words for everything else.
+- **Spec brief**: Focus on P0/P1. Report three defect classes: (a) missing or partially implemented requirements; (b) unplanned changes that alter externally observable behavior; (c) requirements that appear implemented but behave wrongly. Quote the exact Spec line and scan for siblings. Before reviewing, read the threat model and applicability boundary declared in the Spec or contract; adversarial scenarios outside that boundary are capped at P2 and must not block as P0/P1. When Spec wording itself permits two distinct observable behaviors, do not judge the implementation wrong; list it as a "Spec Gap" with both readings. No word limit for P0/P1; <=200 words for everything else.
 
-两份 brief 共同要求：一次报全，不在第一个 P0/P1 处停；同一根因的多个输入归为一条等价类 finding，写明覆盖的输入范围和缺的判定维度，附一个代表反例。每条 finding 按下节标 P0–P3、写触发场景与可观察影响；**P0/P1 必须附可跑反例**（三选一：当前代码上失败的测试/命令；Spec 原文 + 具体输入与实际输出；密钥/数据外泄的 `file:line`），给不出反例降为 P2 或写 Unknown；先在 fixed point 核对是否为基线已有问题。
+Shared requirements for both briefs: report everything in one pass without stopping at the first P0/P1; group multiple inputs sharing the same Root Cause into one equivalence-class finding stating the covered input range, missing decision dimension, and one representative counterexample. Assign P0-P3 per the section below with trigger scenario and observable impact. **Every P0/P1 must include a runnable counterexample** (one of: failing test/command on current code; Spec quote + concrete input and actual output; `file:line` for secret/data leak). Without a counterexample, downgrade to P2 or mark `Unknown`. Always check at the fixed point first to determine whether the issue is pre-existing in the baseline.
 
-## 4. 汇总与判定
+## 4. Aggregate and Issue Verdict
 
-按 `## Standards` 与 `## Spec` 并排输出，保持两轴独立、不合并重排。末行给出每轴摘要：`verdict`（存在未解决 P0/P1 为 `BLOCK`，否则 `PASS`）、各级别数量与该轴最严重项（若跑了 OCR 再附一行 OCR 摘要）。验证缺口与 Spec 缺口记入报告，不改 verdict。审查中断、超时或缺失 verdict 按未完成处理，重跑同一轮。
+Output `## Standards` and `## Spec` side by side without merging or reranking. End with a summary line per axis: `verdict` (`BLOCK` if any unresolved P0/P1 exists, otherwise `PASS`), counts per severity, and the worst item on that axis (plus an OCR summary line if OCR ran). Record verification gaps and Spec gaps in the report without altering the verdict. Treat interrupted, timed-out, or verdict-less reviews as incomplete and rerun the same round.
 
-## 严重度与轮次
+## Severity and Rounds
 
-目标项目质量规范有定义时沿用项目定义，否则按此分级（由审查者定级，实现者不得降级）：
+Follow the target project's quality standards when defined; otherwise use this scale (set by the reviewer; implementers may not downgrade):
 
-- **P0**：不可逆数据损坏、严重安全漏洞或全面不可用。
-- **P1**：主路径必然失败、权限绕过、持久状态污染或外部合同破坏。
-- **P2**：特定条件出错、恢复失败、明显性能回归或高扩散维护风险（交调用方登记 issue，不阻断）。
-- **P3**：局部清晰度或一致性问题，当前不破坏行为（仅留报告，不阻断）。
+- **P0**: Irreversible data corruption, severe security vulnerability, or total unavailability.
+- **P1**: Deterministic failure on the critical path, permission bypass, persistent state corruption, or external contract breakage.
+- **P2**: Conditional bug, recovery failure, clear performance regression, or high-blast-radius maintenance risk (hand to caller to file an issue; non-blocking).
+- **P3**: Local clarity or consistency issue that does not break current behavior (keep in report only; non-blocking).
 
-- **基线规则**：fixed point 已存在的问题记为 P2 并标「基线已有，原级 P0/P1」；若本次 diff 复制了它或让新入口走到它，按原级处理；无法核对时按本次引入处理。
-- **整段一轮，修复只审增量**：审查单位为整个 MMF，每轴首轮审整段并一次报全。修复后只做增量复审：审上轮 head 到新 head 的差异，核对上轮反例及同类是否关闭（见 ADR 0025）；同一 head 不重复审。处置审查意见与自动化评论时，按 [bugbot-triage.md](../dimon-mode/references/bugbot-triage.md) 分流为 `fix`（合并一波 push）、`dismiss`（附源码/实测反证关闭）或 `ask`（高风险/歧义升级人类）。反例改不绿时停止交付，运行 `postmortem` 与 `retro`。
+- **Baseline rule**: Issues already present at the fixed point are rated P2 and labeled `pre-existing in baseline, original severity P0/P1`. If this diff copies the issue or routes a new entry point through it, keep the original severity; if unverifiable, treat as introduced by this diff.
+- **One full round per MMF, interdiff only after fixes**: The review unit is the entire MMF; each axis reviews the whole change in round 1 and reports all findings at once. After fixes, run Interdiff Review only: inspect the delta from the prior head to the new head and verify prior counterexamples and sibling issues are closed (see ADR 0025); never re-review the same head. When handling review comments and automated bot feedback, Triage via [bugbot-triage.md](../dimon-mode/references/bugbot-triage.md) into `fix` (batch into one push), `dismiss` (close with source/runtime counter-evidence), or `ask` (escalate high-risk/ambiguous items to a human). If counterexamples still fail to turn green, stop delivery and run `postmortem` and `retro`.

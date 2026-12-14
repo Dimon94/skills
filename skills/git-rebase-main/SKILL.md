@@ -6,65 +6,55 @@ disable-model-invocation: false
 
 # Git Rebase Main
 
-以线性历史把当前任务合入本地 `main`，再完成收尾。代码集成只在本地执行；Issue 与远端
-源分支按 [收尾合同](references/closeout.md) 处理，目标分支不 fetch、不 push。
+Merge the current task into local `main` with a linear history, then complete closeout. Code integration runs locally only; handle issues and remote source branches per the [Merge Closeout Contract](references/closeout.md), and never fetch or push the target branch.
 
-## 1. 绑定任务
+## 1. Bind the Task
 
-记录仓库、源分支与 HEAD、主工作区、`main` 所在工作树、直接 Issue、验收标准，以及本次
-可回收的任务工作树。按 [收尾合同](references/closeout.md) 第 1 步固定远端源 HEAD；
-用 `git worktree list --porcelain` 核对路径与分支。源分支为 detached HEAD 或 Issue
-对应关系不明时先补齐身份。Issue 确实不存在则记 `none`，不为收尾建票。
+Record the repository, source branch and HEAD, Main Worktree, the worktree holding `main`, direct issues, acceptance criteria, and any reclaimable Task Worktree for this run. Pin the remote source HEAD per step 1 of the [Merge Closeout Contract](references/closeout.md); verify paths and branches with `git worktree list --porcelain`. Resolve identity first if the source branch is detached HEAD or issue mapping is unclear. If no issue exists, record `none`—do not create a ticket just for closeout.
 
-先读项目 AGENTS.md 的合回规则。规则写明 main 只经 PR/MR 前进时，不合入本地 `main`：报告冲突，
-改用 `git-push-pr`。本地合入会让 `main` 领先远端，之后每次 PR 收尾都会在快进时 `BLOCKED`。
+Read the project's `AGENTS.md` merge rules first. If `main` advances only via PR/MR, do not merge into local `main`: report the conflict and switch to `git-push-pr`. Merging locally puts `main` ahead of remote and causes every subsequent PR closeout to fail fast-forward as `BLOCKED`.
 
-完成标准：每个收尾对象都有明确身份与归属；授权范围沿用收尾合同。
+Done when: every closeout object has an explicit identity and ownership; authorization scope follows the closeout contract.
 
-## 2. 提交任务改动
+## 2. Commit Task Changes
 
-本 Skill 只从任务分支合入。当前分支是 `main`，或 `main` 工作树有本任务的改动时，先按
-`git-worktree` 第 2 节把改动搬进任务树，之后在任务树里执行本 Skill。
+This skill merges from a task branch only. If the current branch is `main`, or the `main` worktree contains changes belonging to this task, move those changes into a Task Worktree per section 2 of `git-worktree`, then run this skill from the Task Worktree.
 
-任务树有改动时调用 `git-commit`，只提交已验证且属于本任务的路径。无关改动
-保留原位；它们阻止 rebase 或回收时报告 `BLOCKED`，不用提交或清理它们来凑 clean。
+When the Task Worktree has changes, invoke `git-commit` to commit only verified paths belonging to this task. Leave unrelated changes in place; if they block rebase or reclamation, report `BLOCKED` instead of committing or discarding them to force a clean tree.
 
-完成标准：当前分支是任务分支，待合入改动已在任务分支提交，最小验证通过，源分支与 HEAD 已记录。
+Done when: the current branch is the task branch, changes to merge are committed on it, minimal verification passes, and the source branch and HEAD are recorded.
 
-## 3. 核对 main 工作树
+## 3. Verify the Main Worktree
 
-`main` 工作树里其他作者或其他任务的改动按 `git-worktree` 第 2 节留在原位并报告给用户；
-它们阻止第 5 步快进时报告 `BLOCKED`。
+Leave changes by other authors or tasks in the `main` worktree untouched and report them to the user per section 2 of `git-worktree`; if they block fast-forward in step 5, report `BLOCKED`.
 
-完成标准：`main` 工作树不含本任务改动，`main` 的基点已固定，集成不吸收无关改动。
+Done when: the `main` worktree has no changes belonging to this task, the `main` base commit is pinned, and integration absorbs no unrelated changes.
 
 ## 4. Rebase
 
-执行 `git rebase main`。遇真实冲突先核对双方原意再解 hunk，保持任务现场，
-不自行 `--abort`。Rebase 后重跑该任务的最小验证并记录新的源分支 HEAD。
+Run `git rebase main`. On a real conflict, verify both sides' intent before resolving hunks, preserve the task state, and never `--abort` unilaterally. After rebasing, rerun the task's minimal verification and record the new source branch HEAD.
 
-完成标准：rebase 完成，验证通过，`main` 是源分支 HEAD 的祖先。
+Done when: rebase finishes, verification passes, and `main` is an ancestor of the source branch HEAD.
 
-## 5. 快进 main
+## 5. Fast-Forward main
 
-快进前执行[预览门](references/closeout.md#预览门)，满足当前分支的确认条件后再合入。
+Before fast-forwarding, run the [Preview Gate](references/closeout.md#preview-gate) and satisfy the confirmation criteria for the current branch.
 
-- `main` 已在工作树检出：在该树执行 `git merge --ff-only <source-head>`，使用已验证的固定 SHA。
-- `main` 未在任何树检出：核对旧 `main` 是源 HEAD 的祖先，再用
-  `git update-ref refs/heads/main <source-head> <old-main-head>` 推进；回到主工作区检出 `main`。
+- `main` is checked out in a worktree: run `git merge --ff-only <source-head>` in that worktree using the verified pinned SHA.
+- `main` is not checked out anywhere: verify the old `main` is an ancestor of the source HEAD, advance it with `git update-ref refs/heads/main <source-head> <old-main-head>`, then return to the Main Worktree and check out `main`.
 
-快进或旧 SHA 核对失败时报告 `BLOCKED`，保留现场。
+If fast-forward or the old SHA check fails, report `BLOCKED` and preserve the current state.
 
-完成标准：本地 `main` 包含已验证的源 HEAD，主工作区位于 `main`。
+Done when: local `main` contains the verified source HEAD and the Main Worktree is on `main`.
 
-## 6. 验证并收尾
+## 6. Verify and Close Out
 
-在 `main` 上运行最小 post-merge check。通过后按[预览门](references/closeout.md#预览门)核验附件并清理缓存。
-随后按[收尾合同](references/closeout.md)关闭直接 Issue，回收任务工作树，删除源分支并逐项读回。
+Run the minimal post-merge check on `main`. Once it passes, verify preview attachments and clean local caches per the [Preview Gate](references/closeout.md#preview-gate).
+Then follow the [Merge Closeout Contract](references/closeout.md) to close direct issues, reclaim the Task Worktree, delete the source branch, and perform per-item Read-Back.
 
-完成标准：`main` 验证通过，收尾合同返回 `COMPLETE`。
+Done when: verification on `main` passes and the closeout contract returns `COMPLETE`.
 
-## 7. 报告
+## 7. Report
 
-报告新 `main` HEAD、合入提交、任务改动的提交位置，以及收尾合同要求的逐项结果。
-合入成功但仍有待关闭或待清理对象时报告 `BLOCKED`，列出恢复动作。
+Report the new `main` HEAD, merged commits, where task changes were committed, and every item required by the closeout contract.
+If the merge succeeded but items remain open or unreclaimed, report `BLOCKED` and list the recovery actions.

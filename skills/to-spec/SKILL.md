@@ -6,92 +6,92 @@ disable-model-invocation: true
 
 This skill takes the current conversation context and codebase understanding and produces a spec. Do NOT interview the user; just synthesize what you already know.
 
-**代码优先原则**：Spec 是给人看的极薄协同契约（只锁定问题、可执行 `Done Means`、公开入口 BDD 场景与阻塞边），对 Agent 而言**代码与可执行验收才是唯一实现真相**；当 Spec 散文与真实代码冲突且运行验证证明代码正确时，以代码为准并标记 Spec 过期，不把散文措辞凌驾于代码事实之上。
+**Code-first principle**: A Spec is a thin coordination contract for humans (locking down only the problem, executable `Done Means`, public-entry BDD Scenarios, and blocking edges). For agents, **code and executable acceptance tests are the sole implementation truth**; when Spec Prose conflicts with real code and runtime verification proves the code is right, treat code as truth and mark the Spec stale rather than putting Prose wording above code reality.
 
 ## Process
 
-1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect accepted ADRs in the area you're touching (不把单票或 Spec 实现规格另立 ADR；确需立 ADR 先过 [adr-gate](../dimon-mode/references/adr-gate.md)). 按运行时目录定位并完整读取 `codebase-design/SKILL.md`，结合项目目标（含所属 Epic 目标与系统演进方向）评估触及的 Module、Interface、Depth 与 Seam；依赖缺失时点名路径和受影响决定，把 Spec 标为未就绪。MMF 来自 Epic 时，按 Epic Issue 链接与 MMF 标识读回已确认范围、决定、`Blocked by` 和下游候选，写进 Spec。先查同一标识的已发布 Spec；已有坐标就复用。新建 Epic 下的 Spec 由持有 Epic claim 的交付 coordinator 派发唯一工作项。用户直接给 Epic 和 MMF 时，从该 Epic 的交付入口接续，复用同一认领与依赖 gate。
+1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain glossary vocabulary throughout the spec, and respect accepted ADRs in the area you're touching (do not write separate ADRs for single tickets or Spec implementation details; pass [adr-gate](../dimon-mode/references/adr-gate.md) first if an ADR is genuinely needed). Locate and read `codebase-design/SKILL.md` in full from the runtime directory, and evaluate touched Modules, Interfaces, Depth, and Seams against project goals (including parent Epic goals and system direction); when dependencies are missing, name the paths and affected decisions and mark the Spec unready. When the MMF comes from an Epic, read back confirmed scope, decisions, `Blocked by`, and downstream candidates via the Epic Issue link and MMF ID, and carry them into the Spec. Check for an existing published Spec with the same ID first and reuse its coordinates if found. Creating a new Spec under an Epic is dispatched as a unique work item by the delivery coordinator holding the Epic claim. When the user supplies an Epic and MMF directly, resume from that Epic's delivery entry point using the same claim and dependency gate.
 
-2. 判定 MMF。Spec 描述一个 MMF：验收、合入与上线的单位，对应一个 MR。用两个问题判定需求：切成两半，存在一种切法让每半都能单独上线且单独有人用吗；整体单独上线有人用吗。结果取其一：
-   - 切得开 → 多个 MMF：停下，以 `NEXT: to-epic <理由>` 交回调用方（独立调用时请用户运行 `/to-epic`），列出已识别的 MMF 候选及各自的用户结果。
-   - 切不开，且整体单独上线有人用 → 正好一个 MMF：继续。
-   - 整体单独上线没人用 → 不足一个 MMF：停下，以 `NEXT: blocked-human <理由>` 交回调用方，说明它是某个 MMF 里的 ticket，点名所属 MMF；不知道写 Unknown。
-   完成条件：结果是三者之一，两个问题各有答案和依据。
+2. **Classify the MMF.** A Spec describes one MMF—the unit of acceptance, merge, and release, mapping to one MR. Answer two questions: if split in half, is there a cut where each half can ship independently and be useful on its own; and can the whole ship independently and be useful on its own? Pick one outcome:
+   - Splittable -> multiple MMFs: stop and return `NEXT: to-epic <reason>` to the caller (when invoked standalone, ask the user to run `/to-epic`), listing the identified MMF candidates and their user outcomes.
+   - Indivisible, and ships usefully as a whole -> exactly one MMF: continue.
+   - Cannot ship usefully on its own -> less than one MMF: stop and return `NEXT: blocked-human <reason>` to the caller, explaining it is a ticket inside some MMF and naming that MMF (or `Unknown` if unclear).
+   Exit criteria: one of the three outcomes selected, with explicit answers and rationale for both questions.
 
-3. 按需判定重型附件（遵循 repo://docs/adr/0026-control-execution-plane-and-gates.md 的**弹性 Spec** 原则，不为纯工程或完成谓词客观可判的 MMF 强加文档与预览税）：
-   - **默认必填项**：问题与目标（`## Problem Statement`）、可执行完成谓词（`## Done Means`，至少一条 `done means ...`）、公开入口 **BDD 场景**（`## Testing Decisions`）及依赖/仓库归属（`## Dependencies`）。
-   - **按需挂载 `## Business Flow` + `/statechart`**：仅当行为状态跨越步骤或时间留存，或者包含失败重试、审批、取消、不可逆副作用时挂载状态图；否则省略本节（存量 9 节 Spec 可写 `N/A` 与理由）。命中 TLA+ 适用范围时，把状态和 R 写成 TLA+ 模型（每条 R 一个 `INVARIANT`，动作集须包含外部参与方在任意步骤间修改共享状态），请用户运行 `/statechart`：用生成的图替换手画图，报告里每条违规路径要么改设计，要么补成 Testing Decisions 场景。
-   - **按需挂载判定表**：仅当某条规则的结果取决于多维输入组合时，在 `## Testing Decisions` 场景表后补判定表与有界穷举检查。
-   - **按需挂载 UI 原型与视觉确认**：仅当本 MMF 存在 UI 改动时挂载；先按 [prototype/UI.md](../prototype/UI.md) 定方向与结构变体，再经 `smyw` 视觉审阅与品味确认（需要旧双锁门禁时沿用 `spec-preview`）。纯后端、CLI、协议或重构 MMF 跳过 UI 预览与双锁。
+3. **Select optional heavy attachments on demand** (per the **Elastic Spec** principle in `repo://docs/adr/0026-control-execution-plane-and-gates.md`—never impose documentation or preview tax on pure engineering MMFs or MMFs with objective completion predicates):
+   - **Always required**: problem and goal (`## Problem Statement`), executable completion predicate (`## Done Means`, at least one `done means ...`), public-entry **BDD Scenarios** (`## Testing Decisions`), and dependencies/repo ownership (`## Dependencies`).
+   - **Optional `## Business Flow` + `/statechart`**: Attach a state diagram only when behavioral state persists across steps or time, or involves failure retries, approvals, cancellation, or irreversible side effects; otherwise omit this section (legacy 9-section Specs may write `N/A` with rationale). When TLA+ scope applies, model states and rules `R` in TLA+ (one `INVARIANT` per `R`; action set must include external actors mutating shared state between any steps) and ask the user to run `/statechart`: replace hand-drawn diagrams with the generated diagram, and for every violation trace either fix the design or add it as a `Testing Decisions` scenario.
+   - **Optional Decision Table**: Attach a Decision Table and Bounded Exhaustive Checking after the `## Testing Decisions` scenario table only when a rule's outcome depends on multi-dimensional input combinations.
+   - **Optional UI prototype and visual confirmation**: Attach only when this MMF includes UI changes; use [prototype/UI.md](../prototype/UI.md) to settle direction and structural variants, then confirm visuals and taste via `smyw` (use `spec-preview` when the legacy dual-lock gate is required). Skip UI preview and dual-lock for pure backend, CLI, protocol, or refactor MMFs.
 
-   TLA+ 适用范围（**按每条 R 单独判定**，不按整个功能一刀切；三条同时满足才建模）：
-   - 正确性取决于步骤先后：有两个以上参与方或进程交错，或有失败、重试、超时、崩溃后恢复，同一结果可由不同顺序到达。
-   - 违反的代价是 P0/P1：重复副作用、状态丢失或卡死、不可逆写错。
-   - 状态能在小界内穷举（每个变量几个取值、几步之内），建模花费不超过一轮审查成本的 3 倍。
+   TLA+ applicability (**evaluate per rule `R` individually**, never blanket per feature; model only when all three hold):
+   - Correctness depends on step ordering: 2+ actors or processes interleave, or failure/retry/timeout/crash-recovery allows reaching the same state via different orders.
+   - Violation severity is P0/P1: duplicate side effects, lost or stuck state, irreversible miswrite.
+   - State space is exhaustively checkable within small bounds (a few values per variable, a few steps), and modeling cost is at most 3x one review round.
 
-   不适用：单步输入的组合分类（用判定表）、界面布局与文案、只有一条线性路径的流程、数值与算法正确性（用性质测试）、纯 CRUD。
+   Not applicable: single-step input classification (use Decision Table), UI layout and copy, linear single-path flows, numerical/algorithmic correctness (use property tests), pure CRUD.
 
-4. 按 [bdd](../bdd/SKILL.md) 把业务决定写成有独立来源的 Given / When / Then 场景。覆盖每条 T/R，也覆盖已决定的失败、重试和跨步骤不变量。同一场景可同时覆盖转移与规则。在能观察全部结果的公开 Seam 上选检查，写出复用、补强或待裁决的理由。
+4. Write business decisions as independently sourced Given / When / Then scenarios per [bdd](../bdd/SKILL.md). Cover every `T`/`R` plus decided failure, retry, and cross-step Invariants. A single scenario may cover both transitions and rules. Select checks on public Seams that observe all outcomes, stating rationale for reusing, strengthening, or deferring decisions.
 
-优先复用 Issue 中仍适用的测试决定。调用方传入 `planning_mode: auto` 时，从独立业务预期和公开入口选择能观察完整结果的 Seam，记录选择、理由和证据坐标后继续；存在可在 Epic 边界内裁决的 Type 2 可逆设计分歧或需与父总控对齐 Epic 设计时，以 `NEXT: coordinator-review <待裁决或待对齐事项>` 交回父总控，不直接阻塞人类；仅当涉及 Type 1 不可逆决策、超出 Epic 已批边界或无父总控且业务预期矛盾时，才以 `NEXT: blocked-human <待决定事项>` 交回。独立调用或沿原人工计划审核合同时，缺少适用确认先取得用户确认。
+Prefer reusing still-applicable testing decisions from the Issue. When the caller passes `planning_mode: auto`, pick Seams that observe full outcomes from independent business expectations and public entry points, record the choice, rationale, and evidence coordinates, and continue; for Type 2 reversible design forks within Epic boundaries or Epic design alignment with the Coordinator, return `NEXT: coordinator-review <items-to-decide-or-align>` rather than blocking a human; return `NEXT: blocked-human <open-decisions>` only for Type 1 irreversible decisions, items exceeding approved Epic boundaries, or conflicting business expectations with no Coordinator. When invoked standalone or under manual plan-review contracts, obtain user confirmation whenever applicable confirmations are missing.
 
-`NEXT:` 表示各宿主共用的后续动作。由 T3 Code Autopilot 登记的 lane 需要交给父总控处理时，按 [向父总控交接](../t3code-autopilot/SKILL.md#向父总控交接) 用 `ap handoff` 提交。对齐用 `coordinator-review`，预览待审用 `spec_signoff` 并附 `--preview`，需要父级处理的阻塞或返回 Epic 重切用 `blocked` 并在摘要写明对应的 `NEXT:`。
+`NEXT:` is the cross-host continuation signal. When a lane registered by T3 Code Autopilot needs Coordinator handling, submit via `ap handoff` per [Handoff to Coordinator](../t3code-autopilot/SKILL.md#handoff-to-coordinator): use `coordinator-review` for alignment, `spec_signoff` with `--preview` for preview sign-off, and `blocked` (stating the matching `NEXT:` in the summary) for parent-level blocks or returning to Epic re-slicing.
 
-5. 定形状：方案分歧能靠运行判定时，先用 `prototype` 跑出实证，把裁决和证据写进 Implementation Decisions，不写成待审查的抽象方案。结合项目目标按 `codebase-design` 设计或加深触及的 Module：优先复用或加深已有 Module，把复杂度收敛在深 Module 内部，保持小 Interface 与满足双 Adapter 规则的真实 Seam；要新建或修改 Module 时，运行 `architect`，把选定形状的签名、状态归属与服务项目目标的架构取舍写进 Implementation Decisions。完成条件：Business Flow 的每个状态都能用一行答出 owner Module，且每个新建或修改的 Module 都交代了 Depth、Seam 与复用/加深或删除测试结论。
+5. **Lock the shape**: When an approach fork is empirically decidable, run `prototype` first and record the verdict and evidence in Implementation Decisions rather than proposing abstract options for review. Design or deepen touched Modules per `codebase-design` anchored to project goals: prefer reusing or deepening existing Modules, internalize complexity inside deep Modules, keep Interfaces small, and maintain real Seams satisfying the dual-Adapter rule. When creating or modifying Modules, run `architect` and record chosen signatures, state ownership, and goal-aligned tradeoffs in Implementation Decisions. Exit criteria: every Business Flow state names its owner Module in one line, and every new or modified Module states its Depth, Seam, and reuse/deepen or deletion-test conclusion.
 
-6. Write the spec using the elastic template below（含 `## Done Means` 时按弹性 Spec 校验；存量 9 节 Spec 仍完整兼容）. 发布前逐项核对：
-   - 弹性 Spec 必填 `## Problem Statement`、`## Done Means`（至少一条可执行 `done means ...`）、`## Testing Decisions`（BDD 场景表）、`## Dependencies`（`Repo:`、`Blocked by:`、`Blocks:`；Epic 下附 `Epic:` 与 `MMF:`）；正文不写具体仓库文件路径。
-   - 若按需挂载了 `## Business Flow`（含 T/R 与状态），则每个 T、R 和状态都有唯一 `Owns:`，且 T/R 全部覆盖于 `## Testing Decisions`。有缺口先补，补不上的写 Unknown 并点名影响。
-   - 将草稿正文经 stdin 传给本 Skill 的 `node scripts/check-spec.js --require-scenarios`。脚本自动识别弹性模式（有 `## Done Means`）与存量 9 节模式，检查章节、完成谓词、Dependencies、T/R 与状态唯一 owner（如有）、场景表列/覆盖与正文路径；报错逐条改完再跑直至输出 `ok`。
-   - **按需挂载 UI 预览与确认（无 UI 改动直接跳过到发布）**：
-     - 存在 UI 改动且走轻量视觉确认时：用 [prototype/UI.md](../prototype/UI.md) 产出参考/并排变体，经 `smyw` 审阅确认视觉基线。
-     - 存在 UI 改动或显式要求走兼容双锁预览时：从目标项目根目录用 Node.js 调用 [spec-preview 契约脚本](../spec-preview/spec-preview.mjs)的 `init` / `build` / `confirm` 流程，启动 `smyw` 取得确认后写入 `Preview: v<N> sha256:<plan-hex> spec-sha256:<spec-hex>` 双锁行，再以 `node scripts/check-spec.js --require-scenarios --require-preview` 核对输出 `ok`；确认后可非阻断调用 `corpus` 做复盘沉淀（不阻断发布，绝不调用 `refresh-design` 覆写 `DESIGN.md`）。在 `planning_mode: auto` 且存在父总控时，预览待确认附已探活地址交回 `NEXT: spec_signoff <已探活地址>`。
-   - **发布与读回**：将正文发布到 Spec Issue，应用 `ready-for-agent` 标签。来自 Epic 的 Spec 创建时就在 Dependencies 节写 `Epic: <URL>` 与 `MMF: <标识>`，并在同一次创建里把 tracker 原生父项设为该 Epic；正文链接只生成 related，不算父子关系，父项不留给 coordinator 事后补。走兼容双锁时拿到 Spec 标识后运行 `rekey <repo> <草稿 id> <repo> <Spec 标识>`。用 tracker GraphQL 读回 description 原始 Markdown 存成文件，同时读回原生父项、身份字段与已知 Map 链接；正文只取 GraphQL 原文，MCP 渲染输出会改写引用。把读回正文经 stdin 传给 `node scripts/check-spec.js --require-scenarios --parent <读回父项>`（父项为空传 `''`；带 `Preview:` 锁行时追加 `--require-preview` 并按 [spec-preview 的 changes](../spec-preview/SKILL.md#changes) 核对确认版原文）。通过才算发布完成；任一失败停在发布步骤，按报错修正后重新读回。把发布坐标和待连关系交回 coordinator，由它汇总写回 Epic 正文与跨 Spec 关系。
+6. Write the spec using the elastic template below (validated as an Elastic Spec when `## Done Means` is present; legacy 9-section Specs remain fully supported). Check item by item before publishing:
+   - Elastic Spec requires `## Problem Statement`, `## Done Means` (at least one executable `done means ...`), `## Testing Decisions` (BDD scenario table), and `## Dependencies` (`Repo:`, `Blocked by:`, `Blocks:`; plus `Epic:` and `MMF:` under an Epic); do not put concrete repo file paths in the body.
+   - If optional `## Business Flow` (with `T`/`R` and states) is included, every `T`, `R`, and state must have a unique `Owns:` owner and every `T`/`R` must be covered in `## Testing Decisions`. Fill gaps first; if unfillable, write `Unknown` and name the impact.
+   - Pipe the draft body via stdin to `node scripts/check-spec.js --require-scenarios`. The script auto-detects elastic mode (`## Done Means` present) vs. legacy 9-section mode and checks sections, completion predicates, Dependencies, unique `T`/`R`/state ownership (if present), scenario table columns/coverage, and forbidden file paths; fix every error and rerun until it prints `ok`.
+   - **Optional UI preview and confirmation (skip straight to publish when there are no UI changes)**:
+     - Lightweight visual confirmation for UI changes: produce references/side-by-side variants via [prototype/UI.md](../prototype/UI.md) and confirm the visual baseline in `smyw`.
+     - Compatibility dual-lock preview (when UI changes or explicitly requested): from the target project root, run the `init` / `build` / `confirm` flow of [spec-preview Contract Script](../spec-preview/spec-preview.mjs) with Node.js, launch `smyw` to obtain confirmation, insert the `Preview: v<N> sha256:<plan-hex> spec-sha256:<spec-hex>` dual-lock line, and verify `node scripts/check-spec.js --require-scenarios --require-preview` outputs `ok`; after confirmation, optionally trigger `corpus` non-blockingly for retrospective learning (never block publish, never call `refresh-design` to overwrite `DESIGN.md`). Under `planning_mode: auto` with a Coordinator, return `NEXT: spec_signoff <verified-live-url>` while awaiting preview confirmation.
+   - **Publish and Read-Back**: Publish the body to the Spec Issue and apply the `ready-for-agent` label. For Specs under an Epic, write `Epic: <URL>` and `MMF: <id>` in Dependencies at creation time and set the tracker's native parent to that Epic in the same create call (body links only create `related`, not parent-child; never defer parent assignment to the coordinator). Under compatibility dual-lock, once you have the Spec ID, run `rekey <repo> <draft-id> <repo> <spec-id>`. Read back the raw Markdown `description` via tracker GraphQL and save it to a file, along with native parent, identity fields, and known Map links (use raw GraphQL only—MCP rendered output rewrites references). Pipe the read-back body to `node scripts/check-spec.js --require-scenarios --parent <readback-parent>` (pass `''` if parent is empty; append `--require-preview` and verify confirmed source per [spec-preview changes](../spec-preview/SKILL.md#changes) when a `Preview:` lock line is present). Publishing is complete only when this passes; on any failure, stop at publish, fix the error, and re-read back. Return published coordinates and pending relations to the coordinator so it updates the Epic body and cross-Spec relations.
 
-审阅历史 9 节 Spec 时，沿用 `node scripts/check-spec.js` 读取（不破坏存量）；准备新票前，把缺少的场景或独立预期交回需求作者。
+When reviewing legacy 9-section Specs, continue reading with `node scripts/check-spec.js` (non-breaking); before preparing new tickets, return missing scenarios or Independent Oracles to the requirement author.
 
 <spec-template>
 
 ## Problem Statement
 
-用户面临的问题与本 MMF 要达成的目标（从用户/调用方视角，不含内部文件路径）。
+The user's problem and the goal this MMF achieves (from the user/caller perspective; no internal file paths).
 
 ## Done Means
 
-至少一条可执行完成谓词，明确机器或公开入口如何判定本 MMF 完成：
+At least one executable completion predicate specifying how a machine or public entry point verifies this MMF is done:
 
-- `done means ...`（写清可运行的检查、公开入口读回与预期结果）
+- `done means ...` (specify runnable check, public entry-point readback, and expected outcome)
 
 ## Business Flow
 
-（**按需章节**；无跨步骤状态留存、失败重试、取消或不可逆副作用时省略本节。存在时按下方示例画状态图与规则。）
+(**Optional section**; omit when there is no cross-step state persistence, failure retry, cancellation, or irreversible side effect. When present, draw the state diagram and rules as shown below.)
 
 <business-flow-example>
 
 ```mermaid
 stateDiagram-v2
-  state "待支付" as unpaid
-  state "已支付" as paid
-  state "已退款" as refunded
+  state "Unpaid" as unpaid
+  state "Paid" as paid
+  state "Refunded" as refunded
   [*] --> unpaid
-  unpaid --> paid: T1 支付成功
-  paid --> refunded: T2 退款完成
+  unpaid --> paid: T1 payment succeeded
+  paid --> refunded: T2 refund completed
 ```
 
-- R1：同一笔订单只能退款一次
+- R1: A single order can be refunded at most once
 
-未列出的转移一律禁止。每个 T 和 R 都是这个 MMF 的 MR 验收项。
+Unlisted transitions are forbidden. Every `T` and `R` is an MR acceptance item for this MMF.
 
 </business-flow-example>
 
-- 状态和箭头用读者能看到或在意的业务词，代码名和变量名留给 Implementation Decisions。
-- 箭头写成 `T<n> 事件 [条件]`，失败、取消和重试也各占一条箭头。规则写成 `R<n>`，表达必须一直成立的事。
-- 状态和转移只在本节定义，User Stories 负责说明为什么需要这些行为。
-- 箭头控制在约 20 条。超出时先合并读者不区分的状态；仍读不清，说明它不止一个 MMF：停下，以 `NEXT: to-epic <理由>` 交回调用方重切 MMF（独立调用时请用户运行 `/to-epic`）。
+- Use business terms the reader sees or cares about for states and arrows; keep code and variable names for Implementation Decisions.
+- Write arrows as `T<n> event [guard]`, giving failures, cancellations, and retries their own arrows. Write rules as `R<n>` for invariants that must always hold.
+- Define states and transitions only here; User Stories explain why these behaviors are needed.
+- Keep arrows around ~20. If exceeded, merge states the reader does not distinguish; if still unclear, this is more than one MMF—stop and return `NEXT: to-epic <reason>` to re-slice (when invoked standalone, ask the user to run `/to-epic`).
 
 ## User Stories
 
-只列能解释本 MMF 用户动机的故事。每条编号，供 ticket 引用。
+List only stories that explain user motivation for this MMF. Number each story for ticket reference.
 
 1. As an <actor>, I want a <feature>, so that <benefit>
 
@@ -99,7 +99,7 @@ stateDiagram-v2
 1. As a mobile bank customer, I want to see balance on my accounts, so that I can make better informed decisions about my spending
 </user-story-example>
 
-转移、重试和不变量留在 Business Flow，具体例子放入 Testing Decisions。
+Keep transitions, retries, and Invariants in Business Flow, and concrete examples in Testing Decisions.
 
 ## Implementation Decisions
 
@@ -115,13 +115,13 @@ A list of implementation decisions that were made. This can include:
 
 Use `codebase-design` terms and anchor design choices to the project goal. For each Module built or modified, state:
 
-- Which T, R and Business Flow states it owns, on one `Owns:` line (omit when Business Flow is `N/A`). 状态用图里的 id。 一条 R 要靠多个 Module 共同守住时，在 owner 下写 `Participants:`，列出其余 Module；每个参与方在相关签名的 `Ensures:` 里回引 R 编号
-- Its Interface, written as code：用目标项目的语言写类型和函数签名，函数体留空。选错会破坏 T、R 或调用方的签名，在下面加 `Ensures:`，列返回承诺、错误模式和顺序约束；其余签名只留一行说明
-- Its Seam: reuse an existing one first; justify a new one by the Adapter rule in `codebase-design`
-- How this shape serves the project goal: reusing or deepening an existing Module, or passing the deletion test for a new Module
-- Its data shape decision, when the requirement would add one more branch to an existing if/else or switch chain, or a second flag that must stay in sync with an existing one: read `principle-model-the-domain` and `principle-redesign-from-first-principles` in full from the runtime skill directory, then record the changed shape or why the branch stays
+- Which `T`, `R`, and Business Flow states it owns, on one `Owns:` line (omit when Business Flow is `N/A`). Use diagram state IDs. When one `R` requires multiple Modules to uphold together, add `Participants:` under the owner listing the other Modules, and have each participant back-reference the `R` ID in the relevant signature's `Ensures:`.
+- Its Interface, written as code: write types and function signatures in the target project's language with empty bodies. For signatures where getting it wrong breaks `T`, `R`, or callers, add `Ensures:` below listing return guarantees, error modes, and ordering constraints; give remaining signatures a one-line note only.
+- Its Seam: reuse an existing one first; justify a new one by the Adapter rule in `codebase-design`.
+- How this shape serves the project goal: reusing or deepening an existing Module, or passing the deletion test for a new Module.
+- Its data shape decision, when the requirement would add one more branch to an existing if/else or switch chain, or a second flag that must stay in sync with an existing one: read `principle-model-the-domain` and `principle-redesign-from-first-principles` in full from the runtime skill directory, then record the changed shape or why the branch stays.
 
-Interface 代码只写控制实现所需的决定，写短。
+Write only the interface code needed to constrain implementation; keep it short.
 
 Do NOT include specific file paths. They may end up being outdated very quickly.
 
@@ -129,30 +129,30 @@ If a prototype produced a snippet that encodes a decision more precisely than a 
 
 ## Testing Decisions
 
-按[场景表与停止回合实例](../to-tickets/references/delivery-contract.md)写出每个场景。沿用列 `id | covers | given | when | then | source | seam`。用 S1、S2 等稳定标识；`covers` 写 Business Flow 的 T/R，Business Flow 为 `N/A` 时可写 `N/A`。`then` 写清全部可观察结果及相关 Interface 的 Ensures。`source` 定位独立预期，`seam` 点名公开操作与读回入口。
+Write each scenario per [the scenario table and stop-turn example](../to-tickets/references/delivery-contract.md) using columns `id | covers | given | when | then | source | seam`. Use stable IDs like `S1`, `S2`; `covers` lists Business Flow `T`/`R` (or `N/A` when Business Flow is `N/A`). `then` specifies all observable outcomes and relevant Interface `Ensures`. `source` locates the Independent Oracle; `seam` names the public action and readback entry point.
 
-某条 R 的结果取决于多维输入组合（自由文本格式、证据缺失/冲突/损坏、路径嵌套或重名）时，在场景表后补一张判定表：列出每个影响结果的维度及其取值（列维度时逐项追问：必填字段缺失、缺失与零/空值区分、字面量形态与解码类型、文件对象类型如文件/目录/软链、实时事实与登记身份不一致），每行一个等价类、预期输出和违反级别（P1/P2），并含证据不完整时的保守兜底行；未定的行写 Unknown 交用户裁决，违反后果为 P1 的 Unknown 行默认定为 P1。场景只覆盖代表行，判定表约束全部行。有判定表的 R，检查写有界穷举检查：按表独立写可执行规格，与实现跑全部组合对拍。分工：判定表管一个时刻的输入组合；结果取决于步骤先后、交错或重试时归 Business Flow 的 TLA+ 模型，由 `/statechart` 检查。
+When a rule `R`'s outcome depends on multi-dimensional input combinations (free-text formats, missing/conflicting/corrupt evidence, nested or colliding paths), add a Decision Table after the scenario table: list every outcome-affecting dimension and its values (probing systematically for missing required fields, missing vs. zero/empty distinction, literal shape vs. decoded type, filesystem object types like file/dir/symlink, and live facts vs. registered identity mismatch), with one row per equivalence class, expected output, violation severity (`P1`/`P2`), and a conservative fallback row for incomplete evidence. Mark undecided rows `Unknown` for user ruling (defaulting to `P1` when violation impact is P1). Scenarios cover representative rows; the Decision Table governs all rows. For any `R` with a Decision Table, specify Bounded Exhaustive Checking: write an independent Test Oracle from the table and run differential checks against the implementation across all combinations. Division of labor: Decision Tables govern single-instant input combinations; step ordering, interleaving, or retries belong to Business Flow's TLA+ model checked via `/statechart`.
 
-在表后写场景对应的检查和选择理由。逐项核对它能看见每个结果、拒绝违反不变量的实现。
-- For any R involving money, concurrency, duplicated side effects or irreversible steps: the project's `formal-verify-*` skill that checks it, or the need to generate one with `create-formal-verification-skill`
-- 项目有 `verify-*` 时，每个 T 写由哪条 journey 端到端检查
-- 以上三类合成追溯矩阵：每条 T/R 一行，写检查或无检查的理由；验证 Skill 的覆盖记录须有可机读的 `coverage.json`（`fingerprint`、`covers`、`run`、`pass`，验证依赖的仓内支撑文件列进 `harness`），编排器据此求必需检查
+After the table, specify each scenario's check and selection rationale, verifying it observes every outcome and rejects Invariant violations:
+- For any `R` involving money, concurrency, duplicated side effects, or irreversible steps: name the project's `formal-verify-*` skill that checks it, or note the need to generate one with `create-formal-verification-skill`.
+- When the project has `verify-*`, map each `T` to its end-to-end journey check.
+- Combine all three into a Traceability Matrix: one row per `T`/`R` stating the check or why none exists. Each verification skill's Coverage Record must include machine-readable `coverage.json` (`fingerprint`, `covers`, `run`, `pass`, with in-repo support files listed in `harness`) so the orchestrator can derive Required Checks.
 
 ## Dependencies
 
-本 MMF 与其他 MMF 或外部前提之间的阻塞边。来自 Epic 时先写 `Epic: <URL>` 和 `MMF: <标识>`，再记录 Epic 中相关的依赖与解除证据。独立 MMF 写 `无` 和一句依据。
+Blocking edges between this MMF and other MMFs or external prerequisites. When coming from an Epic, write `Epic: <URL>` and `MMF: <id>` first, then record relevant Epic dependencies and unblock evidence. For standalone MMFs, write `None` plus one sentence of rationale.
 
-- `Repo:` 本 MMF 代码落在哪个 Git 仓库，写仓库目录名（如 `tiktok-ad-automation`）。派发方据此判断要不要跨仓路由。一个 MMF 的代码跨两个仓库时，停下，以 `NEXT: to-epic <理由>` 交回调用方按仓库拆开（独立调用时请用户运行 `/to-epic`）。
-- `Preview:` （按需）走兼容双锁预览时原样写入 `confirm` 输出的锁定行；无 UI 改动或未走双锁时省略。
-- `Blocked by:` 每条写前提（MMF 或 Spec 链接、外部能力）、类型、依赖的 Interface、能力或反馈、解除证据。类型取 **开工**（前提交付前不能开工）或 **上线**（Interface 已对齐，可并发开发，验收与上线等前提就绪）。
-- `Blocks:` 依赖本 MMF 的 MMF 及其消费的 Interface。改这些 Interface 前先协调对方。
+- `Repo:` The Git repository directory name where this MMF's code lives (e.g., `tiktok-ad-automation`) so dispatchers know whether cross-repo routing is needed. If one MMF spans two repos, stop and return `NEXT: to-epic <reason>` to split by repo (when invoked standalone, ask the user to run `/to-epic`).
+- `Preview:` (Optional) Under compatibility dual-lock preview, copy the lock line emitted by `confirm` verbatim; omit when there are no UI changes or dual-lock is not used.
+- `Blocked by:` Per prerequisite (MMF or Spec link, external capability), state type, depended Interface/capability/feedback, and unblock evidence. Type is **Start** (cannot start until prerequisite delivers) or **Ship** (Interface aligned, parallel dev allowed, acceptance and release wait for prerequisite).
+- `Blocks:` MMFs depending on this MMF and the Interfaces they consume. Coordinate with them before changing those Interfaces.
 
 ## Out of Scope
 
-（按需章节；明确排除项避免范围蔓延，无特别排除可省略。）
+(Optional section; explicitly list exclusions to prevent scope creep; omit if none.)
 
 ## Further Notes
 
-（按需章节；补充背景或参考链接，无内容可省略。）
+(Optional section; supplementary background or reference links; omit if empty.)
 
 </spec-template>

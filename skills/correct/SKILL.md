@@ -6,47 +6,47 @@ disable-model-invocation: true
 
 # Correct
 
-只在用户显式调用时执行。用户在这个仓库里反复纠正 agent 犯的同类错误。改仓库，让下一个 agent 犯不了。
+Run only on explicit user invocation. The user keeps correcting agents in this repo for the same mistakes. Change the repo so the next agent cannot make them.
 
-假设每个贡献者都是 agent：只看自己打开的文件，照抄最近的例子，走能编译的最短路径。把仓库设计成“从一个文件看着对的改动，对整个仓库也对”。
+Assume every contributor is an agent that sees only the files it opened, copies the nearest example, and takes the shortest path that compiles. Design the repo so a change that looks right from one file is right for the whole repo.
 
-用户给了错误描述时从它开始；没给时从历史里自己找。会话级的教训归 `retro`；本 Skill 只改仓库。
+Start from the mistake the user described if given; otherwise mine the repo history yourself. Session-level lessons belong in `retro`; this skill only changes the repo.
 
-## 1. 找错误类别
+## 1. Find the Mistake Classes
 
-读最近的 commit、revert、review 评论、agent 指令文件，以及解释 workaround 的注释。把错误归成类。一类出现过两次才算数。
+Read recent commits, reverts, review comments, agent instruction files, and comments explaining workarounds. Group mistakes into Mistake Classes. A class counts once it has happened twice.
 
-完成条件：每类都有至少两处证据坐标（commit SHA、评论链接或文件行号）。
+Done criteria: every class has at least two evidence coordinates (commit SHA, comment link, or file and line number).
 
-## 2. 逐类选能生效的最高层级
+## 2. Fix Each Class at the Highest Level That Works
 
-按 `principle-encode-lessons-in-structure` 判断，从高到低选：
+Judge per `principle-encode-lessons-in-structure`, picking the highest level from top to bottom:
 
-1. **架构消除。** 每份状态一个 owner，每件事一种受支持的做法。隐藏内部实现，让错误的 import 失败。用单一真相源替换手工同步的清单。删掉 agent 会照抄的旧做法和死代码。
-2. **类型强制，让坏状态写不出来。** 坏代码仍能编译时，加 lint 或 CI 检查，报错里写明该改用的文件、类型或函数。模式已经很普遍时，只在改动新增它时失败。
-3. **测试行为。** 行为坏了仍通过的测试、只改内部就失败的测试，修掉或删掉。
-4. **文档或 agent 规则放最后，只用于判断题。** agent 跳过它们时什么都不会失败。
+1. **Eliminate it with architecture.** Give each piece of state one owner and each task one supported way. Hide internals so the wrong import fails. Replace hand-synced lists with one source of truth. Delete old ways and dead code an agent would copy.
+2. **Enforce it with types so the bad state cannot be written.** If bad code still compiles, add a lint or CI check whose error names the file, type, or function to use instead. If the pattern is already common, fail only when a change adds more.
+3. **Test the behavior.** Fix or delete any test that still passes when the behavior it checks breaks, or that fails when only the internals change.
+4. **Write docs or agent rules last, only for judgment calls.** Nothing fails when an agent skips them.
 
-完成条件：每类都选定一个层级，并写明更高层级为什么不行。
+Done criteria: every class has a selected level and states why higher levels do not work.
 
-## 3. 修并证明
+## 3. Fix and Prove
 
-先修出现最多的类别，一类一个独立改动。每个新检查都要在一个真实的旧错误上证明它会失败：把那次错误重放到当前代码上，看检查变红，再撤掉。本地和 CI 跑同一条命令。例外写在出问题的那一行，带理由、过期日期和人类批准。
+Fix the most frequent classes first, one isolated change per class. Prove each new check fails on a real past mistake: replay that mistake onto the current code, confirm the check fails, then revert the replay. Run the same command locally and in CI. Exceptions go on the offending line with a reason, an expiry date, and a human's approval.
 
-改动在项目规定的任务树里做；提交按项目规则，用户明确要求时才执行。
+Make changes in the project's Task Worktree; commit per project rules only when the user explicitly asks.
 
-### 预览旧版重放证明（确认门沉淀）
+### Replay Proof on Prior Previews (Confirmation-Gate Codification)
 
-由确认门 `spec-preview corpus` 触发且获批沉淀为机械门禁（`--check`、lint 或测试）的规则，必须用语料目录保留的旧版归档（如 `plan-v1.json` / `spec-draft-v1.md`）重放新检查证明退出非 0（变红），再用确认版归档（`plan-v<N>.json` / `spec-draft-v<N>.md`）重放证明退出 0（变绿），缺任一侧证据不宣告沉淀完成。
+For rules triggered by confirmation-gate `spec-preview corpus` and approved for codification as mechanical gates (`--check`, lint, or test), replay the new check against the archived prior draft in the corpus directory (e.g., `plan-v1.json` / `spec-draft-v1.md`) to prove a non-zero exit (red), then replay against the confirmed archive (`plan-v<N>.json` / `spec-draft-v<N>.md`) to prove exit 0 (green). Do not declare codification complete if either side of the proof is missing.
 
-完成条件：每个已修类别都有一次“旧错误让检查失败”的运行输出。
+Done criteria: every fixed class has run output proving the past mistake fails the check.
 
-## 4. 登记规则
+## 4. Keep the Rule Table
 
-每条规则登记在强制它的检查自己的说明里：契约脚本的合同块、lint 规则的报错信息、测试的名字与期望来源。项目没有这类位置时，才在 agent 指令文件里建一张“规则 → 强制者”的表；测试类规则归项目测试规范的「机械门禁」规则表。失败的经过、根因和召回条件归 `postmortem`，规则登记处不重复。
+Record each rule inside the check that enforces it: the Contract Script's contract block, the lint rule's error message, or the test's name and oracle source. Only when no such location exists, maintain a `rule -> enforcer` table in the agent instruction file; test rules belong in the "mechanical gates" Rule Table of the project's testing standards. Failure narratives, Root Cause, and recall conditions belong in `postmortem`—do not duplicate them in the Rule Table.
 
-用户纠正你时，修掉错误并登记规则。规则写在文档里却没有检查强制它，就是一次重犯，在同一个改动里按第 2 步提到最高层级。错误已经不可能发生时，删掉那条规则。
+When the user corrects you, fix the mistake and record the rule. A rule written in docs with no enforcing check is a repeat—elevate it to the highest level per step 2 in the same change. Delete a rule once its mistake can no longer happen.
 
-## 回复
+## Reply
 
-逐类给出：证据、选定的层级、更高层级为什么不行、证明失败的那次运行。没修的类别列出来，说明原因。
+For each class, give: evidence, selected level, why higher levels did not work, and the run proving failure. List any unfixed classes with reasons.

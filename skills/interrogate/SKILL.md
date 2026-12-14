@@ -4,23 +4,27 @@ description: "对抗式多视角审查：派发独立对手尝试击穿代码改
 disable-model-invocation: true
 ---
 
-# Interrogate（对抗式实证质询）
+# Interrogate
 
-派发独立对手专门尝试击穿当前改动或设计。**只有被真实运行证明的 finding 才能存活**。本 Skill 只报告已证反例，不直接改代码。
+Spawn independent adversaries specifically to break the current change or design. **Only findings proven by a real run survive.** This skill only reports verified counterexamples—do not edit code directly.
 
-## 1. Frame（定范围与意图）
-- 范围为指定目标；缺省为当前分支相对 base 的完整 diff 加工作区未提交改动。
-- 先用 `in-your-own-words` 从用户请求、提交记录和 PR 说明复述意图；意图不清先问用户。
+## 1. Frame
 
-## 2. Fan out（并行对抗派发）
-复用 [arena](../arena/SKILL.md) 的 Phase A（选模型与独立 worktree，复制未提交改动进各 worktree）与 Phase B（并行派发），给每个对抗子代理下达同一份任务书：
+- Scope is the target named by the user; otherwise the full branch diff against its base branch plus uncommitted working-tree changes.
+- Restate the intent first using `in-your-own-words` from the user request, commits, and PR description; ask the user if intent is unclear.
 
-> 尝试击穿这份改动。每条 finding 必须用真实代码上的运行结果证明（失败测试、复现脚本或能显示错误行为的命令输出）；对设计或方案则跑原型或探针。复现留在自己的工作树内。每条报告写清：标题、精确复现命令、实际输出、意图要求的期望输出。**未亲自运行验证的猜测一律删掉**（不含风格、命名、结构偏好或依赖未来假设的风险）。零发现是合法结果。
+## 2. Fan out
 
-## 3. Verify（主线复跑与去重）
-主线逐条复跑对手给出的命令：只有确实复现失败且违背意图（或破坏安全/数据不变量）的 finding 才保留，其余剔除；同根因的 finding 合并为一条并注明来源对手。跳过 `arena` 的 C/D/E 阶段（保留全部已证缺陷而非只选一家）。
+Reuse [arena](../arena/SKILL.md) Phase A (model selection and isolated worktrees, copying uncommitted changes into each worktree) and Phase B (parallel Fan Out), giving every adversary Subagent the same brief:
 
-## 输出
-- **意图**：复述后的目标。
-- **已证 Findings**：每条附精确命令、实测输出、违背了哪条意图及发现者；无存活项时明确写 `no verified findings`。
-- **已剔除**：按对手列出剔除条数与原因。
+> Try to break this change. Prove every finding with a real run against the actual code (a failing test, a repro script, or command output showing wrong behavior); for a design or plan, run a prototype or probe. Keep repros inside your own worktree. For each finding, state: title, exact repro command, actual output, and the output required by intent. **Delete any speculation you did not personally run and verify** (excluding style, naming, structural preference, or risks depending on future assumptions). Zero findings is a valid result.
+
+## 3. Verify
+
+Rerun every adversary's command on the main thread: keep only findings that actually reproduce a failure and violate intent (or break security/data Invariants), and drop the rest. Merge findings sharing the same Root Cause into one entry crediting all source adversaries. Skip `arena` Phases C, D, and E (keep every verified defect rather than picking one winner).
+
+## Output
+
+- **Intent**: the restated goal.
+- **Verified Findings**: for each finding, the exact command, actual output, which intent clause it violates, and who found it; state `no verified findings` when none survive.
+- **Dropped**: per adversary, the dropped count and reasons.

@@ -16,6 +16,8 @@
 //   FAIL: docs/adr/NNNN-*.md 缺合法 Status:（superseded 须指明取代编号）或 4 位编号重号 → error
 //   FAIL: 非上游快照的 AGENTS.md 缺少内容为 `@AGENTS.md` 的同目录 CLAUDE.md → error
 //   FAIL: 根 AGENTS.md 的 `repo://` 指针指向不存在路径 → error
+//   FAIL: 非快照、非豁免 Skill 正文含中文叙述（frontmatter / 代码块 / inline code 外）或命中 termbase.json 无歧义 avoid 词 → error
+//   FAIL: 非快照 Skill 的站内/跨文件 `#anchor` 指向不存在标题 → error
 // L6
 //   CHAIN: 上游快照的正文由来源清单哈希锁定，本仓不改；它的断链登记在
 //          该 Skill 条目的 knownBrokenLinks 里，只报告为 known，新断链照样失败
@@ -26,6 +28,81 @@ const path = require("node:path");
 const root = path.resolve(process.argv[2] || path.join(__dirname, ".."));
 const skillsDir = path.join(root, "skills");
 const manifest = path.join(skillsDir, "sync-upstream-skills/references/sources.json");
+const termbaseFile = path.join(root, "docs/terminology/termbase.json");
+
+function loadTermbase() {
+  if (!fs.existsSync(termbaseFile)) return { exempt: new Set(), rules: [] };
+  const tb = JSON.parse(fs.readFileSync(termbaseFile, "utf8"));
+  const exempt = new Set((tb.policy && tb.policy.exemptSkills) || []);
+  const rules = [];
+  for (const e of tb.entries || []) {
+    if (e.disambiguate) continue;
+    for (const av of e.avoid || []) rules.push({ avoid: av, canonical: e.canonical });
+  }
+  rules.sort((a, b) => b.avoid.length - a.avoid.length);
+  return { exempt, rules };
+}
+
+function githubSlug(headingText) {
+  return headingText
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[*_~]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s+/g, "-");
+}
+
+const headingSlugCache = new Map();
+function headingSlugsFor(filePath) {
+  if (headingSlugCache.has(filePath)) return headingSlugCache.get(filePath);
+  const slugs = new Set();
+  const counts = new Map();
+  const text = fs.readFileSync(filePath, "utf8");
+  let inFence = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    const m = /^#{1,6}\s+(.+)$/.exec(line);
+    if (!m) continue;
+    const base = githubSlug(m[1]);
+    if (!base) continue;
+    const n = counts.get(base) || 0;
+    slugs.add(n === 0 ? base : `${base}-${n}`);
+    counts.set(base, n + 1);
+  }
+  headingSlugCache.set(filePath, slugs);
+  return slugs;
+}
+
+function stripProtectedForLint(text) {
+  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+  const out = [];
+  let inFence = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    out.push(line.replace(/`[^`\n]*`|\]\([^)\n]*\)|https?:\/\/[^\s)<>]+|repo:\/\/[A-Za-z0-9._/-]+/g, " "));
+  }
+  return out.join("\n");
+}
+
+function anchorLinks(text) {
+  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+  const links = [];
+  let inFence = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    const clean = line.replace(/`[^`\n]*`/g, "");
+    for (const m of clean.matchAll(/\]\(([^)\s#]*)#([^)\s]+)\)/g)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(m[1])) continue;
+      links.push({ target: m[1], anchor: m[2] });
+    }
+  }
+  return links;
+}
 
 // 来源清单里的上游快照集合与已知断链：skill 名 → 链接集合
 function manifestInfo() {
@@ -63,7 +140,7 @@ const HAND_START = /herdr agent start\b[^\n]*--kind/;
 const ADR_WRITE_GUIDE = /(?:写或改|新建|创建|写入)\s*ADR|^\s*-\s*`docs\/adr\/`/m;
 const ADR_STATUS_RE = /^Status:[ \t]*(?:proposed|accepted|rejected|superseded \(by ADR \d{4}\))[ \t]*$/;
 
-function checkSkill(name, isSnapshot, known, report) {
+function checkSkill(name, isSnapshot, known, termbase, report) {
   const dir = path.join(skillsDir, name);
   const skillText = fs.readFileSync(path.join(dir, "SKILL.md"), "utf8");
   const fm = frontmatter(skillText);
@@ -77,15 +154,44 @@ function checkSkill(name, isSnapshot, known, report) {
     report("error", rel, "引导写入 docs/adr/ 但缺少 adr-gate.md 前置闸门引用");
   }
   const seen = new Set();
+  const lintTerms = !isSnapshot && !termbase.exempt.has(name) && termbase.rules.length > 0;
   for (const file of mdFiles(dir)) {
     const text = fs.readFileSync(file, "utf8");
+    const relFile = path.relative(root, file);
+    const subRel = path.relative(dir, file).split(path.sep).join("/");
     if (HAND_START.test(text)) {
-      report("error", path.relative(root, file), "手写 herdr agent start --kind；改用 herdr-autopilot 的 launch 或 delivery-pipeline-herdr 的 dispatch");
+      report("error", relFile, "手写 herdr agent start --kind；改用 herdr-autopilot 的 launch 或 delivery-pipeline-herdr 的 dispatch");
     }
     for (const link of relativeLinks(text)) {
       if (fs.existsSync(path.resolve(path.dirname(file), link))) continue;
       seen.add(link);
-      report(known.has(link) ? "known" : "error", path.relative(root, file), `断链 ${link}`);
+      report(known.has(link) ? "known" : "error", relFile, `断链 ${link}`);
+    }
+    if (!isSnapshot && !subRel.startsWith("tests/fixtures/") && !subRel.startsWith("examples/") && !subRel.startsWith("references/stop-turn/")) {
+      for (const { target, anchor } of anchorLinks(text)) {
+        const resolved = target ? path.resolve(path.dirname(file), target) : file;
+        if (!fs.existsSync(resolved) || !resolved.endsWith(".md")) continue;
+        let decoded = anchor;
+        try { decoded = decodeURIComponent(anchor); } catch {}
+        const slugs = headingSlugsFor(resolved);
+        if (!slugs.has(decoded) && !slugs.has(anchor)) {
+          report("error", relFile, `断锚点 ${target}#${anchor}`);
+        }
+      }
+      if (lintTerms) {
+        const prose = stripProtectedForLint(text);
+        const reported = new Set();
+        for (const { avoid, canonical } of termbase.rules) {
+          if (!reported.has(avoid) && prose.includes(avoid)) {
+            reported.add(avoid);
+            report("error", relFile, `禁用中译词「${avoid}」→ 改用 ${canonical}`);
+          }
+        }
+        const cjkMatch = /[\u4e00-\u9fff]+/.exec(prose);
+        if (cjkMatch && !reported.has(cjkMatch[0])) {
+          report("error", relFile, `正文含中文「${cjkMatch[0]}」→ 非豁免 Skill 正文须为纯英文`);
+        }
+      }
     }
   }
   for (const link of known) if (!seen.has(link)) report("error", rel, `knownBrokenLinks 已过期：${link}`);
@@ -137,13 +243,14 @@ function checkAdrFiles(report) {
 
 function main() {
   const { snapshots, known } = manifestInfo();
+  const termbase = loadTermbase();
   let errors = 0;
   const report = (level, file, msg) => {
     if (level === "error") errors++;
     console.log(`${level}\t${file}\t${msg}`);
   };
   const names = fs.readdirSync(skillsDir).filter((n) => fs.existsSync(path.join(skillsDir, n, "SKILL.md")));
-  for (const name of names) checkSkill(name, snapshots.has(name), known.get(name) || new Set(), report);
+  for (const name of names) checkSkill(name, snapshots.has(name), known.get(name) || new Set(), termbase, report);
   checkRepoGuards(snapshots, report);
   checkAdrFiles(report);
   console.log(`checked ${names.length} skills, ${errors} errors`);

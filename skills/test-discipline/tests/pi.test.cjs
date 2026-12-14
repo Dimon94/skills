@@ -7,7 +7,7 @@ const test = require("node:test");
 
 const skill = path.resolve(__dirname, "..");
 const extension = path.join(skill, "hooks/pi.js");
-const CHECKLIST = "哪个具体错误实现会让哪条断言失败";
+const CHECKLIST = "which concrete buggy implementation makes which assertion fail";
 const original = [{ type: "text", text: "原工具结果" }, { type: "image", data: "AA==", mimeType: "image/png" }];
 const runner = `
   import { pathToFileURL } from "node:url";

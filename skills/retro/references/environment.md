@@ -1,20 +1,20 @@
-# 环境改动的放置规则
+# Placement Rules for Environment Changes
 
-## 实现与审查
+## Implementation vs Review
 
-所有工作都经过两个阶段：实现和审查。实现 agent 的上下文压力最大：探索、写代码、调试失败都归它。审查 agent 的压力最小：它拿到 diff，不用探索，通常不用写代码或调试。
+All work goes through two stages: implementation and review. The implementation agent carries the highest Context Pressure—it handles exploration, coding, and debugging failures. The review agent carries the least—it receives a diff, needs no exploration, and rarely writes code or debugs.
 
-所以编码规范由审查 agent 执行，不压给实现 agent。审查 agent 漏掉错误时，改审查规则或加检查，不往实现侧的常驻指令里加规则。
+Therefore, the review agent enforces coding standards, not the implementation agent. When the review agent misses a mistake, update review rules or add an automated check rather than piling rules into implementation-side standing instructions.
 
-## 自动检查
+## Automated Checks
 
-- 先读项目自己的检查命令：`package.json` 或构建工具的 lint、check 脚本，CI workflow。已有却没接线、或已悄悄坏掉的检查本身就是发现，不重新发明。
-- 仓库没有任何防护（没有 pre-commit hook，也没有跑 lint、类型检查或测试的 CI job），本身就是一条发现：没有 lint 的仓库是一个持续错过的机会，不是中性的默认。
-- 机械性违规按项目语言和既有防护，选最便宜的一种：项目 linter 里的自定义规则、新的 pre-commit hook，或新的 CI job。默认建检查，不写规则。
+- Read the project's own check commands first: `package.json` or build-tool lint/check scripts and CI workflows. An existing check that is unwired or silently broken is itself the finding—do not reinvent it.
+- A repository with no guardrails (no pre-commit hook and no CI job running lint, typecheck, or tests) is itself a finding: an un-linted repo is a standing missed opportunity, not a neutral default.
+- For mechanical violations, pick the cheapest option for the project's language and existing guardrails: a custom rule in the project's linter, a new pre-commit hook, or a new CI job. Default to building a check over writing a rule.
 
-## 文件
+## Files
 
-- `AGENTS.md` / `CLAUDE.md`：会被推进每个在本仓工作的 agent 的上下文。极少量使用，通常只放指向其他文件的导航指针。过大时，把转向指令移到编码规范或自动检查。
-- 编码规范文档（如 `CODING_STANDARDS.md`）：审查时读，实现时不读。超过 1000 行时，加指向 docs 目录的导航指针。
-- docs：当参考文件，由其他文件指向。新写之前先找已有的。
-- Skill：适合做“文档”，因为它的 description 会进入 agent 上下文；也适合做用户调用的命令。
+- `AGENTS.md` / `CLAUDE.md`: pushed into the context window of every agent working in this repo. Use very sparingly, usually only for Navigation Pointers to other files. When bloated, move steering instructions to coding standards or automated checks.
+- Coding standards docs (e.g., `CODING_STANDARDS.md`): read during review, not implementation. Once over 1,000 lines, add Navigation Pointers to docs folders.
+- `docs/`: reference files pointed to by other files. Check existing docs before creating new ones.
+- Skills: well suited for "docs" because their `description` enters the agent's context window, and for user-invoked commands.

@@ -159,13 +159,13 @@ test('S4 retro 与 to-spec 合同明示唯一真相源白名单、禁止平行�
   const toSpecSkill = readFileSync(new URL('../../to-spec/SKILL.md', import.meta.url), 'utf8');
   const correctSkill = readFileSync(new URL('../../correct/SKILL.md', import.meta.url), 'utf8');
 
-  assert.match(retroSkill, /唯一真相源分流白名单/);
+  assert.match(retroSkill, /Single-source-of-truth routing allowlist/);
   assert.match(retroSkill, /BACKEND\.md.*DB\.md.*PRODUCT\.md/);
-  assert.match(retroSkill, /严禁静默落盘/);
-  assert.match(retroSkill, /绝不覆写源码坐标/);
-  assert.match(toSpecSkill, /非阻断确认门复盘沉淀/);
-  assert.match(toSpecSkill, /绝不调用 `refresh-design`/);
-  assert.match(correctSkill, /预览旧版重放证明/);
+  assert.match(retroSkill, /Never write silently to disk/);
+  assert.match(retroSkill, /never overwrite As-Built UI Baseline sections/);
+  assert.match(toSpecSkill, /trigger `corpus` non-blockingly for retrospective learning/);
+  assert.match(toSpecSkill, /never call `refresh-design`/);
+  assert.match(correctSkill, /Replay Proof on Prior Previews/);
 });
 
 test('S5 机械门禁重放证明：旧版 v1 归档在 --check 下变红，确认版 v2 变绿', (t) => {

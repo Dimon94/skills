@@ -1,30 +1,30 @@
-# MISSION.md 格式
+# MISSION.md Format
 
-`MISSION.md` 放在工作区根目录，记录用户学这个主题的**理由**。教什么、推荐哪些资源、设计什么练习，每个教学决定都能追溯到它。
+Place `MISSION.md` at the workspace root to capture **why** the user is learning this topic. Every pedagogical choice—what to teach, which resources to recommend, which exercises to design—traces back to it.
 
-## 模板
+## Template
 
 ```md
-# 学习目标：{主题}
+# Mission: {Topic}
 
-## 为什么
-{1-3 句。用户追的具体现实目标：有了这项技能，生活或工作里什么会改变？不写「为了理解 X」这类抽象说法，追问到底层结果。}
+## Why
+{1-3 sentences. The concrete real-world goal the user is pursuing: what changes in their life or work once they have this skill? Avoid abstract goals like "understand X"; probe down to the underlying outcome.}
 
-## 成功的样子
-- {一件用户将能做到、可观察的具体事情}
-- {另一件}
+## What Success Looks Like
+- {One concrete, observable thing the user will be able to do}
+- {Another}
 
-## 约束
-- {时间、预算、既有安排、学习偏好，任何限定方法的条件}
+## Constraints
+- {Time, budget, existing commitments, learning preferences—anything shaping the approach}
 
-## 不在范围
-- {用户明确现在不追的相邻主题，用来保护最近发展区}
+## Out of Scope
+- {Adjacent topics the user explicitly does not want to pursue now, protecting the zone of proximal development}
 ```
 
-## 规则
+## Rules
 
-- **一个工作区一个学习目标。** 用户想学两件不相关的事，就是两个工作区。
-- **具体胜过抽象。** 「十月跑完半马」胜过「更健康」；「给团队交付一个 Rust CLI」胜过「学 Rust」。
-- **追问模糊。** 用户说不清为什么时，先访谈，再落笔。坏的学习目标比没有更糟。
-- **现实变了就改。** 用户目标移动时更新本文件，不让过期目标继续导航。
-- **保持短。** 超过一屏，它就从指南针变成了计划。
+- **One mission per workspace.** Two unrelated topics belong in two workspaces.
+- **Concrete beats abstract.** "Finish a half-marathon in October" beats "get healthier"; "ship a Rust CLI for my team" beats "learn Rust".
+- **Probe vagueness.** If the user cannot articulate why, interview them before writing. A bad mission is worse than none.
+- **Update when reality shifts.** Revise this file when goals move so stale goals stop steering lessons.
+- **Keep it short.** Longer than one screen turns a compass into a project plan.

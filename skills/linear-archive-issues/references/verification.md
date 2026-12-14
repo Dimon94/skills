@@ -1,6 +1,6 @@
-# 归档请求验证
+# Archive Request Verification
 
-在仓库根目录运行：
+Run from the repository root:
 
 ```bash
 python3 -m unittest discover -s skills/linear-archive-issues/scripts -p 'test_*.py'
@@ -8,6 +8,6 @@ python3 skills/linear-archive-issues/scripts/archive_issue.py --help
 git diff --check
 ```
 
-`test_archive_issue.py` 在 HTTP transport 边界使用固定返回，不访问钥匙串或 Linear。检查只写 Key 直接提交单次 mutation，且不发送 `trash`；真实 `data:null + Entity not found` 产生可恢复诊断而非异常；缺 Read 不要求新 Key；GraphQL errors 优先于 success，非布尔 success 不通过；丢响应只回读，不自动重放。
+`test_archive_issue.py` stubs responses at the HTTP transport boundary without touching Keychain or Linear. It verifies that a write-only Key submits a single mutation without `trash`; real `data:null + Entity not found` produces a recoverable diagnostic rather than an exception; missing Read scope does not demand a new Key; GraphQL `errors` take precedence over `success`, and non-boolean `success` fails; dropped responses trigger Read-Back only without automatic replay.
 
-真实验收必须另行使用已授权目标：MCP 核对 workspace、Team、UUID、原状态和 archivedAt → 脚本单次请求 → MCP 独立回读。只写 Key 与 MCP 组合成功后，才处理同一范围的其余目标。记录逐票结果，已归档票不重写；恢复时先读当前持久状态，失败项解决前不继续后续写入。合成成功不能证明真实权限，历史其他 Team 成功也不能证明当前 Team 可写。
+Live acceptance must run separately against an authorized target: MCP verifies workspace, Team, UUID, original status, and `archivedAt` → script sends one request → independent MCP Read-Back. Only after the write-only Key + MCP pair succeeds may remaining targets in the same scope proceed. Record per-ticket results and skip already-archived tickets; on recovery, read persisted state first and do not continue subsequent writes until failures are resolved. Synthetic passes do not prove real permissions, and past success on another Team does not prove write access on the current Team.

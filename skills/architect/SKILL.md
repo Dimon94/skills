@@ -5,21 +5,21 @@ description: 写代码前画出两种形状并按状态归属选定。用于改�
 
 # Architect
 
-形状指类型、签名和 Module 边界。本 Skill 在写代码前定形状（在 ADR 0026 链路中，MMF 进入执行面后先经本 Skill 与骨架原型定形，再决定单 lane 直做还是由父总控/人类跑 `to-tickets` 按真实边界即时拆票）；实现过程中形状被证伪时回到这里。
+Shape means types, signatures, and Module boundaries. Use this skill to lock down the shape before writing code (in the ADR 0026 chain, once an MMF enters execution, run this skill and a skeleton prototype to lock its shape before deciding whether to execute in a single lane or have the Coordinator/human run `to-tickets` to split tickets along real boundaries); return here whenever implementation falsifies the shape.
 
-## 步骤
+## Steps
 
-1. 追踪改动触及的每个系统：入口、调用方、持久状态、外部服务和已有 Seam。完成条件：列出的每一处都有代码坐标或 Unknown。
-2. 画两种不同的形状，用目标项目的语言写类型和函数签名，函数体留空。两种形状要在状态放哪、谁调用谁上不同，只改命名不算。
-3. 按三条标准比较，选一个：
-   - 每个状态有一个 owner。
-   - 一件事只有一种做法。
-   - 调用方需要知道的最少。
-4. 为选定的形状写状态归属表：改动读写的每个状态一行，写 `状态 → owner Module`。有一行答不出，形状就还没选定，回到第 2 步。完成条件：表中每个状态恰好一个 owner。
-5. 输出选定形状的签名、状态归属表，以及另一个形状落选的一句理由。
+1. Trace every system the change touches: entry points, callers, persistent state, external services, and existing Seams. Done criteria: every listed item has code coordinates or `Unknown`.
+2. Sketch two different shapes using the target project's language—types and function signatures only, with empty bodies. The two shapes must differ in where state lives and who calls whom; renaming alone does not count.
+3. Compare them against three criteria and pick one:
+   - Each piece of state has one owner.
+   - Each task has one way to do it.
+   - Callers need to know the least.
+4. Write a state ownership table for the chosen shape: one row per piece of state read or written by the change, formatted as `state -> owner Module`. If any row cannot be answered, the shape is not settled—return to step 2. Done criteria: every piece of state in the table has exactly one owner.
+5. Output the chosen shape's signatures, the state ownership table, and a one-sentence reason why the other shape was rejected.
 
-## 何时重画
+## When to Redraw
 
-- 实现中同一处出现第二个绕行补丁：停下，按 `principle-redesign-from-first-principles` 重画，不追加补丁。
-- 新需求要给分支链加一支，或加一个要同步的标志位：先读 `principle-model-the-domain`。
-- 两种形状按三条标准分不出高下，或没有先例可循：按 `principle-exhaust-the-design-space` 做原型并排比，再选。
+- A second workaround patch appears in the same spot during implementation: stop and redraw per `principle-redesign-from-first-principles` instead of stacking another patch.
+- A new requirement asks to add a branch to a branching chain or a flag that must be kept in sync: read `principle-model-the-domain` first.
+- Both shapes tie on the three criteria or there is no precedent: prototype them side by side per `principle-exhaust-the-design-space`, then choose.

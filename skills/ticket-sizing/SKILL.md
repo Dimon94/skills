@@ -5,73 +5,57 @@ description: 逐票 token 拆分信号与拆票粒度：拆分 implementation ti
 
 # Ticket Sizing
 
-为每张候选票估算 token 拆分信号，结合独立验收与依赖边界确定粒度。交付链内，本步的调用方是 `to-tickets` 第 5 步。
-拆分信号只回答一个问题：这张票要不要再找一条独立验收边界切开。它只在拆票时使用，不写入票正文、派发 packet 或 lane 提示词，也不是执行预算。逐票表服务规划，留在规划侧；
-执行按任务需要用量，执行 agent 的实际用量高于预测是常态，这个差记进“实测校准”列，用于修正后续预测。
+Estimate a token split signal for each candidate ticket and set ticket granularity using independent acceptance and dependency Boundaries. In the delivery chain, this skill is called by `to-tickets` step 5.
+The split signal answers one question only: should this ticket be split along another independent acceptance Boundary? Use it only during ticket slicing; never write it into ticket bodies, dispatch packets, or lane prompts, and never treat it as an execution budget. The per-ticket table belongs to planning and stays on the planning side.
+Execution consumes whatever tokens the task requires; actual execution usage exceeding the forecast is normal—record that delta in the "Actual Calibration" column to improve future estimates.
 
-## 执行步骤
+## Procedure
 
-1. 读取 Spec、候选票、依赖和相关代码，逐票明确验收目标、单个 Execution Worktree 的
-   交付边界、需加载的代码与测试、验证路径和主要未知项。完成条件：每票均有具体范围与证据坐标。
-2. 每张候选票必须主动给出 token 预测，按下节估算并填写逐票表；用户无需追加提醒。
-   完成条件：每票都有数值区间、分项依据、假设和置信度，包括缺少历史运行数据的票。
-3. 按粒度判据保留、拆分或合并；范围变化后重新估算最终票，合并票按共享上下文去重；再填 MMF 合计行。
-   完成条件：最终每票均有预测、判定理由、独立验收与显式依赖；超过拆分线的票有拆分建议，
-   或写明试过的边界与切不开的理由；每个 MMF 的合计行附推荐与理由。
-4. 保存逐票表，交给调用方 `to-tickets`。展示、三选一与发布只按 `../to-tickets/SKILL.md`「切分」；本 skill 不发布。
-   保存到执行 agent 读不到的位置：目标项目仓库之外，或目标项目约定的规划产物位置且不被任何票引用。票的标题和正文只写行为、验收、依赖与 prereq check。
-   直接调用本 skill 时，最终回复展示逐票表，不能仅链接产物。
-   完成条件：调用方在用户选定前能看到每票预测区间、拆分信号、主要不确定性、MMF 合计与推荐，以及保存路径。
+1. Read the Spec, candidate tickets, dependencies, and relevant code. For each ticket, define the acceptance goal, single Execution Worktree delivery Boundary, required code and tests to load, verification path, and primary unknowns. Done when every ticket has a concrete scope and evidence coordinates.
+2. Proactively produce a token forecast for every candidate ticket using the next section and fill the per-ticket table without waiting for user prompts. Done when every ticket has a numeric range, component breakdown, assumptions, and confidence level—including tickets without historical run data.
+3. Keep, split, or merge using the criteria below. Re-estimate final tickets after scope changes, deduplicating shared context on merged tickets, then fill the MMF summary row. Done when every final ticket has a forecast, decision rationale, independent acceptance, and explicit dependencies; tickets above the split line have a split proposal or state the Boundaries tried and why they cannot be split; each MMF summary row includes a recommendation and rationale.
+4. Save the per-ticket table and return it to the caller `to-tickets`. Presentation, three-way selection, and publishing follow `../to-tickets/SKILL.md` (slicing step); this skill does not publish.
+   Save the table where execution agents cannot read it: outside the target project repository, or in the target project's designated planning artifact location unreferenced by any ticket. Ticket titles and bodies contain only behavior, acceptance, dependencies, and prereq checks.
+   When invoked directly, display the per-ticket table in the final reply instead of only linking an artifact.
+   Done when the caller can see each ticket's forecast range, split signal, key uncertainties, MMF totals and recommendation, and saved path before user selection.
 
-## Token 预测
+## Token Forecast
 
-这里要求的是事前工程估算，统一标注“推断”，不是运行后的精确计量。
-预测区间不能用 Unknown 代替；缺少证据时基于明确的范围假设给出更宽区间和低置信度，
-列出待核验项。若范围尚未确定，给出条件式预测（“假设只覆盖 X，则为 L–U tokens”），
-并将粒度结论标为待补充范围。
+This is an upfront engineering estimate—label all figures as inferred, never as post-run measurements.
+Never substitute `Unknown` for the forecast range. When evidence is scarce, state explicit scope assumptions, give a wider range with low confidence, and list items to verify. When scope is undecided, give a conditional forecast ("assuming coverage of X only: L–U tokens") and mark the granularity conclusion as pending scope clarification.
 
-- **上下文峰值预测（Working Set）**：估算执行期间需同时保留的指令/规格、相关代码/测试、
-  实现与调试对话/工具输出的 tokens；逐项给出数值区间和依据，按可能同时在场的阶段合计，
-  共享内容计一次。依据来自预计读取范围、内容量、修改复杂度和验证/返工路径。
-- **拆分信号**：在峰值上界之上加入明确数值的余量，说明余量对应的风险。拆分线见下节「拆分线」。累计消耗不等于同时占用的上下文；用户另需费用或累计输入/输出消耗预测时，
-  单列口径，拆票只看拆分信号。
-- **校准与容量**：相近任务的实测记录用于修正预测；没有实测记录时，仅“实测校准”记 Unknown。
-  当前模型/宿主的可用上下文容量有证据才填写，无证据记 Unknown，并将容量适配标为待核验；
-  token 预测照常交付。容量已知时它是拆分判断的输入：拆分信号高于可用容量，就沿验收边界拆分
-  或收窄读取与验证范围后重估。数值按证据精度取整，不套统一前后端系数或固定模型阈值。
+- **Peak Context Forecast (Working Set):** Estimate tokens that must remain simultaneously in context during execution: instructions/specs, relevant code/tests, and implementation/debugging dialogue plus tool output. Give numeric ranges and rationales per component, summed across the peak concurrent phase with shared content counted once. Base estimates on expected read scope, volume, change complexity, and verification/rework paths.
+- **Split Signal:** Add an explicit numeric buffer above the peak upper bound and state the risk covered by the buffer. See `Split Line` below. Cumulative token consumption does not equal simultaneous context occupancy; if the user separately requests cost or cumulative input/output forecasts, track them in a separate column—slicing uses only the split signal.
+- **Calibration and Capacity:** Use measured records from comparable tasks to calibrate forecasts; when none exist, mark only "Actual Calibration" as `Unknown`. Record the current model/host usable context capacity only with evidence; otherwise mark `Unknown` and mark capacity fit as pending verification while still delivering the token forecast. When capacity is known, use it as a split input: if the split signal exceeds usable capacity, split along an acceptance Boundary or narrow the read/verification scope and re-estimate. Round numbers to evidence precision; do not apply generic frontend/backend multipliers or hardcoded model thresholds.
 
-逐票产物格式（可用同字段列表）：
+Per-ticket artifact format (a list with the same fields is also acceptable):
 
-| 票 | 验收目标 / 依赖 | 上下文峰值预测（tokens） | 拆分信号（tokens） | 分项依据 / 假设 / 置信度 | 实测校准 / 可用容量 | 保留、拆分或合并及理由 |
+| Ticket | Acceptance Goal / Dependencies | Peak Context Forecast (tokens) | Split Signal (tokens) | Breakdown / Assumptions / Confidence | Actual Calibration / Usable Capacity | Keep, Split, or Merge & Rationale |
 | --- | --- | --- | --- | --- | --- | --- |
-| MMF 合计 | MMF 名称 · 票数 | | 拆分信号合计 | | | 推荐及理由 |
+| MMF Total | MMF Name · Ticket Count | | Split Signal Sum | | | Recommendation & Rationale |
 
-每个 MMF 一行合计。MMF 的定义见 `../../GLOSSARY.md` 的 MMF 词条。合计是重切信号：本 skill 给推荐与理由，用户裁决，合计不设阈值。
+Include one summary row per MMF (see the MMF entry in `../../GLOSSARY.md`). The total is a reslicing signal with no fixed threshold: this skill provides a recommendation and rationale; the user decides.
 
-## 委派评估
+## Delegated Assessment
 
-`to-tickets` 可将逐票评估委派给只读子代理，传入本 skill 绝对路径、Spec、候选票与依赖、
-相关代码证据；子代理按上述逐票产物格式返回完整评估。调用方核验并保存产物。
-发布仍交 `to-tickets`。评估必做，委派可选；模型与并发按宿主合同核验。
+`to-tickets` may delegate per-ticket assessment to a Read-Only Subagent by passing this skill's absolute path, the Spec, candidate tickets and dependencies, and relevant code evidence. The Subagent returns the complete assessment in the per-ticket format above; the caller verifies and saves the artifact.
+Publishing remains with `to-tickets`. Assessment is mandatory; delegation is optional. Verify model and concurrency against host contracts.
 
-## 判据
+## Criteria
 
-每张 ticket 应有一个可检查的交付目标，能在单个 Execution Worktree 内实现、验证与交回；
-所需前置产物明确为 dependency，不把跨票协同留成隐含条件。普通文件路径重叠本身不是拆票理由。
-依赖的是上游提供的**能力**（接口、服务、配置）而不只是产物时，在票内声明可执行 prereq check
-（命令/探测 + 期望证据，ADR-0011）；能力是否就绪由该检查在运行中验成事实，不由计划文字担保。
+Each ticket must have one checkable delivery goal that can be implemented, verified, and returned within a single Execution Worktree.
+Express required upstream artifacts as explicit dependencies rather than implicit cross-ticket coordination. Ordinary file path overlap alone is not a reason to split.
+When depending on an upstream **capability** (interface, service, configuration) rather than just an artifact, declare an executable prereq check in the ticket (command/probe + expected evidence, ADR-0011) so readiness is verified at runtime rather than guaranteed by prose.
 
-- **拆分：** 包含可独立验收的多个目标，或读取、实现和验证所需的同时在场上下文无法可靠承载时，
-  沿交付物或依赖边界拆分，保留明确的验收与集成顺序。
-- **合并：** 相邻细票没有独立验收价值、共享同一深 Module 的 Working Set 且无关键路径加速收益、能在同一 Execution Worktree
-  验证时合并；保留真实 dependency，已派发或被 claim 的票不由本 skill 自动重写。
+- **Split:** When a ticket contains multiple independently acceptable goals, or when the simultaneous context required to read, implement, and verify cannot be reliably held, split along deliverable or dependency Boundaries while preserving clear acceptance and integration order.
+- **Merge:** Merge adjacent fine-grained tickets that lack independent acceptance value, share the Working Set of the same deep module, offer no critical-path speedup, and can be verified in one Execution Worktree. Preserve real dependencies; never automatically rewrite tickets that are already dispatched or claimed.
 
-## 拆分线
+## Split Line
 
-拆分线是 100k：拆分信号超过它，就去找一条独立验收边界切开。100k 只是预测的拆分线，不代表实际运行；运行时不因超过它暂停，执行按任务需要用量。
+The split line is 100k: if a ticket's split signal exceeds 100k, look for an independent acceptance Boundary to split it. 100k is a forecast split line only, not a runtime limit; execution never pauses upon crossing it and uses whatever tokens the task needs.
 
-1. 超线的票标为待拆，沿独立验收边界拆开；预备重构单独成票并排在前面。常用边界：探针与界面、服务端与客户端、schema 与入口、迁移与核验、包本体与接线、视图与页面。完成条件：每张新票有一个可独立检查的交付结果，依赖写成显式阻塞。
-2. 找不到能独立检查的边界时保留原票，写明试过哪些边界、为什么切不开。完成条件：每张保留的超线票都有依据。
-3. 按拆分后的真实范围重估新票；仍超线就对它重走第 1 步。完成条件：每票在线内，或带第 2 步的保留依据；向用户展示原票拆成了哪些新票。
+1. Mark over-line tickets for splitting and cut along an independent acceptance Boundary; extract preparatory refactors into an earlier standalone ticket. Common Boundaries: probe vs. UI, server vs. client, schema vs. entry point, migration vs. verification, core package vs. wiring, view vs. page. Done when each new ticket has an independently checkable deliverable and explicit blocking dependencies.
+2. When no independently checkable Boundary exists, keep the original ticket and document which Boundaries were tried and why it cannot be split. Done when every retained over-line ticket has documented justification.
+3. Re-estimate each new ticket against its real scope; if any still exceeds the line, repeat step 1 on it. Done when every ticket is within the line or carries a step 2 retention rationale, and show the user how each original ticket was split.
 
-票面不写 `token`、拆分线数字和逐票表列名；`to-tickets` 的核对脚本对票面执行这项扫描。
+Never write `token`, split-line numbers, or per-ticket table column names into ticket bodies; `to-tickets` verification scripts scan ticket bodies for these.

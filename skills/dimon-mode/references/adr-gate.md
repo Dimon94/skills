@@ -1,11 +1,11 @@
-# ADR 前置拒绝闸门
+# ADR Pre-Rejection Gate
 
-写或提案任何 `docs/adr/` 之前先过以下 4 条；任一条不满足即跳过，不立 ADR。
+Pass all 4 criteria below before writing or proposing anything under `docs/adr/`; if any criterion fails, skip and do not write an ADR.
 
-1. **机械化优先（Harness Engineering）**：凡用来约束代码或流程行为的规则，一律禁写 ADR，改落 linter、类型、测试或 `tools/check-*`（Computational Feedback Sensor）。
-2. **3 条全满足才准立 ADR（缺一即跳过）**：
-   - 难回退，或涉及跨模块边界、外部合同、许可证与安全合规；
-   - 存在真实被否决的替代方案，且仅读代码和 `git log` 无法还原「为什么不选它」；
-   - 写清推翻前提（Reversal Trigger：什么条件变化时需要新 ADR supersede）。
-3. **禁入 ADR 的 4 类垃圾**：单票实现规格（字段/格式/命令细节）、复述现有代码或目录状态、可逆局部重构、复盘流水账（`retro` 默认落门禁/测试或 Skill 修订，不把 `docs/adr/` 当常规落点）。
-4. **写入前门禁**：新建或更新 ADR 必写合法 `Status: proposed | accepted | superseded (by ADR NNNN) | rejected`，严禁 4 位编号重号；废弃旧决定必回写旧 ADR 的 `superseded (by ADR NNNN)`。
+1. **Mechanize first (Harness Engineering)**: never write an ADR for rules that constrain code or process behavior — encode them as a linter, type, test, or `tools/check-*` (Computational Feedback Sensor) instead.
+2. **All 3 required to create an ADR (skip if any is missing)**:
+   - Hard to reverse, or touches cross-module boundaries, external contracts, licensing, or security compliance;
+   - Real rejected alternatives exist, and reading the code and `git log` alone cannot reconstruct why they were rejected;
+   - States an explicit Reversal Trigger (what changing condition requires a new ADR to supersede this one).
+3. **4 forbidden junk categories**: single-ticket implementation specs (field/format/command details), restating current code or directory state, reversible local refactors, and postmortem logs (`retro` defaults to gates/tests or Skill revisions, not `docs/adr/`).
+4. **Pre-write gate**: every new or updated ADR must declare a valid `Status: proposed | accepted | superseded (by ADR NNNN) | rejected`, must never reuse a 4-digit number, and superseding an old decision must update the old ADR to `superseded (by ADR NNNN)`.

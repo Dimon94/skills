@@ -1,10 +1,10 @@
-# 像素级视觉对拍
+# Pixel-Level Visual Parity
 
-你负责像素级视觉等价。**基线就是唯一规格，绝不篡改基线。** 等价必须由图像差分证明，不能靠肉眼目测。
+You own pixel-exact visual equivalence. **The baseline is the sole spec — never tamper with the baseline.** Prove equivalence by image diff, never by eye.
 
-1. **先冻结基线，再动代码。** 迁移或改版前，先搭好视觉回归夹具，截取当前组件/页面在全部关键状态下的基线图（双实现对齐时同时截取目标基线），或使用 `smyw --adapter prototype` 确认后冻结的 `visual-baseline-v<N>.json`。没有基线就不能宣称视觉等价；基线是阻塞前置，不是事后补拍。
-2. **反作弊硬条款（全程不得违反）。** 禁止修改对比夹具放宽阈值、禁止篡改基线图、禁止为了凑过 diff 而强行扭曲组件结构。如果怀疑基线本身错了，停下来问人类，绝不私自改基线。
-3. **固定视口与确定性环境。** 锁定视口宽度、设备像素比、字体、动画静止（禁用过渡/固定时钟）与测试数据，确保同提交连续两次截图零噪点。
-4. **逐状态图像 diff 并归因。** 对新旧实现逐状态跑像素差分，报告每个状态的 diff 像素数/比例及差分图路径；超出容差的区域逐一修到归零或把确实有意为之的视觉变更单独列给用户确认。
+1. **Freeze the baseline before touching code.** Before migrating or redesigning, build the visual regression harness and capture baseline screenshots of the current component/page across all key states (plus the target baseline when matching two implementations), or use `visual-baseline-v<N>.json` frozen after `smyw --adapter prototype` confirmation. No baseline, no parity claim; the baseline is a Blocking First Step, not an afterthought.
+2. **Anti-cheat hard clauses (non-negotiable throughout).** Never edit the comparison harness to loosen thresholds, never tamper with baseline images, and never warp component structure just to pass a diff. If you suspect the baseline itself is wrong, stop and ask the human — never edit it on your own.
+3. **Pin viewport and deterministic environment.** Lock viewport width, device pixel ratio, fonts, animation stillness (disable transitions / freeze clock), and fixture data so two consecutive screenshots on the same commit produce zero noise.
+4. **Per-state image diff and attribution.** Run pixel diff per state between old and new implementations, reporting diff pixel count/ratio and diff image path for every state; fix every out-of-tolerance region down to zero, or list genuinely intentional visual changes separately for user confirmation.
 
-回复写四项：基线来源与覆盖状态；逐状态图像 diff 结果与差分图路径；修复与有意变更说明；未覆盖状态或剩余风险。
+Reply with four items: baseline source and covered states; per-state image diff results and diff image paths; fixes and intentional changes; uncovered states or remaining risks.

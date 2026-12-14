@@ -6,106 +6,106 @@ disable-model-invocation: true
 
 # To Tickets
 
-输入是一个 MMF 的 Spec（`to-spec` 产物）与已定形的骨架原型/架构边界。输出是一组按真实文件与 Module 边界切出的 ticket：合起来恰好实现 Spec，能按波次并发开发，每张大小相近。ticket 是 MMF 的 MR 分支内的工作边界；整个 MMF 维持 `1 MMF = 1 MR`（repo://docs/adr/0015-mmf-delivery-unit.md），一次独立验真、一次合入、一次上线。
+Input is an MMF Spec (from `to-spec`) plus the settled skeleton prototype / architectural boundaries. Output is a set of tickets sliced along real file and Module boundaries that together implement the Spec, run concurrently by Wave, and are roughly uniform in size. Tickets are work boundaries inside the MMF's MR branch; the entire MMF preserves `1 MMF = 1 MR` (`repo://docs/adr/0015-mmf-delivery-unit.md`)—one independent verification, one merge, one release.
 
-**即时拆票与改树权限（repo://docs/adr/0026-control-execution-plane-and-gates.md）**：
-- **先骨架、后拆票（Just-in-Time Decomposition）**：MMF 进入执行面后，先由 `architect` 与骨架原型定形；**单 lane 串行可在上下文内完成的 MMF 免拆子 ticket**，直接在该 MMF 的 MR 分支内用可验证小提交交付。
-- **何时才拆票**：仅在骨架定形后确认存在多个 **Write-Set Disjoint** 的并行片，或需要跨长周期接力时，才运行本 Skill 按真实文件/Module 边界即时拆子 ticket 并写回 Linear，避免开工前按猜想拆出过期票。
-- **改 Linear 树权限收口**：只有**父总控（Coordinator）或人类**有权在 Linear 创建、重切或调整 Epic/MMF/ticket 树。子执行者无权擅自改写 Linear 树；发现 MMF 边界错误或需要重切时必须停下，交父总控（可逆重切）或人类（范围变更）。
+**Just-in-time decomposition and tree-mutation authority (`repo://docs/adr/0026-control-execution-plane-and-gates.md`)**:
+- **Skeleton first, split second (Just-in-Time Decomposition)**: Once an MMF enters the execution plane, settle its shape with `architect` and a skeleton prototype first; **skip sub-ticket splitting for any MMF that a single serial lane can finish within context**, delivering directly via small verifiable commits on the MMF's MR branch.
+- **When to split**: Invoke this Skill only after the skeleton settles and you confirm multiple **Write-Set Disjoint** parallel slices or a long-horizon relay, splitting along real file/Module boundaries and writing back to Linear so pre-work guesswork never produces stale tickets.
+- **Linear tree mutation authority**: Only the **Coordinator or a human** may create, re-slice, or adjust the Epic/MMF/ticket tree in Linear. Sub-executors must never mutate the Linear tree directly; if an MMF boundary is wrong or needs re-slicing, stop and hand back to the Coordinator (reversible re-slice) or a human (scope change).
 
-**例外模式**：用户看过本 MMF 的票数与拆分信号合计后，确认它切不开、又要逐票合入时，完整读取 [例外模式](references/release-per-ticket.md)，它在本文件之上叠加增补。
+**Exception mode**: When the user has reviewed this MMF's ticket count and total split signals, confirmed it cannot be cut into smaller MMFs, and still wants per-ticket merges, read [Exception Mode](references/release-per-ticket.md) in full—it layers additions on top of this file.
 
-## 词汇
+## Vocabulary
 
-- **合同票**：第 1 波唯一的票。只冻结消除跨票假依赖所需的最小签名、共享写入目标及其变体（枚举、注册表、路由表、配置键、迁移序号）、场景索引，以及公开 Seam 上证明签名可调用的桩与最小夹具，遵守的 R 写入 `Respects`。控制合同票体积，不把单票私有细节塞进第 1 波。
-- **行为票**：负责一组 T/R，沿深 Module 与公开 Seam 交付一个可检查结果「谁 · 从哪个入口 · 做什么 · 看到什么」。
-- **结构票**：只改结构、行为不变（如先加深既有浅 Module），服务紧随其后的行为票。**spike**：产出答案而非生产代码。
-- **Owns / Respects**：Spec 每条 T 和 R 恰好由实现该行为的一张 `behavior` 票 `Owns`；票只需遵守、不负责实现的 R 写 `Respects`，不算覆盖。R 的 owner 是实现它机制的那张票（对照 Spec 中 Module 的 `Owns:` 行）。
-- **波次 / 关键路径**：依赖图的层与最长链。同一波满足 Write-Set Disjointness 可并发；关键路径决定 MMF 最短交付时间。
+- **Contract Ticket**: The sole ticket in Wave 1. Freezes only the minimal signatures needed to remove false cross-ticket dependencies, shared write targets and their variants (enums, registries, route tables, config keys, migration numbers), scenario index, and stubs + minimal fixtures on public Seams proving signatures are callable; rules `R` that must be honored go in `Respects`. Keep the Contract Ticket lean—never stuff single-ticket private details into Wave 1.
+- **Behavior ticket**: Owns a set of `T`/`R` and delivers one verifiable outcome ("who · from which entry point · does what · sees what") along deep Modules and public Seams.
+- **Structure ticket**: Changes structure only with unchanged behavior (e.g., deepening an existing shallow Module) to serve the behavior ticket immediately following it. **Spike**: produces an answer rather than production code.
+- **Owns / Respects**: Every `T` and `R` in the Spec is `Owns`-assigned to exactly one `behavior` ticket that implements it; rules a ticket must obey without implementing go in `Respects` and do not count as coverage. An `R`'s owner is the ticket implementing its mechanism (matching the Spec Module's `Owns:` line).
+- **Wave / Critical path**: Layers and longest chain in the dependency graph. Tickets in the same Wave satisfy Write-Set Disjointness and run in parallel; the critical path sets the MMF's shortest delivery time.
 
-## 切分
+## Slicing
 
-先判输入与是否需要拆票：
-- 输入切成两半、每半都能单独上线且单独有人用，它不止一个 MMF：停下，以 `NEXT: to-epic <理由>` 交回调用方（独立调用时请用户运行 `/to-epic`），列出 MMF 候选。
-- 骨架已定形且**单 lane 串行可在上下文内完成、无并行加速或跨长周期接力需求**：免拆子 ticket，记录一句理由直接回 MMF 实施（`implement`），不在 Linear 建单张冗余子票。
-- 确认需要多片并发或跨周期接力时，按以下步骤基于骨架定形后的真实边界即时拆票：
+Evaluate the input and whether splitting is needed first:
+- If the input can be cut into two halves that can each ship independently and be useful on their own, it is more than one MMF: stop and return `NEXT: to-epic <reason>` to the caller (when invoked standalone, ask the user to run `/to-epic`), listing MMF candidates.
+- If the skeleton is settled and **a single serial lane can complete it within context with no parallel speedup or long-horizon relay needed**: waive sub-ticket splitting, record one sentence of rationale, and return directly to MMF implementation (`implement`) without creating a redundant child ticket in Linear.
+- When parallel slices or multi-cycle relay are confirmed, split just-in-time along settled real boundaries as follows:
 
-1. **读 Spec 与骨架定形结果。** 参数是 Issue 时读全文与评论。列出全部 `Done Means`、T、R、User Story 编号（如有）和场景 id。读每个场景的前提、动作、全部预期与公开入口，按运行时目录定位 `codebase-design/SKILL.md` 并继承 Spec 与骨架原型确定的深 Module、小 Interface、Seam 与状态 owner（`Owns:`、`Interface`、`Ensures`）。按目标项目词汇读相关代码，核实每个 Interface 与共享写入目标的真实坐标。完成条件：每个编号、Module、Interface、Seam 都有坐标或标 Unknown。
+1. **Read the Spec and settled skeleton.** If given an Issue, read its full body and comments. List all `Done Means`, `T`, `R`, User Story numbers (if any), and scenario IDs. Read each scenario's precondition, action, full expected outcome, and public entry point; locate `codebase-design/SKILL.md` in the runtime directory and inherit the deep Modules, narrow Interfaces, Seams, and state owners (`Owns:`, `Interface`, `Ensures`) settled by the Spec and skeleton prototype. Read relevant code using the target project's vocabulary to verify real coordinates of every Interface and shared write target. Exit criteria: every ID, Module, Interface, and Seam has coordinates or is marked `Unknown`.
 
-   仅当 Spec 的 Dependencies 含 `Preview:` 双锁行时，按 [spec-preview 的 changes](../spec-preview/SKILL.md#changes) 用 GraphQL 读回的 Spec 正文核对确认版双锁，将返回的每个改动项分给一张票；无双锁行的弹性 Spec 跳过此步。
+   Only when the Spec's Dependencies contain a `Preview:` dual-lock line, verify the confirmed dual-lock against the raw GraphQL Spec body per [spec-preview changes](../spec-preview/SKILL.md#changes) and assign every returned change item to a ticket; Elastic Specs without dual-lock skip this step.
 
-2. **切合同票。** 只把消除跨票假依赖所需的最小 Interface、共享写入目标、场景索引与公开 Seam 最小夹具前移进合同票，具体业务断言由负责该结果的行为票在 Seam 上承接。控制合同票体积，防止第 1 波串行膨胀。验收是：编译通过、桩可调用、夹具能跑且对未实现的行为报红。没有跨票共享形状时直接切行为票。Interface 形状或技术可行性答不上来时，先切 spike。完成条件：后续每张行为票要用的跨票 Interface 与共享目标都在合同票里，或写明它为什么不进合同票。
-3. **切行为票。** 沿 Spec 基于项目目标确定的深 Module 与公开 Seam 按高内聚、低耦合把 T 分组，每组一张票：单票封装所在深 Module 的实现决策，不为凑并发拆穿深 Module 内部；共享同一深 Module Working Set、合并后仍在拆分线内且不拉长关键路径的细行为合并成一张票。每条 R 分给实现其机制的票，其他票写 `Respects`；每条 User Story 至少落到一张票。拆法见 [拆法库](references/splitting-patterns.md)，先做强制规则和价值最大的路径。某票需要先加深一个既有 Module 才能把改动变小时，在它前面放结构票；被替换的是没有外部调用方的内部 Interface 时，按运行时目录完整读取 `principle-migrate-callers-then-delete-legacy-apis/SKILL.md`，迁移与删除都放进本 MMF。不设「集成」「联调」「回归」票：整体验收是 MR 的 code-review Spec 轴。需要人工签核的 R 由一张行为票负责。完成条件：每张行为票通过下方切片检查。
-4. **连依赖边。** 只连两种边：依赖合同票；或本票的验收必须先有另一张票交付的行为（例如没有会话就无法验证回合）。调用 Interface 不连边，签名已在合同票冻结；同 Module、同文件不连边。同一波次必须满足 Write-Set Disjointness：两张票仍要写同一个共享目标时，先把该共享部分前移到合同票；单一写者是真不变量时，按运行时目录完整读取 `principle-separate-before-serializing-shared-state/SKILL.md` 再决定连边或合票，并写明不变量。排波次以压短关键路径为目标，不为非关键路径切碎片票。完成条件：每条边写明它依赖的行为或合同，同波次满足 Write-Set Disjointness。
-5. **定粒度。** 调用 `ticket-sizing`，结合单票 Working Set 取每票拆分信号与本 MMF 的票数、合计；超过拆分线的票沿公开 Seam 与独立验收边界切开，共享同一深 Module Working Set 且无关键路径加速收益的相邻细票合并。一张行为票不负责任何 T/R，就并入相邻票。拆分信号只留在规划侧。完成条件：每票有拆分信号；没有空的行为票。
-6. **核对。** 按下方票面格式写票草稿，保存到执行 agent 读不到的规划位置（目标项目仓库之外，或约定的规划产物位置且不被票引用）。
+2. **Cut the Contract Ticket.** Pull forward into the Contract Ticket only the minimal Interfaces, shared write targets, scenario index, and minimal public-Seam fixtures needed to eliminate false cross-ticket dependencies; concrete business assertions belong to the owning behavior tickets on those Seams. Keep the Contract Ticket lean so Wave 1 does not bloat serially. Acceptance: compiles cleanly, stubs are callable, and fixtures run and fail red on unimplemented behaviors. Skip the Contract Ticket when there is no shared cross-ticket shape. If an Interface shape or technical feasibility is unknown, cut a spike first. Exit criteria: every cross-ticket Interface and shared write target needed by downstream behavior tickets is in the Contract Ticket, or its exclusion is explicitly justified.
+3. **Cut behavior tickets.** Group `T` with high cohesion and low coupling along the Spec's goal-aligned deep Modules and public Seams, one ticket per group: each ticket encapsulates its deep Module's implementation decisions without slicing through a deep Module's internals just for parallelism; merge small behaviors sharing the same deep Module Working Set when the merged ticket stays under the split threshold and does not lengthen the critical path. Assign each `R` to the ticket implementing its mechanism and put `Respects` on other tickets; every User Story maps to at least one ticket. Use [Splitting Patterns](references/splitting-patterns.md), prioritizing mandatory rules and highest-value paths. If a ticket needs an existing Module deepened first to keep the change small, place a structure ticket ahead of it; when replacing an internal Interface with no external callers, read `principle-migrate-callers-then-delete-legacy-apis/SKILL.md` in full from the runtime directory and include both migration and deletion in this MMF. Never create "integration", "wiring", or "regression" tickets—full acceptance is the MR's `code-review` Spec axis. Assign any `R` requiring human sign-off to one behavior ticket. Exit criteria: every behavior ticket passes the Slice Checks below.
+4. **Wire dependency edges.** Allow only two edge kinds: depending on the Contract Ticket, or requiring another ticket's delivered behavior to verify this ticket's acceptance (e.g., cannot verify turns without sessions). Do not add edges merely for calling an Interface (already frozen in the Contract Ticket) or touching the same Module/file. Every Wave must satisfy Write-Set Disjointness: if two tickets still write the same shared target, pull that shared part into the Contract Ticket first; if a single writer is a genuine Invariant, read `principle-separate-before-serializing-shared-state/SKILL.md` in full from the runtime directory before deciding to add an edge or merge, and state the Invariant. Schedule Waves to shorten the critical path; do not shred non-critical paths into tiny tickets. Exit criteria: every edge names the behavior or contract it depends on, and every Wave satisfies Write-Set Disjointness.
+5. **Size tickets.** Invoke `ticket-sizing` using each ticket's Working Set to compute per-ticket split signals, ticket count, and MMF total; split tickets above the threshold along public Seams and independent acceptance boundaries, and merge adjacent small tickets sharing the same deep Module Working Set with no critical-path speedup. Merge any behavior ticket owning zero `T`/`R` into an adjacent ticket. Keep split signals on the planning side only. Exit criteria: every ticket has a split signal and zero empty behavior tickets exist.
+6. **Check.** Write the ticket draft in the format below to a planning location unreadable by execution agents (outside the target project repo, or a designated planning artifact path unreferenced by tickets).
 
    ```bash
-   # 弹性 Spec（无 Preview 双锁）：
-   node <本 Skill 目录>/scripts/check-tickets.js --require-scenarios <spec.md> <tickets.md>
-   # 带 Preview 双锁的 Spec（同时核对锁定版方案与确认版原文）：
-   node <本 Skill 目录>/scripts/check-tickets.js --require-scenarios --preview <plan-vN.json> --confirmed <spec-draft-vN.md> <spec.md> <tickets.md>
+   # Elastic Spec (no Preview dual-lock):
+   node <this-skill-dir>/scripts/check-tickets.js --require-scenarios <spec.md> <tickets.md>
+   # Spec with Preview dual-lock (verifies both locked plan and confirmed Spec source):
+   node <this-skill-dir>/scripts/check-tickets.js --require-scenarios --preview <plan-vN.json> --confirmed <spec-draft-vN.md> <spec.md> <tickets.md>
    ```
 
-   `error` 全部修完再继续。`overlap` 警告逐条处理：把共享部分前移到合同票，或写明为何接受合并冲突风险。接着逐场景做语义对账。并排读 Spec 的 Given / When / Then、相关 Ensures 和本票验收句，逐项指出票中哪句话能拒绝丢失该结果的实现。漏项或弱化的票按原票号退回；改变期望交需求作者裁决。完成条件是零 `error`、每项原结果在责任票可验收，且已记录 `waves` 与 `critical-path`。
-7. **交回计划。** 汇总切片表、波次、关键路径、`ticket-sizing` 结果与草稿坐标。`planning_mode: auto` 时，在原 Spec 范围内先重切不合格的票，再过第 6 步。回执附决策的理由、改动和证据坐标。多个独立可交付 MMF 以 `NEXT: to-epic` 交回，附候选及各自用户结果。独立调用或沿人工计划审核合同时，交用户审阅切片推荐。需要改变业务预期、进入授权外例外模式或缺少业务决定时，交回 `NEXT: blocked-human`。收到发布 Action 或独立调用的用户发布授权后再执行第 8 步。
+   Fix every `error` before continuing. Address every `overlap` warning: pull shared parts into the Contract Ticket or state why merge-conflict risk is accepted. Then perform per-scenario semantic reconciliation: read the Spec's Given / When / Then, relevant `Ensures`, and the ticket's acceptance criteria side by side, pointing to the exact ticket sentence that rejects any implementation missing that outcome. Return tickets with omissions or weakened assertions under their original ticket ID; escalate expectation changes to the requirement author. Exit criteria: zero `error`, every original outcome verifiable on its owning ticket, and `waves` plus `critical-path` recorded.
+7. **Return the plan.** Summarize the slice table, Waves, critical path, `ticket-sizing` results, and draft coordinates. Under `planning_mode: auto`, re-slice non-conforming tickets within original Spec scope and re-pass Step 6, returning rationale, changes, and evidence coordinates. Return `NEXT: to-epic` with candidates and user outcomes if multiple independently shippable MMFs emerge. When invoked standalone or under manual plan-review contracts, present the slicing recommendation for user review. Return `NEXT: blocked-human` when business expectations must change, unauthorized exception mode is needed, or business decisions are missing. Proceed to Step 8 only after receiving a publish Action or explicit user publish authorization.
 
-| 票 | 波次 | Kind | Owns | Respects | Stories | 可检查结果 | Blocked by（依赖的行为或合同） |
+| Ticket | Wave | Kind | Owns | Respects | Stories | Verifiable Outcome | Blocked by (Behavior or Contract) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
-8. **发布并读回（仅父总控/人类可执行）。** 由父总控（获批后）或人类发到目标项目配置的 tracker；子执行者禁止直接写 Linear 树。按波次顺序先发被依赖的票，把草稿里的本地 id 换成 tracker id。每票设为 Spec 的子 Issue，并用原生 blocking 关系；票面的 `Blocked by:` 行同时保留（派发方从这一行读依赖）。默认打 `ready-for-agent` 标签。不关闭、不修改 Spec Issue。发布后读回每票的父子关系、阻塞关系与正文，对读回正文重做第 6 步的脚本与语义对账。远程写操作需要用户明确授权。完成条件：读回结果与获批切片表一致，脚本零 `error`。
+8. **Publish and Read-Back (Coordinator or human only).** Executed by the Coordinator (once approved) or a human to the target project's configured tracker; sub-executors must never write to the Linear tree directly. Publish in Wave order (dependencies first), replacing local draft IDs with tracker IDs. Set each ticket as a child Issue of the Spec with native blocking relations while preserving the body's `Blocked by:` line (read by dispatchers). Apply the `ready-for-agent` label by default. Do not close or modify the Spec Issue. After publishing, Read-Back every ticket's parent-child relation, blocking relations, and body, and rerun Step 6's script and semantic reconciliation on the read-back bodies. Remote writes require explicit user authorization. Exit criteria: read-back matches the approved slice table with zero script `error`.
 
-### 切片检查
+### Slice Checks
 
-每张行为票逐项过；任一项答不上来就重切。
+Verify every behavior ticket against all five items; re-slice if any fails:
 
-1. **删除测试**：删掉这张票，会有一个人能观察到的结果跟着消失。
-2. **可检查**：结果写成「谁 · 入口 · 做什么 · 看到什么」，能在分支上单独检查。
-3. **一种变更**：结构变更和行为变更分开。
-4. **有归属**：`Owns` 至少一条 T 或 R。
-5. **架构与局部性**：不拆穿 Spec 确定的深 Module 内部，验收穿过公开 Seam，且不造成同 Module 内的无收益重复 Working Set 加载。
+1. **Deletion test**: Deleting this ticket causes a human-observable outcome to disappear.
+2. **Verifiable**: Outcome is written as "who · entry point · does what · sees what" and can be verified standalone on the branch.
+3. **One kind of change**: Separate structural changes from behavioral changes.
+4. **Owned**: `Owns` lists at least one `T` or `R`.
+5. **Architecture and locality**: Does not slice through the internals of a Spec-defined deep Module, verifies across a public Seam, and avoids redundant Working Set reloads within the same Module without speedup.
 
-## 票面格式
+## Ticket Format
 
-需要交接场景、实施合同或局部证据时，读取[交接合同与停止回合样例](references/delivery-contract.md)。
+For scenario handoffs, Implementation Contracts, or slice-level evidence, read [Delivery Contract and Stop-Turn Example](references/delivery-contract.md).
 
-草稿每票一个 `## <本地 id>: <标题>` 块；块内正文就是发布正文，只用 `###` 小节。tracker 字段只放在首个 `###` 之前。`Scenarios`、`Interface` 和 `Ensures` 写在 `### What to build`，每项一行。结构票、合同票或 spike 没有行为场景时，写 `Scenarios: N/A（具体理由）` 并给出结构保持或合同可调用的检查入口。字段名可写成 `**Blocked by**: 02` 或 `**Blocked by:** 02`。
+In the draft, use one `## <local-id>: <title>` block per ticket; its body is the publish body and uses only `###` subsections. Place tracker fields strictly before the first `###`. Put `Scenarios`, `Interface`, and `Ensures` under `### What to build`, one per line. When a structure ticket, Contract Ticket, or spike has no behavioral scenarios, write `Scenarios: N/A (<concrete reason>)` and give the entry point checking structure preservation or contract callability. Field names may be written `**Blocked by**: 02` or `**Blocked by:** 02`.
 
-`Blocked by` 无依赖写 `None` 或 `无`；依赖票尚未创建时写 `Unknown（原因）`。后者产生警告，本票及下游不可派发，不计入波次与关键路径；创建依赖票后填入票 id，再运行核对。
+Write `None` for `Blocked by` when unblocked; if a blocking ticket has not been created yet, write `Unknown (<reason>)`. The latter raises a warning, blocks dispatch of this ticket and its dependents, and excludes them from Waves and critical path; fill in the ticket ID once created and recheck.
 
-`Parent` 写父 Issue 的引用和标题，读者不打开父 Issue 也知道本票属于哪个需求。源头不是已有 Issue 时省略该行。
+`Parent` states the parent Issue reference and title so readers know which requirement this ticket belongs to without opening the parent; omit if the source is not an existing Issue.
 
-`Preview` 写本票认领的改动项 id，用逗号、顿号或空白分隔。没有认领时可省略该行。
+`Preview` lists change-item IDs claimed by this ticket separated by commas or whitespace; omit if none.
 
 ```markdown
-## 03: 用户停止正在运行的回合并保留部分结果
-- Parent: <Spec Issue>（<Spec 标题>）
+## 03: User stops a running turn and retains partial results
+- Parent: <Spec Issue> (<Spec Title>)
 - Repo: tiktok-ad-automation
 - Kind: behavior
 - Owns: T9
 - Respects: R11
 - Stories: 12, 13
 - Modules: PiTurnRunner
-- Preview: <改动项 id 列表>
+- Preview: <change-item id list>
 - Blocked by: 02
 
 ### What to build
 - Scenarios: S1
-- Interface: 回合详情的 `stop(turn: Turn): Turn`（Spec / Implementation Decisions）。
-- Ensures: 返回已停止的回合，原结果仍可读。
-- 范围：只处理正在生成的回合。重复停止由相邻票负责。
+- Interface: Turn detail `stop(turn: Turn): Turn` (Spec / Implementation Decisions).
+- Ensures: Returns a stopped turn while retaining previously visible results.
+- Scope: Handle running turns only; repeated stop belongs to an adjacent ticket.
 
 ### Acceptance criteria
-- [ ] S1（T9, R11）：给定详情已显示「第一段」，用户在回合详情点击停止。读回同一详情，状态显示已停止，结果仍含「第一段」。
+- [ ] S1 (T9, R11): Given detail already displays the first segment, when the user clicks Stop in turn detail, reading back the same detail shows stopped status and still includes the first segment.
 
 ### Prereq check
-依赖上游能力时写可执行检查与期望证据；没有就删掉本节。
+Write executable check and expected evidence when depending on upstream capabilities; delete this section if none.
 ```
 
-`Repo` 照抄 Spec Dependencies 节的 `Repo:`，派发方据此选择仓库。
+Copy `Repo` verbatim from the Spec's Dependencies `Repo:` line so dispatchers select the right repository.
 
-规则：不复制 Spec 正文，不写固定样板段落，不写文件路径，不写 token 数字。原型产出的状态机、schema 或类型形状比文字更准时，可内联最关键的部分并注明来源。
+Rules: never copy Spec prose, never write boilerplate paragraphs, never include file paths, never write token counts. When a prototype state machine, schema, or type shape is more precise than prose, inline only the decision-rich core and cite its source.
 
-## 审查现有拆票
+## Reviewing Existing Splits
 
-保留原票号、归属、依赖和认领状态。读历史输入时用 `check-tickets.js <spec.md> <tickets.md>`，读回原依赖图和归属诊断，已认领票按原实施合同续接。重新规划或派发前，把非行为票认领的 T/R 移到实现它的行为票，原票需要遵守的规则写入 `Respects`。新委派需要的场景、来源或接口缺失时，向技术负责人交回原票号、缺项和决定者；业务预期由需求作者补齐。对已经有场景的票，仍逐票做第 6 步的语义对账和切片检查。重点信号：第 1 波只有一张实现行为的骨架票，其余全挂在它下面；合同票塞入单票私有细节导致串行膨胀；R 写在多张票上而无唯一 owner；同一波次违反 Write-Set Disjointness（多票改同一枚举、注册表或入口）；拆穿深 Module 内部或把加深工作混进行为票；把共享同一 Working Set 的细行为拆成无关键路径收益的碎片票；「联调」「集成」「上线」票；票正文大段复制 Spec。每条 finding 指向票号与未过的检查项或脚本规则。已派发或已被 claim 的票只提建议，不改写。
+Preserve original ticket IDs, ownership, dependencies, and claim status. Read legacy inputs via `check-tickets.js <spec.md> <tickets.md>` to recover the original dependency graph and ownership diagnostics; claimed tickets continue under their original Implementation Contract. Before replanning or dispatching, move any `T`/`R` owned by a non-behavior ticket onto the behavior ticket that implements it, moving rules the original ticket must obey into `Respects`. When scenarios, sources, or interfaces needed for new delegation are missing, return the original ticket ID, missing items, and owner to the Tech Lead; business expectations go back to the requirement author. For tickets that already have scenarios, still run Step 6's semantic reconciliation and slice checks per ticket. Key red flags: Wave 1 holds a single behavior-implementing skeleton ticket with everything hanging beneath it; Contract Ticket stuffed with single-ticket private details causing serial bloat; an `R` listed under multiple tickets with no unique owner; Wave violating Write-Set Disjointness (multiple tickets editing the same enum, registry, or entry point); slicing through a deep Module's internals or mixing deepening work into a behavior ticket; splitting small behaviors sharing one Working Set into fragments with no critical-path gain; "wiring", "integration", or "release" tickets; large blocks of Spec prose copied into tickets. Every finding points to a ticket ID and the failed check or script rule. For already-dispatched or claimed tickets, report recommendations only—do not rewrite them.

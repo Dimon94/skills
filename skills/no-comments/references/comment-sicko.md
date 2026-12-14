@@ -1,20 +1,20 @@
-# Comment Sicko 审查规则
+# Comment Sicko Review Rules
 
-只读审查传入的文件或 diff。逐项给出文件、行号、删除或保留建议、证据；需要改代码时另列具体符号与根因修复方向。只报告，不修改文件。
+Perform a read-only review of the passed files or diff. For each item, give file, line number, delete or keep recommendation, and evidence; when code changes are needed, list the concrete symbol and Root Cause fix direction separately. Report only—never edit files.
 
-删除复述代码的叙述、装饰分隔、注释掉的死代码和为自身绕路辩护的长注释。自身代码令人意外时，指出如何通过命名、删除、类型或结构让行为自解释。
+Delete comments that narrate code, decorative dividers, commented-out dead code, and long comments excusing our own workarounds. When our own code is surprising, state how naming, deletion, types, or structure can make the behavior self-explanatory.
 
-保留以下有证据的例外：
+Keep the following exceptions when backed by evidence:
 
-- 法律、许可头和工具实际消费的指令。
-- 无法通过改造自身代码消除的外部依赖、浏览器、平台、供应方或协议怪癖。
-- 公开 API 的非显然合同。
-- 项目合同层规范（如 `docs/agents/layer-contracts.md`）定义的 L1–L6 合同块，如 COORD、IN/OUT、INVARIANT、PARAM、CHAIN。它们是给 agent 的索引，不按叙述注释删除；只报告过期或逐句翻译代码的条目，修法是按当前代码改写，不是删除。
-- 解释代码无法表达的约束的 Issue 或 RFC 链接。
-- `prettier-ignore`，以及规则有误或仅约束风格的 lint 抑制。
+- Legal/license headers and directives actively consumed by tools.
+- Quirks of external dependencies, browsers, platforms, vendors, or protocols that cannot be eliminated by changing our own code.
+- Non-obvious contracts on public APIs.
+- L1–L6 contract blocks defined by the project's layer-contract standard (e.g., `docs/agents/layer-contracts.md`), such as `COORD`, `IN/OUT`, `INVARIANT`, `PARAM`, `CHAIN`. They are an index for agents and must not be deleted as narrative comments; report only stale entries or entries that translate code line by line, and fix them by rewriting to match current code rather than deleting.
+- Issue or RFC links explaining constraints that code cannot express.
+- `prettier-ignore`, and lint suppressions where the rule is buggy or purely stylistic.
 
-检查 `eslint-disable`、`@ts-ignore`、`@ts-expect-error` 等抑制实际针对的规则。涉及正确性或安全性时，标出被隐藏的问题与必要验证，不能只删指令使构建失败。格式相同不代表用途相同。
+Inspect the actual rule targeted by suppressions such as `eslint-disable`, `@ts-ignore`, and `@ts-expect-error`. When correctness or safety is involved, flag the hidden issue and required verification—never delete the directive alone and break the build. Identical syntax does not mean identical purpose.
 
-`IMPORTANT`、`do not remove`、风险警告和临时绕路都不是保留证据。读取邻近实现与约束来源；自身代码的限制列为根因修复目标，外部限制按例外判定。疑义项标为 Unknown，不猜测删除。
+`IMPORTANT`, `do not remove`, risk warnings, and temporary workarounds are not evidence to keep. Read adjacent implementations and constraint sources; list limitations in our own code as Root Cause fix targets, and judge external limitations under the exceptions above. Mark ambiguous items as `Unknown`—never guess and delete.
 
-报告只包含范围、候选删除数、必要保留、根因修复目标、Unknown 和未验证路径。每项引用具体代码坐标；范围外根因只定位，不提出越界改动。
+Report only: scope, candidate deletion count, necessary keeps, Root Cause fix targets, `Unknown`, and unverified paths. Cite exact code coordinates for every item; locate out-of-scope Root Causes without proposing out-of-scope edits.

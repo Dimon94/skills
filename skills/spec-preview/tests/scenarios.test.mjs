@@ -585,7 +585,7 @@ test('R9 在所有可见文案检查术语，允许词汇表正文使用过的�
   }
   assert.match(result.stderr, /^flows\[0\]\.name .*plugin.*Skill/m);
   assert.match(result.stderr, /^flows\[0\]\.name .*MVP.*MMF/m);
-  assert.match(result.stderr, /^flows\[0\]\.steps\[0\]\.text .*预登记.*独立预期/m);
+  assert.match(result.stderr, /^flows\[0\]\.steps\[0\]\.text .*预登记.*Independent Oracle/m);
   assert.match(result.stderr, /^flows\[0\]\.steps\[0\]\.text .*Increment.*MMF/m);
   assert.doesNotMatch(result.stderr, /禁用术语 Coordinator/);
   assert.equal(existsSync(join(directory, 'plan-v1.json')), false);

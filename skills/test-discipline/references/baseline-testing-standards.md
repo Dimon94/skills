@@ -1,52 +1,52 @@
-# 基线测试规范通用正文模板
+# Baseline Test Spec Common Body Template
 
-建档时将下方正文写入目标项目的 `docs/agents/testing-standards.md`，再按 SKILL.md「语言识别与填写」追加语言节。本段说明不写入生成结果。
+During initialization, write the body below into the target project's `docs/agents/testing-standards.md`, then append language sections per `SKILL.md` (`Language Detection and Filling`). Do not include this instruction header in the generated file.
 
 ---
 
-# 测试规范
+# Testing Standards
 
-本规范归本项目所有。测试只保护已接受的需求、具体缺陷与当前受影响的不变量。
+This document is owned by this project. Tests protect only accepted requirements, concrete bugs, and currently affected Invariants.
 
-## 选择检查
+## Selecting Checks
 
-1. **验收范围。** 先列出本次需要证明的可观察结果，再查已有检查。新增用例必须点名已有覆盖遗漏的具体风险；文件改动、覆盖率或假想需求不是理由。纯文档与低影响静态修改使用适用的静态检查。已有覆盖充分时直接复用。
-2. **端到端。** 默认优先用 E2E 覆盖当前验收，不逐层补同义测试。E2E 指穿过真实公开入口：UI、API、CLI 或库的公开函数，观察完整功能的关键结果和真实失败边界。
-3. **隔离例外。** 只有具体失败边界无法由 E2E 可靠触发或观察时，才增加隔离测试，先说明缺口。先列全该边界当前合同内已知的失败方式，写出会失败的用例，再写实现；目标行为未定时先确认合同，不穷举假想故障。E2E 环境阻塞仍须报告为验收缺口。
+1. **Acceptance scope.** List the observable outcomes that must be proved first, then inspect existing checks. Any new test must name the concrete risk missed by existing coverage; changed files, coverage targets, or hypothetical requirements are not reasons. Use applicable static checks for doc-only or low-impact static changes. Reuse existing coverage when sufficient.
+2. **End-to-end first.** Prefer E2E checks for current acceptance instead of duplicating equivalent tests across every layer. E2E means invoking the real public entry point—UI, API, CLI, or public library function—and observing key outcomes and real failure Boundaries.
+3. **Isolation exceptions.** Add isolated tests only when a concrete failure Boundary cannot be reliably triggered or observed via E2E, stating the gap first. Enumerate known contract failure modes for that Boundary, write failing tests, then implement; confirm the contract first when behavior is undecided rather than exhausting hypothetical faults. Report E2E environment blockers as acceptance gaps.
 
-## 阶段相称
+## Stage Proportionality
 
-按项目 AGENTS.md 与 agent 记忆判断项目阶段。选择测试前逐条回答：
+Determine project stage from project `AGENTS.md` and agent memory. Answer every question before writing a test:
 
-- 这项测试回答的问题，项目现在有证据需要回答吗？
-- 规模、并发、数据量来自哪份已观测或已承诺的事实？
-- 这个环境产出的结论能预测真实运行吗？
-- 为它新增的设施，现在有人维护、有人看结果吗？
+- Does the project have evidence today that it needs an answer to this question?
+- What observed or committed fact supplies the scale, concurrency, or data volume?
+- Can conclusions from this environment predict real production behavior?
+- Does anyone currently maintain this added infrastructure and read its output?
 
-任一项答不上：不写这项测试，回到当前验收所需的最小检查。按二八原则，把测试留给主要业务价值与高影响风险。
+If any answer is missing, do not write that test—return to the minimal check required for current acceptance. Apply the Pareto Principle: reserve tests for primary business value and high-impact risks.
 
-## 断言与执行
+## Assertions and Execution
 
-- 断言公开结果、错误与不变量，并点名一个会让断言失败的错误实现。预期值来自合同、需求示例、手算或标准向量，不从被测实现反抄。
-- 隔离测试在已有 seam 处替换外部依赖，不为测试扩大公开 API。Mock 自身设定不能证明真实集成。
-- 使用可重置的隔离数据。付费服务、生产数据与不可逆副作用使用安全环境或 fixture。
-- 只控制影响当前断言的时间、随机与并发，使结果可重复；并发优先确定性协调，无法消除的外部时序须说明不确定性。
+- Assert public outcomes, errors, and Invariants, and name a concrete buggy implementation that makes the assertion fail. Derive expected values from contracts, requirement examples, hand calculations, or standard vectors—never copy from the implementation under test.
+- Replace external dependencies only at existing seams in isolated tests; never widen public APIs for testing. Mock expectations never prove real integration.
+- Use resettable isolated data. Use safe environments or fixtures for paid services, production data, and irreversible side effects.
+- Control only the time, randomness, and concurrency affecting the current assertion so results repeat cleanly; prefer deterministic coordination for concurrency and document unavoidable external timing uncertainty.
 
-## 机械门禁
+## Mechanical Gates
 
-固定等待、重试或调高超时、替换被测代码及其私有实现、放行未登记网络请求、无信号轮询，由各语言节的 linter 规则在 CI 中拦截。诊断写明改法；按改法修，不加行内抑制注释。存量违规只进豁免清单，清单只减不增。
+Fixed sleeps, retries or inflated timeouts, mocking code under test or its private internals, allowing unhandled network requests, and signal-free polling are blocked in CI by per-language linter rules. Diagnostics state the fix; apply the fix instead of adding inline suppression comments. Baseline violations live only in allowlists, which must shrink monotonically.
 
-下表是本项目测试类规则的唯一登记处；装门禁前为空。
+The table below is this project's single registry for testing rules (empty until gates are installed):
 
-| 地雷 | 强制规则 | 配置坐标 | 豁免清单与存量数 |
+| Landmine | Enforcing Rule | Config Coordinates | Allowlist & Baseline Count |
 | --- | --- | --- | --- |
 
-## 证据产物
+## Evidence Artifacts
 
-保留入口、输入或前置状态、预期与实际结果、复跑命令及报告路径。优先复用现有 runner 的报告、日志或截图；无 runner 时保存命令与结果即可，不为建档新增报告设施。截图或文件存在本身不证明通过。
+Retain entry point, inputs or preconditions, expected vs. actual outcomes, rerun command, and report path. Reuse existing runner reports, logs, or screenshots; without a runner, save commands and outputs rather than introducing new reporting infrastructure. Screenshots or file existence alone do not prove pass.
 
-内容差异用 diff，功能正确性用结果与状态读回。SHA256 等摘要校验只用于明确的完整性、安全或发布合同，并点名该合同；摘要一致不能证明业务正确性。
+Use diffs for content differences and outcome/state Read-Back for functional correctness. Use SHA-256 or other digests only for explicit integrity, security, or release contracts, naming that contract; matching digests never prove business correctness.
 
-## 语言节
+## Language Sections
 
-按各节标明的目录执行。Unknown 表示尚无证据，不据此安装依赖或编造命令。
+Execute from the directory noted in each section. `Unknown` means no evidence yet—never install dependencies or fabricate commands from it.

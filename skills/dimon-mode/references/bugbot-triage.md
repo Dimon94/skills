@@ -1,105 +1,105 @@
-# 自动化审查评论分诊（Bugbot Triage）
+# Automated Review Comment Triage (Bugbot Triage)
 
-[`../playbooks/babysit.md`](../playbooks/babysit.md) 处理 Bugbot 或自动化代码审查评论时按需读取本文件。目标不是默认忽略自动化评论，而是避免把每条评论都当成必须改代码的指令。
+Read this file on demand when [`../playbooks/babysit.md`](../playbooks/babysit.md) handles Bugbot or automated code review comments. The goal is not to ignore automated comments by default, but to avoid treating every comment as a mandatory code change.
 
-## 三档归类
+## Three-Bucket Classification
 
-动手前逐条归类：
+Classify each comment before acting:
 
-- `fix`：指向可信的正确性、安全、隐私、数据丢失、认证、计费、迁移、幂等、竞态或已上线行为缺陷。在最低归属 PR 修复，push 后回复 commit SHA 并 resolve。
-- `dismiss`：命中已记录的低风险噪声模式，且当前代码或运行结果能给出具体反证。回复简短依据并 resolve。
-- `ask`：新出现的疑难问题、高严重度、涉及安全/隐私/数据，或意图不明。交由人类决定，不猜测。
+- `fix`: points to a credible correctness, security, privacy, data loss, auth, billing, migration, idempotency, race, or production-behavior defect. Fix in the lowest owning PR, push, reply with the commit SHA, and resolve.
+- `dismiss`: matches a recorded low-risk noise pattern, and current code or runtime output provides concrete counter-evidence. Reply with the brief rationale and resolve.
+- `ask`: novel ambiguous issue, high severity, security/privacy/data-related, or unclear intent. Escalate to the human; do not guess.
 
-拿不准时归 `ask`。漏掉一条真实数据或安全缺陷的代价远高于多问一句。
+When unsure, classify as `ask`. Missing a real data or security bug costs far more than asking one question.
 
-## 默认归 `ask` 的边界
+## Default `ask` Boundaries
 
-以下类别即使过去在别的 PR 被跳过，也不自动 dismiss：
+Never auto-dismiss these categories, even if skipped on past PRs:
 
-- 安全、隐私、鉴权、计费、数据保留与权限边界。
-- 高严重度问题。
-- 迁移、schema、幂等、并发与跨系统行为。
-- 改动很小、明显降风险且不改变产品意图的建议（直接 `fix` 或交由人类确认）。
+- Security, privacy, auth, billing, data retention, and permission boundaries.
+- High-severity issues.
+- Migrations, schemas, idempotency, concurrency, and cross-system behavior.
+- Tiny, clearly risk-reducing suggestions that preserve product intent (either `fix` directly or confirm with the human).
 
-## 经验模式记录格式
+## Pattern Recording Format
 
-新沉淀的稳定模式按以下结构追加到本文件：
+Append newly stabilized patterns to this file using this schema:
 
 ```markdown
-### <短模式名>
+### <short pattern name>
 
 - Confidence: candidate | recurring | strong
-- Skip when: <必须同时成立的条件>
-- Do not skip when: <不可跳过的风险边界>
-- Example signal: <典型措辞或代码语境>
-- Source: <PR/评论坐标或简短实证>
+- Skip when: <conditions that must all hold>
+- Do not skip when: <risk boundaries that must not be skipped>
+- Example signal: <typical wording or code context>
+- Source: <PR/comment coordinates or brief empirical evidence>
 ```
 
-`candidate`（1–2 例）→ `recurring`（多轮实证跳过）→ `strong`（边界极窄、反复验证、低风险）。
+`candidate` (1–2 instances) → `recurring` (multiple verified skips) → `strong` (narrow boundary, repeatedly verified, low risk).
 
-## 常见低风险跳过模式
+## Common Low-Risk Skip Patterns
 
-### 有意为之的 UI / 设计系统视觉变更
-
-- Confidence: candidate
-- Skip when: PR 描述、截图、设计评审或邻近代码已明示视觉变更，评论只是复述共享视觉默认值变了。
-- Do not skip when: 指向无障碍、焦点可见性、键盘导航、对比度，或非预期改动的组件 API 合同。
-- Example signal: 焦点轮廓、按钮尺寸、间距变化，且 owner 已标明有意修改。
-
-### 栈上层 PR 消费的导出或辅助函数
+### Intentional UI / Design-System Visual Changes
 
 - Confidence: candidate
-- Skip when: 评论称某导出/组件/文件未使用，但当前 PR 栈的上层 PR diff 已可查证正在引用它。
-- Do not skip when: 当前 PR 不在栈内、符号是公开 API，或无法核实上层引用。
-- Example signal: “Exported symbol is never used”，实际用于上层栈 PR。
+- Skip when: PR description, screenshots, design review, or adjacent code explicitly calls out the visual change, and the comment merely restates that a shared visual default changed.
+- Do not skip when: points to accessibility, focus visibility, keyboard navigation, contrast, or unintended component API contract changes.
+- Example signal: focus outline, button size, or spacing changes explicitly marked intentional by the owner.
 
-### 平行迁移期间的临时重复代码
-
-- Confidence: candidate
-- Skip when: PR 为保持新旧路径并行而有意保留少量重复，旧路径将在后续删除或替换。
-- Do not skip when: 重复逻辑涉及安全、计费、数据访问、API 合同，或长期共享抽象明显降风险。
-- Example signal: “Significant duplication / duplicated validation”，PR 已明示旧路径待删。
-
-### 既有框架或共享组件不变量已覆盖
+### Exports or Helpers Consumed by Upper Stacked PRs
 
 - Confidence: candidate
-- Skip when: 共享组件、框架合同、类型不变量或单一真相源在当前 diff 或邻近代码中明确强制保证了该约束。
-- Do not skip when: 不变量仅靠口头假设未强制执行，或跨异步/状态边界可能分叉。
-- Example signal: 内层弹层缺少 `max-height`，而外层共享弹层已强制视口边界。
+- Skip when: comment claims an export/component/file is unused, and the diff of an upper PR in the current stack verifiably references it.
+- Do not skip when: current PR is not in a stack, the symbol is public API, or the upper reference cannot be verified.
+- Example signal: "Exported symbol is never used", actually consumed by an upper stacked PR.
 
-### Owner 已明示延后的非高危清理
+### Temporary Duplication During Parallel Migration
 
 - Confidence: candidate
-- Skip when: PR owner 明确记录为已知后续清理，当前 PR 未恶化行为，且非高危领域。
-- Do not skip when: 无 owner 表态、属中高危产品行为，或延后会合入新回归。
+- Skip when: PR intentionally keeps minor duplication so old and new paths coexist in parallel, with the old path scheduled for removal or replacement.
+- Do not skip when: duplicated logic touches security, billing, data access, API contracts, or a long-lived shared abstraction clearly reduces risk.
+- Example signal: "Significant duplication / duplicated validation" where the PR explicitly marks the old path for deletion.
 
-### 评论自撤或明确误报的规则告警
+### Covered by Existing Framework or Shared Component Invariant
+
+- Confidence: candidate
+- Skip when: a shared component, framework contract, type Invariant, or single source of truth in the current diff or adjacent code explicitly enforces the constraint.
+- Do not skip when: the Invariant is only a verbal assumption, not enforced, or can diverge across async/state boundaries.
+- Example signal: inner popover lacks `max-height`, while the outer shared popover enforces viewport bounds.
+
+### Non-Critical Cleanup Explicitly Deferred by Owner
+
+- Confidence: candidate
+- Skip when: PR owner explicitly recorded it as known follow-up cleanup, the current PR does not worsen behavior, and the area is non-critical.
+- Do not skip when: no owner statement exists, product behavior is medium/high risk, or deferral merges a new regression.
+
+### Self-Retracted Comments or Clear Rule False Positives
 
 - Confidence: recurring
-- Skip when: 评论正文或后续回复已自撤/声明合规，且本地可验证规则确已满足。
-- Do not skip when: 高危问题仅靠人工口头一句“误报”而无依据。
+- Skip when: comment body or follow-up reply self-retracts/declares compliance, and local verification confirms the rule is satisfied.
+- Do not skip when: a high-risk issue relies only on a verbal "false positive" without evidence.
 
-## 实战校准规则
+## Field Calibration Rules
 
-### 手写复刻浏览器原生行为——默认 `fix`
-
-- Confidence: candidate
-- Skip when: 几乎不跳过。用 JS 定位克隆替代原生 sticky、手工转发滚轮/触摸事件、用 mask/clip-path 模拟遮挡时，逻辑缺陷类告警命中率极高。
-- Do not skip when: 涉及事件转发缺口（`deltaMode`、边缘滚动链、触摸阈值）、命中测试偏差或 Observer 与框架状态的时序竞态。
-
-### 文档/合同测试漂移告警——先跑一次测试再判
+### Hand-Rolled Browser Native Behavior — Default `fix`
 
 - Confidence: candidate
-- Skip when: 永不跳过验证动作。当 PR 含锁定文档或协议措辞的测试，且告警称“测试与文档脱节”时，直接在 PR 顶端跑该测试：红灯实锤为 `fix`，绿灯直接作为 `dismiss` 反证。前几轮修文恰恰最容易导致此类漂移，不靠“多轮后偏跳过”的直觉判断。
+- Skip when: almost never. When using JS-positioned clones instead of native sticky, manually forwarding wheel/touch events, or simulating occlusion with mask/clip-path, logic-bug alerts have a very high hit rate.
+- Do not skip when: involves event-forwarding gaps (`deltaMode`, edge scroll chaining, touch thresholds), hit-testing drift, or Observer vs. framework state races.
 
-### 同 PR 后续提交已修掉的过时安全告警
-
-- Confidence: candidate
-- Skip when: 安全扫描针对旧提交报缺鉴权或校验，但当前 PR 顶端在副作用前已调用该门禁并附测试。
-- Do not skip when: 校验对该主体为空操作、位于副作用之后，或缺少对应主体的测试覆盖。
-
-### 故意收窄的错误分支不可盲目放宽
+### Doc/Contract Test Drift Alerts — Run the Test Before Judging
 
 - Confidence: candidate
-- Skip when: 告警要求把窄错误码（如仅在 `ENOENT` 时回退备用命令）放宽为兜底重试，而窄条件区分了“依赖未安装”与“命令执行失败”；盲目放宽会用备用路径的报错掩盖真实鉴权/网络/业务错误。
-- Do not skip when: 漏掉了同类“二进制不可用”错误码（如 `EACCES`）、会丢数据或留半成品，或重试幂等且仍暴露原错误。
+- Skip when: never skip the verification step. When a PR contains tests locking doc or protocol wording and an alert claims "test drifted from doc", run that test at PR tip: red proves `fix`, green serves as `dismiss` counter-evidence. Earlier prose-editing rounds are the exact cause of such drift; do not rely on a "later rounds skew toward skip" intuition.
+
+### Stale Security Alerts Already Fixed by Later Commits in the Same PR
+
+- Confidence: candidate
+- Skip when: security scan flagged missing auth or validation on an older commit, and current PR tip calls that gate before side effects with test coverage.
+- Do not skip when: the check is a no-op for that principal, runs after side effects, or lacks test coverage for that principal.
+
+### Do Not Blindly Widen Intentionally Narrow Error Branches
+
+- Confidence: candidate
+- Skip when: alert asks to widen a narrow error code (e.g., falling back to an alternate command only on `ENOENT`) into a catch-all retry, while the narrow condition distinguishes "dependency not installed" from "command execution failed"; blindly widening masks real auth/network/business errors behind the fallback path's error.
+- Do not skip when: a sibling "binary unavailable" error code (e.g., `EACCES`) was missed, data loss or half-written state can occur, or the retry is idempotent and still surfaces the original error.

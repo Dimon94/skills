@@ -5,94 +5,94 @@ description: "技术决策时找行业最佳实践 + 跨学科深刻洞见。用
 
 # Best Practice Scout
 
-技术决策时找到行业最佳实践和跨学科的**垂直深度洞见**。
+Surface industry best practices and **vertically deep cross-domain insights** for technical decisions.
 
-## 核心原则
+## Core Principles
 
-跨学科映射不是为了类比而类比，必须带来**本行业没有的深刻见解**：
-1. 不是平行类比（"并发 ≈ 交通"），而是**垂直深挖**（针对具体盲点的精细化机制）
-2. 必须落到**可执行的细节**（算法/模型/决策树，不是原则）
-3. 必须指出**本行业现有方案的盲点**，跨学科方案填补了什么空白
+Cross-domain mapping must never be analogy for analogy's sake—it must deliver **deep insight absent from this industry**:
+1. Not shallow parallel analogy ("concurrency ≈ traffic"), but **vertical depth** (fine-grained mechanisms targeting a specific blind spot).
+2. Must land on **executable detail** (algorithms, models, or decision trees—not slogans).
+3. Must pinpoint the **blind spot of existing industry solutions** and explain what gap the cross-domain mechanism fills.
 
-## Step 1. 本地语境
+## Step 1. Local Context
 
-用 `investigate` 理解问题在代码库中的位置和约束。
+Use `investigate` to understand where the problem sits in the codebase and its constraints.
 
-**完成标准**：能用一句话说清"解决什么问题、在什么约束下"。
+**Done when**: You can state in one sentence "what problem is being solved and under what constraints."
 
-## Step 2. 行业实践 + 盲点识别
+## Step 2. Industry Practice & Blind-Spot Identification
 
-启动一个或多个 `research` 子 agent（一个技术栈一个 agent）：
+Launch one or more `research` sub-agents (one agent per tech stack):
 
-### 任务
-1. 搜索本技术栈同类问题的主流解法
-2. 优先 official docs、production cases、ADRs
-3. **识别共同局限**：所有方案都假设什么？都没覆盖什么场景？
+### Task
+1. Search mainstream solutions for this problem in the current tech stack.
+2. Prioritize official docs, production cases, and ADRs.
+3. **Identify shared limitations**: What do all solutions assume? Which scenarios do none of them cover?
 
-### 输出
-- 3-5 个主流方案 + 各自 tradeoffs
-- **至少 1 个具体的、可验证的盲点**
+### Output
+- 3–5 mainstream solutions with their trade-offs.
+- **At least 1 concrete, verifiable blind spot.**
 
-**完成标准**：每个方案带来源 + 至少 1 条 tradeoff；盲点必须是**可验证的具体局限**（不是"可能不够灵活"这种模糊表述）。
+**Done when**: Every solution has a source and at least one trade-off; every blind spot is a **concrete, verifiable limitation** (never vague phrasing like "may not be flexible enough").
 
-## Step 3. 跨学科深挖（针对盲点）
+## Step 3. Cross-Domain Deep Dive (Targeting Blind Spots)
 
-**等 Step 2 完成后**，针对每个识别出的盲点，启动一个或多个 `research` 子 agent（一个学科/领域一个 agent）。
+**After Step 2 finishes**, launch one or more `research` sub-agents for each identified blind spot (one agent per discipline/domain).
 
-### 任务
-1. **输入**：一个具体盲点
-2. **搜索**：哪个学科有**专门处理这个局限**的成熟框架/模型/算法
-3. **提取**：可迁移的**具体机制**（不是"参考思路"）
+### Task
+1. **Input**: One concrete blind spot.
+2. **Search**: Which discipline has a mature framework, model, or algorithm **built specifically to handle this limitation**?
+3. **Extract**: A transferable **concrete mechanism** (not "inspiration").
 
-### 输出
-每个跨学科方案必须包含：
-1. **盲点定位**：本行业方案的共同局限是什么
-2. **深度机制**：该学科中针对这个局限的**精细化框架/模型/算法**（带术语、流程、公式）
-3. **可迁移机制**：这个机制可以**直接用在当前问题的哪个环节**
-4. **差异化价值**：为什么本行业没有（本行业的假设/约束导致这个盲点）
+### Output
+Every cross-domain proposal must include:
+1. **Blind-spot pinpointing**: What shared limitation of industry solutions this targets.
+2. **Deep mechanism**: The discipline's **fine-grained framework/model/algorithm** (with terminology, steps, or formulas).
+3. **Transferable mechanism**: Exactly **where in the current problem** this mechanism plugs in.
+4. **Differentiated value**: Why this industry lacks it (which industry assumptions/constraints create the blind spot).
 
-**完成标准**：
-- 不允许平行类比（"X 和 Y 都有资源调度"）
-- 必须给出**可执行机制**（算法步骤/决策树/公式）
-- 必须说明**本行业为什么没有**
-- **新颖性核实**：用该机制的本行业说法回搜本行业（文档、论文、主流实现）。搜到已有实现就降级为「本行业已有」，附来源；没搜到就写明搜索词与范围，结论标「推断」
-- 跨学科术语与机制都要有来源引用，不凭记忆举例
+**Done when**:
+- No parallel analogies ("X and Y both do resource scheduling").
+- Provides an **executable mechanism** (algorithm steps, decision tree, or formula).
+- Explains **why this industry lacks it**.
+- **Novelty verification**: Search back into this industry using its native terminology for the mechanism (docs, papers, mainstream implementations). If an existing implementation is found, downgrade to "already exists in-industry" with sources; if none is found, state search terms and scope and mark the conclusion "inferred."
+- Cite sources for all cross-domain terms and mechanisms; never fabricate examples from memory.
 
-### 示例对比
+### Example Comparison
 
-❌ **空泛映射**：
-"并发控制和交通管理都涉及资源调度，可以参考交通管理的思路。"
+❌ **Shallow mapping**:
+"Both concurrency control and traffic management involve resource scheduling; borrow ideas from traffic management."
 
-❌ **未核实的「深度」映射**（术语真实，新颖性不成立）：
-"交通管理的**动态车道分配**（FHWA：按路况动态开关单条车道并提前预警）和可逆车道切换的**清空间隔**（MUTCD：黄 X → 红 X，等车辆驶离再放对向进入）可迁移为：高竞争时动态调整锁粒度。现有并发方案没有这个维度。"
+❌ **Unverified "deep" mapping** (real terminology, false novelty):
+"Traffic management's **dynamic lane allocation** (FHWA: dynamically opening/closing lanes with advance warning) and reversible-lane **clearance intervals** (MUTCD: yellow X → red X until vehicles clear before reversing) transfer to dynamically adjusting lock granularity under high contention. Existing concurrency schemes lack this dimension."
 
-新颖性核实否决了最后一句：数据库早已有锁升级，竞争高时也会降级到更细的锁（SQL Server 锁升级文档、Silberschatz《Database System Concepts》）。正确产出是「本行业已有」，不是新洞见。
+Novelty verification refutes the last sentence: databases already implement lock escalation and finer-grained fallback under contention (SQL Server Lock Escalation docs; Silberschatz, *Database System Concepts*). The honest output is "already exists in-industry," not a novel insight.
 
-✅ **合格产出**同时满足：盲点有证据；跨学科机制有来源、有步骤；迁移落到当前问题的具体环节；本行业回搜未见同等机制，并写明搜索范围。
+✅ **Qualifying output** satisfies all four: evidenced blind spot; sourced cross-domain mechanism with concrete steps; direct plug-in point in the current problem; reverse search in-industry found no equivalent, with search scope stated.
 
-## Step 4. 综合推荐
+## Step 4. Synthesized Recommendation
 
-基于本地语境 + 行业实践 + 跨学科深挖，输出：
+Combining local context, industry practice, and cross-domain deep dive, output:
 
-### 1. 主流方案总结
-| 方案 | 适用场景 | 局限 | 来源 |
-|------|---------|------|------|
+### 1. Mainstream Solutions Summary
+| Solution | Best Fit | Limitations | Source |
+|----------|----------|-------------|--------|
 
-### 2. 跨学科补充
-每个跨学科方案：
-- **针对盲点**：[具体盲点]
-- **来源学科**：[学科名] / [框架/模型名]
-- **可迁移机制**：[具体步骤/算法]
-- **适用场景**：[边界场景/主流方案失效时]
+### 2. Cross-Domain Additions
+For each cross-domain proposal:
+- **Target blind spot**: [concrete blind spot]
+- **Source discipline**: [discipline] / [framework or model]
+- **Transferable mechanism**: [concrete steps or algorithm]
+- **Best fit**: [edge scenarios / where mainstream solutions break down]
 
-### 3. 分场景推荐
-- **主流场景**：推荐 [方案 A]，理由 [...]
-- **边界场景**：推荐 [跨学科方案 B]，理由 [...]
+### 3. Scenario-Based Recommendations
+- **Mainstream scenarios**: Recommend [Solution A], rationale [...]
+- **Edge scenarios**: Recommend [Cross-domain Solution B], rationale [...]
 
-**完成标准**：推荐有明确依据，tradeoffs 覆盖性能/维护性/学习曲线。
+**Done when**: Recommendations are backed by evidence, with trade-offs covering performance, maintainability, and learning curve.
 
-## 边界
+## Boundaries
 
-- 只读调研，不改代码
-- 给推荐，不替用户决策
-- 跨学科方案必须有**垂直深度**，不做平行类比
+- Read-only research; never modify code.
+- Recommend; never decide on the user's behalf.
+- Cross-domain proposals must have **vertical depth**, never parallel analogies.

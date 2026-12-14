@@ -1,0 +1,568 @@
+{
+  "schemaVersion": 1,
+  "status": "active",
+  "baselineCommit": "3715441e",
+  "policy": {
+    "frontmatterDescription": "preserve-chinese-triggers",
+    "exemptSkills": [
+      "pyramid-golden-circle-brief"
+    ],
+    "skipLockedSnapshots": true,
+    "disambiguationRule": "For entries with disambiguate=true, replace only occurrences referring to the architecture/BDD domain concept; leave general Chinese prose untouched."
+  },
+  "entries": [
+    {
+      "id": "upstream-snapshot",
+      "canonical": "Upstream Snapshot",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["上游快照"],
+      "disambiguate": false
+    },
+    {
+      "id": "linked-dependency",
+      "canonical": "Linked Dependency",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["链接依赖"],
+      "disambiguate": false
+    },
+    {
+      "id": "third-party-skill",
+      "canonical": "Third-Party Skill",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["第三方 skill", "第三方 Skill"],
+      "disambiguate": false
+    },
+    {
+      "id": "contract-script",
+      "canonical": "Contract Script",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["契约脚本"],
+      "disambiguate": false
+    },
+    {
+      "id": "low-value-test",
+      "canonical": "Low-Value Test",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["低价值测试"],
+      "disambiguate": false
+    },
+    {
+      "id": "mismatched-test",
+      "canonical": "Mismatched Test",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["错配测试"],
+      "disambiguate": false
+    },
+    {
+      "id": "false-green-test",
+      "canonical": "False-Green Test",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["假绿测试"],
+      "disambiguate": false
+    },
+    {
+      "id": "mirror-test",
+      "canonical": "Mirror Test",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["镜像测试"],
+      "disambiguate": false
+    },
+    {
+      "id": "independent-oracle",
+      "canonical": "Independent Oracle",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["独立预期"],
+      "disambiguate": false
+    },
+    {
+      "id": "mutant",
+      "canonical": "Mutant",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["变异体"],
+      "disambiguate": false
+    },
+    {
+      "id": "test-spec-index",
+      "canonical": "Test Spec Index",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["测试规范索引"],
+      "disambiguate": false
+    },
+    {
+      "id": "baseline-test-spec",
+      "canonical": "Baseline Test Spec",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["基线测试规范"],
+      "disambiguate": false
+    },
+    {
+      "id": "vertical-slice",
+      "canonical": "Vertical Slice",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "upstream:mattpocock/skills@a496f551:skills/engineering/tdd/SKILL.md",
+      "avoid": ["垂直切片"],
+      "disambiguate": false
+    },
+    {
+      "id": "contract-ticket",
+      "canonical": "Contract Ticket",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["合同票"],
+      "disambiguate": false
+    },
+    {
+      "id": "scenario",
+      "canonical": "Scenario",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["场景"],
+      "disambiguate": true
+    },
+    {
+      "id": "implementation-contract",
+      "canonical": "Implementation Contract",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["实施合同"],
+      "disambiguate": false
+    },
+    {
+      "id": "dispatch-contract",
+      "canonical": "Dispatch Contract",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["派发合同"],
+      "disambiguate": false
+    },
+    {
+      "id": "wave",
+      "canonical": "Wave",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["波次"],
+      "disambiguate": false
+    },
+    {
+      "id": "tech-lead",
+      "canonical": "Tech Lead",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["技术负责人"],
+      "disambiguate": false
+    },
+    {
+      "id": "developer",
+      "canonical": "Developer",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["开发者"],
+      "disambiguate": true
+    },
+    {
+      "id": "out-of-table-finding",
+      "canonical": "Out-of-Table Finding",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["表外发现"],
+      "disambiguate": false
+    },
+    {
+      "id": "coverage-record",
+      "canonical": "Coverage Record",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["覆盖记录"],
+      "disambiguate": false
+    },
+    {
+      "id": "eval-task",
+      "canonical": "Eval Task",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["评测任务"],
+      "disambiguate": false
+    },
+    {
+      "id": "regression-eval",
+      "canonical": "Regression Eval",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["回归评测"],
+      "disambiguate": false
+    },
+    {
+      "id": "capability-eval",
+      "canonical": "Capability Eval",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["能力评测"],
+      "disambiguate": false
+    },
+    {
+      "id": "cost-per-task",
+      "canonical": "Cost per Task",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["单任务成本"],
+      "disambiguate": false
+    },
+    {
+      "id": "review-invalidation",
+      "canonical": "Review Invalidation",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["审查失效策略"],
+      "disambiguate": false
+    },
+    {
+      "id": "interdiff-review",
+      "canonical": "Interdiff Review",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["增量复审"],
+      "disambiguate": false
+    },
+    {
+      "id": "regression-corpus",
+      "canonical": "Regression Corpus",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["反例语料"],
+      "disambiguate": false
+    },
+    {
+      "id": "decision-table",
+      "canonical": "Decision Table",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["判定表"],
+      "disambiguate": false
+    },
+    {
+      "id": "test-oracle",
+      "canonical": "Test Oracle",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["可执行规格"],
+      "disambiguate": false
+    },
+    {
+      "id": "bounded-exhaustive-checking",
+      "canonical": "Bounded Exhaustive Checking",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["有界穷举检查"],
+      "disambiguate": false
+    },
+    {
+      "id": "exhaustiveness-checking",
+      "canonical": "Exhaustiveness Checking",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["穷尽检查"],
+      "disambiguate": false
+    },
+    {
+      "id": "required-check",
+      "canonical": "Required Check",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["必需检查"],
+      "disambiguate": false
+    },
+    {
+      "id": "stale-check",
+      "canonical": "Stale Check",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["过期检查"],
+      "disambiguate": false
+    },
+    {
+      "id": "traceability-matrix",
+      "canonical": "Traceability Matrix",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["追溯矩阵"],
+      "disambiguate": false
+    },
+    {
+      "id": "counterexample-trace",
+      "canonical": "Counterexample Trace",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["反例轨迹"],
+      "disambiguate": false
+    },
+    {
+      "id": "violation-overlay",
+      "canonical": "Violation Overlay",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["语义违约叠层"],
+      "disambiguate": false
+    },
+    {
+      "id": "living-documentation",
+      "canonical": "Living Documentation",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["活文档"],
+      "disambiguate": false
+    },
+    {
+      "id": "walking-skeleton",
+      "canonical": "Walking Skeleton",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["行走骨架"],
+      "disambiguate": false
+    },
+    {
+      "id": "differential-verification",
+      "canonical": "Differential Verification",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["差分验真"],
+      "disambiguate": false
+    },
+    {
+      "id": "decision-ledger",
+      "canonical": "Decision Ledger",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["决策账本"],
+      "disambiguate": false
+    },
+    {
+      "id": "throughput-checkpoint",
+      "canonical": "Throughput Checkpoint",
+      "provenance": "upstream:cursor/plugins@4d5593ed:pstack/skills/poteto-mode/playbooks/feature.md",
+      "avoid": ["吞吐检查点"],
+      "disambiguate": false
+    },
+    {
+      "id": "blocking-first-steps",
+      "canonical": "Blocking First Steps",
+      "provenance": "upstream:cursor/plugins@4d5593ed:pstack/skills/poteto-mode/playbooks/feature.md",
+      "avoid": ["阻塞前置"],
+      "disambiguate": false
+    },
+    {
+      "id": "independent-workstreams",
+      "canonical": "Independent Workstreams",
+      "provenance": "upstream:cursor/plugins@4d5593ed:pstack/skills/poteto-mode/playbooks/feature.md",
+      "avoid": ["独立工作流"],
+      "disambiguate": false
+    },
+    {
+      "id": "shared-mutable-state",
+      "canonical": "Shared Mutable State",
+      "provenance": "upstream:cursor/plugins@4d5593ed:pstack/skills/poteto-mode/playbooks/feature.md",
+      "avoid": ["共享可变状态"],
+      "disambiguate": false
+    },
+    {
+      "id": "characterization-test",
+      "canonical": "Characterization Test",
+      "provenance": "upstream:cursor/plugins@67f6abcb:pstack/skills/poteto-mode/playbooks/refactoring.md",
+      "avoid": ["特征测试"],
+      "disambiguate": false
+    },
+    {
+      "id": "one-way-door",
+      "canonical": "One-Way Door",
+      "provenance": "upstream:cursor/plugins@67f6abcb:pstack/skills/figure-it-out/SKILL.md",
+      "avoid": ["单向门"],
+      "disambiguate": false
+    },
+    {
+      "id": "fan-out",
+      "canonical": "Fan Out",
+      "provenance": "upstream:cursor/plugins@67f6abcb:pstack/skills/arena/SKILL.md",
+      "avoid": ["扇出"],
+      "disambiguate": false
+    },
+    {
+      "id": "graft",
+      "canonical": "Graft",
+      "provenance": "upstream:cursor/plugins@67f6abcb:pstack/skills/arena/SKILL.md",
+      "avoid": ["嫁接"],
+      "disambiguate": false
+    },
+    {
+      "id": "cross-judge",
+      "canonical": "Cross-Judge",
+      "provenance": "upstream:cursor/plugins@67f6abcb:pstack/skills/arena/SKILL.md",
+      "avoid": ["盲评"],
+      "disambiguate": true
+    },
+    {
+      "id": "rubric",
+      "canonical": "Rubric",
+      "provenance": "upstream:cursor/plugins@67f6abcb:pstack/skills/arena/SKILL.md",
+      "avoid": ["评分尺", "验收准则 (rubric)"],
+      "disambiguate": false
+    },
+    {
+      "id": "mistake-class",
+      "canonical": "Mistake Class",
+      "provenance": "upstream:cursor/plugins@24621dbc:pstack/skills/correct/SKILL.md",
+      "avoid": ["错误类别"],
+      "disambiguate": false
+    },
+    {
+      "id": "rule-table",
+      "canonical": "Rule Table",
+      "provenance": "upstream:cursor/plugins@24621dbc:pstack/skills/correct/SKILL.md",
+      "avoid": ["规则表"],
+      "disambiguate": false
+    },
+    {
+      "id": "audit-trail",
+      "canonical": "Audit Trail",
+      "provenance": "upstream:cursor/plugins@67f6abcb:pstack/skills/figure-it-out/SKILL.md",
+      "avoid": ["审计轨迹"],
+      "disambiguate": false
+    },
+    {
+      "id": "code-smell",
+      "canonical": "Code Smell",
+      "provenance": "upstream:mattpocock/skills@3e16bfae:skills/engineering/code-review/SKILL.md",
+      "avoid": ["坏味道"],
+      "disambiguate": false
+    },
+    {
+      "id": "navigation-pointer",
+      "canonical": "Navigation Pointer",
+      "provenance": "upstream:mattpocock/skills@3e16bfae:skills/engineering/retro/SKILL.md",
+      "avoid": ["导航指针"],
+      "disambiguate": false
+    },
+    {
+      "id": "context-pressure",
+      "canonical": "Context Pressure",
+      "provenance": "upstream:mattpocock/skills@3e16bfae:skills/engineering/retro/SKILL.md",
+      "avoid": ["上下文压力"],
+      "disambiguate": false
+    },
+    {
+      "id": "prose",
+      "canonical": "Prose",
+      "provenance": "upstream:cursor/plugins@67f6abcb:pstack/skills/no-prose/SKILL.md",
+      "avoid": ["散文"],
+      "disambiguate": false
+    },
+    {
+      "id": "subagent",
+      "canonical": "Subagent",
+      "provenance": "upstream:cursor/plugins@6b030021:pstack/skills/reflect/SKILL.md",
+      "avoid": ["子代理"],
+      "disambiguate": false
+    },
+    {
+      "id": "read-only-subagent",
+      "canonical": "Read-Only Subagent",
+      "provenance": "upstream:cursor/plugins@67f6abcb:pstack/skills/arena/SKILL.md",
+      "avoid": ["只读子代理"],
+      "disambiguate": false
+    },
+    {
+      "id": "coordinator",
+      "canonical": "Coordinator",
+      "provenance": "local",
+      "avoid": ["父总控"],
+      "disambiguate": false
+    },
+    {
+      "id": "independent-verifier",
+      "canonical": "Independent Verifier",
+      "provenance": "local",
+      "avoid": ["独立验真者"],
+      "disambiguate": false
+    },
+    {
+      "id": "elastic-spec",
+      "canonical": "Elastic Spec",
+      "provenance": "local",
+      "avoid": ["弹性 Spec"],
+      "disambiguate": false
+    },
+    {
+      "id": "task-worktree",
+      "canonical": "Task Worktree",
+      "provenance": "local",
+      "avoid": ["任务树", "任务工作树"],
+      "disambiguate": false
+    },
+    {
+      "id": "main-worktree",
+      "canonical": "Main Worktree",
+      "provenance": "local",
+      "avoid": ["主工作树", "主树"],
+      "disambiguate": false
+    },
+    {
+      "id": "read-back",
+      "canonical": "Read-Back",
+      "provenance": "local",
+      "avoid": ["回读"],
+      "disambiguate": false
+    },
+    {
+      "id": "pre-read",
+      "canonical": "Pre-Read",
+      "provenance": "local",
+      "avoid": ["前读"],
+      "disambiguate": false
+    },
+    {
+      "id": "invariant",
+      "canonical": "Invariant",
+      "provenance": "local",
+      "avoid": ["不变量"],
+      "disambiguate": false
+    },
+    {
+      "id": "root-cause",
+      "canonical": "Root Cause",
+      "provenance": "upstream:cursor/plugins@6ce45c59:pstack/skills/no-comments/SKILL.md",
+      "avoid": ["根因"],
+      "disambiguate": false
+    },
+    {
+      "id": "ablation",
+      "canonical": "Ablation",
+      "provenance": "local",
+      "avoid": ["消融"],
+      "disambiguate": false
+    },
+    {
+      "id": "triage",
+      "canonical": "Triage",
+      "provenance": "upstream:cursor/plugins@b7b93c36:pstack/skills/poteto-mode/references/bugbot-triage.md",
+      "avoid": ["分诊"],
+      "disambiguate": false
+    },
+    {
+      "id": "boundary",
+      "canonical": "Boundary",
+      "provenance": "local",
+      "avoid": ["边界"],
+      "disambiguate": true
+    }
+  ]
+}

@@ -6,182 +6,182 @@ disable-model-invocation: true
 
 # Herdr Autopilot
 
-从外部宿主（如 T3 Code）调度默认 Herdr session（也支持 `--session <name>`），作为多 PR 无人值守交付的 Herdr 运行期适配层。多 PR 无人值守的验证、合入前主干判定、门禁复签、按副作用判卡死与停机零写入合同以 [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) 为主（只验证不合并或有依赖栈时以 [`autopilot-stack.md`](../dimon-mode/playbooks/autopilot-stack.md) 为主）；本 Skill 只承载 Herdr 侧的账本白名单、布局命名、模型启动、事件唤醒、Issue 同步与资源回收。
+Drive the default Herdr session (or `--session <name>`) from an external host such as T3 Code as the Herdr runtime adapter for unattended multi-PR delivery. Unattended multi-PR verification, pre-merge mainline checks, gate re-signing, side-effect-based stall detection, and zero-write halt contracts are owned by [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) (or [`autopilot-stack.md`](../dimon-mode/playbooks/autopilot-stack.md) for verify-only or dependent stacks); this skill owns only the Herdr-side ledger allowlist, layout naming, model launch, event wakeup, issue sync, and resource reclamation.
 
-## Herdr 运行期边界
+## Herdr Runtime Boundaries
 
-- **总控只写账本与调度**：不改产品代码、不解冲突、不代输确认门（含 spec-preview confirm），发现工具链 bug 开 bugfix lane 去修；其余多 PR 门禁与复签规则按 [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) 第 1、5、6 步执行。
-- **双后端运行期（TUI 与 Core）**：同时支持旧 TUI（`herdr`）与 Mac App / `herdr-core`（`hc`）。新 lane 在 `place` 时按固定顺序解析后端：`--backend tui|core` → 环境变量 `HERDR_AUTOPILOT_BACKEND` → 同 Epic 已活跃 lane 的后端（跨后端冲突拒绝）→ `~/.config/herdr-autopilot/config.json` 的按仓库覆盖与全局默认（经 `node scripts/autopilot.js config --backend <tui|core> [--repo <repo_path>]` 设置）→ 仅有一个后端在跑时自动命中；双跑或零跑直接 fail-close。`register` 冻结 `lane.backend`，后续巡检、投递、监听与回收一律按账本里的后端路由。
-- **默认主窗口合一**：TUI 默认使用 `default` Herdr session；除非用户显式指定 `--session`，不为任务拆独立 session。Core 后端按 `herdr.space` / `herdr.tab` 标签归位，Mac App 关闭时仍可纯靠 `hc` 调度，重开后自动接管。
-- **账本白名单隔离**：只读取、回复、操作账本里已登记的 `agent` / `pane_id`；用户手工开的未登记 pane/agent 一律忽略。
-- **lane 归登记它的总控线程**：多个 T3 线程共用一份账本。`register` 把 lane 记到当前线程（取 T3 注入的 `T3CODE_THREAD_ID`）；`poll` 只报本线程的 lane，别的线程的只给 `other_threads` 计数；`watch`、`record-reply`、`set-stage`、`escalate`、`resolve` 碰别的线程的 lane 直接失败。用户的批复只转给本线程的 lane。换总控线程时，在新线程跑 `adopt --id <lane_id> --from <原线程 ID>` 接手，再重新 `watch`。
-- **模型按配置**：lane 的 harness、model、effort 只经 `launch` 从 delivery-pipeline 模型配置解析；`register` 拒绝未经 `launch` 启动的 pane。
-- **零抢焦点**：所有 workspace / tab / pane 操作携带 `--no-focus`，不依赖 `--current` 或 focused pane。
-- **一个 Epic 一个 workspace**：每个 Epic 独占一个 workspace，它的 Spec、ticket、bugfix lane 都落在这里；`place` 按 `--epic` 复用该 Epic 的 workspace，没有就新建；`register` 拒绝跨 Epic 共用或同 Epic 分散。
-- **2×2 四格与可视化命名**：每张 worker tab 最多 4 个 pane，按左上 → 右上 → 左下 → 右下均分，满 4 自动开 `-2`；workspace、tab、pane 统一采用 `<Issue号> <中文简写>[ <英文>]` 短命名，由脚本校验汉字与显示宽度上限。
-- **Issue 状态强同步**：`register`、`set-stage --stage awaiting_merge`、`set-stage --stage done` 由脚本自动调用 tracker 同步状态并回读校验，回读不符即 fail-close；严禁口头汇报进展而把 Issue 留在 `Backlog`。
+- **Coordinator writes only ledger and dispatch**: Never edit product code, resolve conflicts, or enter confirmation gates (including `spec-preview confirm`) on the user's behalf; open a `bugfix` lane to fix toolchain bugs. Follow steps 1, 5, and 6 of [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) for all other multi-PR gates and re-signing rules.
+- **Dual-backend runtime (TUI and Core)**: Supports both legacy TUI (`herdr`) and Mac App / `herdr-core` (`hc`). On `place`, resolve the backend in fixed order: `--backend tui|core` → env `HERDR_AUTOPILOT_BACKEND` → backend of active lanes in the same Epic (cross-backend conflict fails) → per-repo override and global default in `~/.config/herdr-autopilot/config.json` (set via `node scripts/autopilot.js config --backend <tui|core> [--repo <repo_path>]`) → auto-select when exactly one backend is running; if both or neither are running, fail-close. `register` freezes `lane.backend`; all subsequent polling, sending, watching, and reclamation route through the ledger's recorded backend.
+- **Single default window**: TUI defaults to the `default` Herdr session; do not split separate sessions per task unless the user passes `--session`. The Core backend groups by `herdr.space` / `herdr.tab` tags; it can be driven purely via `hc` while the Mac App is closed and seamlessly hands over when reopened.
+- **Ledger allowlist isolation**: Read, reply to, and operate strictly on `agent` / `pane_id` entries registered in the ledger; ignore all unregistered panes/agents opened manually by the user.
+- **Lanes belong to their registering Coordinator thread**: Multiple T3 threads share one ledger. `register` binds the lane to the current thread (from T3-injected `T3CODE_THREAD_ID`); `poll` reports only this thread's lanes and summarizes others as an `other_threads` count; `watch`, `record-reply`, `set-stage`, `escalate`, and `resolve` fail on another thread's lane. Forward user approvals only to this thread's lanes. To switch Coordinator threads, run `adopt --id <lane_id> --from <old_thread_id>` in the new thread, then re-run `watch`.
+- **Model from config**: Resolve each lane's harness, model, and effort solely via `launch` from the delivery-pipeline model config; `register` rejects panes not started by `launch`.
+- **Zero focus stealing**: Pass `--no-focus` to all workspace / tab / pane operations; never rely on `--current` or the focused pane.
+- **One workspace per Epic**: Each Epic owns one exclusive workspace holding its Spec, ticket, and bugfix lanes; `place` reuses the workspace by `--epic` or creates one if missing; `register` rejects cross-Epic sharing or scattering one Epic across workspaces.
+- **2×2 grid and visual naming**: Each worker tab holds at most 4 panes split evenly top-left → top-right → bottom-left → bottom-right, rolling over to `-2` when full. Workspaces, tabs, and panes use `<IssueKey> <short-label>[ <tag>]`, validated by the script for display-width limits.
+- **Strict issue status sync**: `register`, `set-stage --stage awaiting_merge`, and `set-stage --stage done` automatically sync tracker status and verify via Read-Back, failing closed on mismatch; never report progress verbally while leaving an issue in `Backlog`.
 
-## 布局与可视化命名
+## Layout and Visual Naming
 
-统一格式：**`<Issue号> <中文简写>[ <英文>]`**（Issue 号置前防截断，中文 2–6 字提炼核心动作/对象，必要时附极短英文如 `M3`、`API`、`Job`）。汉字计 2 列、ASCII 计 1 列：
+Unified format: **`<IssueKey> <short-label>[ <tag>]`** (lead with the issue key to prevent truncation, followed by a concise action/object label and optional short tag like `M3`, `API`, or `Job`). Wide characters count as 2 columns and ASCII as 1:
 
-| 对象 | 宽度上限 | 命名示例 | 说明 |
+| Object | Max Width | Example | Notes |
 | --- | --- | --- | --- |
-| Workspace（左侧 space） | 20 列 | `JB-512 零停机 M3` | 所属 Epic 的简称，以 Epic 号开头；由 `place --workspace-label` 命名 |
-| Tab（顶部标签） | 20 列（前缀 ≤ 18） | `JB-512 实施` / `JB-512 实施-2` | 协调 tab 单独占 1 格；worker tab 每张最多 4 格，满 4 顺延 `-2` |
-| Pane（单格标题） | 24 列 | `JB-548 扩表Job`、`JB-546 双向门禁` | 每格对应具体票/角色，由脚本自动调用 `herdr pane rename` |
+| Workspace (left space) | 20 cols | `JB-512 ZeroDowntime M3` | Short Epic name starting with Epic key; set via `place --workspace-label` |
+| Tab (top tab) | 20 cols (prefix ≤ 18) | `JB-512 Impl` / `JB-512 Impl-2` | Coordinator tab takes 1 pane alone; worker tabs hold up to 4 panes, rolling to `-2` |
+| Pane (grid title) | 24 cols | `JB-548 ExpandJob`, `JB-546 DualGate` | Per-ticket/role title; script invokes `herdr pane rename` automatically |
 
-多票并行落位统一调用 `place`（脚本按 2×2 四格自动 split 与命名，并发走账本锁防竞态）；`pipeline` 阶段调用 `/delivery-pipeline-herdr` 时，给其 `--tab-prefix` 与 `--title` 传入同一套短命名。
+Place parallel tickets via `place` (handles 2×2 splitting, naming, and ledger locking against races); when invoking `/delivery-pipeline-herdr` in the `pipeline` stage, pass the same short naming to `--tab-prefix` and `--title`.
 
-## 主循环
+## Main Loop
 
-每次收到 WAKE 或用户发话，按顺序执行 5 步：
+On every WAKE or user message, run these 5 steps in order:
 
-### 1. 巡检快照
+### 1. Poll Snapshot
 
 ```bash
 node scripts/autopilot.js poll
 ```
 
-- 返回 `status: "quiet"` 且本次没有新需求入队时，本轮直接结束，只回复一行当前活跃 lane 计数。
-- 每条 lane 的每个状态只报一次。状态没变的 lane 进 `unchanged`，只带身份，不带尾部；全部没变就是 `quiet`。`unchanged` 里的 lane 不重新分诊。
-- 用户发话的回合、新会话或上下文接力后的第一次巡检用 `poll --full`，重报全量。
-- 脚本只对 `idle` / `done` / `blocked` 且状态有变的已登记 lane 抓尾部输出，保持主上下文精简。
-- 收到 `[herdr-autopilot WAKE]` 消息时，直接按正文里的巡检结果进入第 3 步。
-- WAKE 正文与 herdr 实际状态不符、上下文接力后，或收到哨兵的系统通知时，不信 WAKE 正文，改跑 `poll --full`。
-- `stalled` 非空表示 lane 的状态与尾部 10 分钟没变，没人在推进：按 [pause-triage.md](references/pause-triage.md) 自动推进第 8 条直接推进，不等用户催。
-- `unwatched` 非空表示这些已订阅 lane 的哨兵没有 launchd 注册。对每条重新执行 `watch`。
-- `unreleased` 非空表示 lane 已是 `done` 却没经 `set-stage done` 收口，pane 还开着：对每条重跑它给出的 `set-stage` 命令。
+- When `status: "quiet"` and no new task is queued, end the turn with a single-line active lane count.
+- Report each lane state once. Unchanged lanes go into `unchanged` (identity only, no tail); if all are unchanged, status is `quiet`. Never re-Triage lanes in `unchanged`.
+- Use `poll --full` on user-message turns, fresh sessions, or the first poll after a context handoff to report full state.
+- The script captures tail output only for registered lanes whose state changed to `idle`, `done`, or `blocked`, keeping main context lean.
+- On receiving a `[herdr-autopilot WAKE]` message, jump straight to step 3 using the poll snapshot in its body.
+- If the WAKE body disagrees with live Herdr state, after a context handoff, or upon a sentinel system notification, distrust the WAKE body and run `poll --full`.
+- Non-empty `stalled` means a lane's state and tail have not changed for 10 minutes: advance it directly per item 8 of Auto-Reply in [pause-triage.md](references/pause-triage.md) without waiting for the user.
+- Non-empty `unwatched` means subscribed lanes lack a launchd sentinel registration: re-run `watch` for each.
+- Non-empty `unreleased` means a lane is `done` without closing via `set-stage done` and its pane is still open: re-run the `set-stage` command it prints for each.
 
-### 2. 新需求或 Bug 入队（仅当用户给出新任务时）
+### 2. Enqueue New Work or Bugs (only when the user provides a new task)
 
-按任务类型选入口：
+Select the entrypoint by task type:
 
-| 任务类型 | 初始 stage | 首条投递命令 |
+| Task Type | Initial Stage | First Dispatch Command |
 | --- | --- | --- |
-| 大需求 / Epic | `epic` | `/to-epic <目标与上下文>` |
-| 明确单个 MMF | `spec` | `/to-spec <MMF 与上下文>` |
-| 已有 Spec 待拆票 | `tickets` | `/to-tickets <Spec 坐标>` |
-| 已有票或既有交付 map | `pipeline` | `/delivery-pipeline-herdr <map 或 Epic 坐标>` |
-| Wayfinder 地图（`wayfinder:map`） | `wayfinder`，每张前沿票一条 lane | `/wayfinder <地图 URL> <票 URL>` |
-| Bug 修复 | `bugfix` | `/dimon-mode 按 playbooks/bug-fix.md 复现并修复：<现象与坐标>` |
-| `small` | `bugfix` | `/dimon-mode 按「判定规模」一节确认 scope:small，再按 playbooks/small-change.md 实现：<现象与坐标>` |
+| Large requirement / Epic | `epic` | `/to-epic <goal & context>` |
+| Well-defined single MMF | `spec` | `/to-spec <MMF & context>` |
+| Existing Spec ready to split | `tickets` | `/to-tickets <Spec ref>` |
+| Existing tickets or delivery map | `pipeline` | `/delivery-pipeline-herdr <map or Epic ref>` |
+| Wayfinder map (`wayfinder:map`) | `wayfinder`, one lane per frontier ticket | `/wayfinder <map URL> <ticket URL>` |
+| Bug fix | `bugfix` | `/dimon-mode reproduce and fix per playbooks/bug-fix.md: <symptom & ref>` |
+| `small` | `bugfix` | `/dimon-mode confirm scope:small per sizing section, then implement per playbooks/small-change.md: <symptom & ref>` |
 
-规模判定见 [`dimon-mode` 的「判定规模」](../dimon-mode/SKILL.md#判定规模)。
+See [sizing in `dimon-mode`](../dimon-mode/SKILL.md#scope-triage) for scope classification.
 
-Wayfinder 地图按前沿派票，逻辑同 Epic 派票：
+Wayfinder maps dispatch by frontier, mirroring Epic dispatch:
 
 ```bash
-node scripts/autopilot.js frontier --map <地图 key 或 URL>
+node scripts/autopilot.js frontier --map <map key or URL>
 ```
 
-- `frontier`：open、未认领、`blockedBy` 全部关闭、账本里没有未 done lane 的票。每张票按下方入队动作起一条 `wayfinder` lane，`--issue` 填票本身。
-- `dispatched`、`claimed`、`blocked` 不派。Issue 没有 `wayfinder:map` 标签时 `frontier` 报错，交付 map 改走 `pipeline` 行。
-- 地图要求结论写进仓库时用 worktree；只评论 Linear 的票用 `--pane-only`。
-- lane 收口后重跑 `frontier`，派出新解锁的票。四个列表都空时地图走完，向用户汇报终点。
-- `grilling`、`prototype` 票要人回答或评审：lane 停下等人时 `escalate`，总控不代人作答。`research`、`task` 按暂停分诊自动推进。
+- `frontier`: open, unclaimed tickets whose `blockedBy` items are all closed and that have no non-done lane in the ledger. Launch one `wayfinder` lane per ticket with `--issue` set to the ticket itself.
+- Do not dispatch `dispatched`, `claimed`, or `blocked` tickets. If the issue lacks the `wayfinder:map` label, `frontier` errors; route delivery maps through the `pipeline` row instead.
+- Use a worktree when the map writes findings to the repo; use `--pane-only` for tickets that only comment on Linear.
+- Re-run `frontier` after a lane closes to dispatch newly unblocked tickets. When all four lists are empty, the map is complete—report completion to the user.
+- `grilling` and `prototype` tickets require human answers or review: `escalate` when the lane pauses for human input; never answer for the user. Advance `research` and `task` tickets automatically via pause Triage.
 
-入队动作：
+Enqueue steps:
 
-1. 在目标仓库为任务创建隔离 worktree，并通过 `place` 在所属 Epic 的 workspace 落位。Epic 还没有 workspace 时 `place` 用 `--workspace-label` 新建；每 tab 最多 4 pane、2×2 均分，workspace / tab / pane 自动命名：
+1. Create an isolated worktree in the target repo and place it in the Epic's workspace via `place`. If the Epic has no workspace yet, `place` creates one using `--workspace-label`; up to 4 panes per tab in a 2×2 grid with automatic workspace/tab/pane naming:
    ```bash
    node scripts/autopilot.js place \
-     [--backend <tui|core>] --epic <Epic key> --cwd <任务工作树根目录> --issue <issue key 或 URL> \
-     --tab-prefix "<中文简写[ 英文]>" --pane-label "<中文简写[ 英文]>" \
-     [--workspace-label "<中文简写[ 英文]>"] [--exclude-tab <coord_tab_id>]
+     [--backend <tui|core>] --epic <Epic key> --cwd <task-worktree-root> --issue <issue key or URL> \
+     --tab-prefix "<short-label[ tag]>" --pane-label "<short-label[ tag]>" \
+     [--workspace-label "<short-label[ tag]>"] [--exclude-tab <coord_tab_id>]
    ```
-2. 在返回的 `pane_id` 按模型配置启动 Agent（名称遵循 `[a-z][a-z0-9_-]{0,31}`）。harness、model、effort 只由 `launch` 从 `~/.config/delivery-pipeline/model-roles.json` 解析，不手写 `herdr agent start`：
+2. Launch the agent in the returned `pane_id` from model config (agent name matches `[a-z][a-z0-9_-]{0,31}`). Resolve harness, model, and effort strictly via `launch` from `~/.config/delivery-pipeline/model-roles.json`; never run `herdr agent start` manually:
    ```bash
-   node scripts/autopilot.js launch --stage <stage> --agent <agent_name> --pane <pane_id> [--task <任务类型>]
+   node scripts/autopilot.js launch --stage <stage> --agent <agent_name> --pane <pane_id> [--task <task_type>]
    ```
-   `epic` / `spec` / `tickets` / `pipeline` / `wayfinder` 默认用 `planning` 项；`bugfix` 必须显式 `--task`（如 `backend`、`frontend`）。能力探测不到所配模型时 `launch` 失败，按报错修配置或升级给用户，不换 harness 绕过。
-3. 登记 lane（`--pane` 只接受经 `launch` 启动的 pane，账本冻结其 harness 与模型；`--pane` 必带可视化 `--label`，脚本自动补齐 `<Issue号>` 并校验宽度；落入共享四格 worker tab 时加 `--keep-tab-label` 保留 tab 名），登记成功后再投递首条命令并挂事件 watcher：
+   `epic` / `spec` / `tickets` / `pipeline` / `wayfinder` default to `planning`; `bugfix` requires explicit `--task` (e.g., `backend`, `frontend`). If capability probing cannot find the configured model, `launch` fails—fix the config or escalate instead of switching harnesses.
+3. Register the lane (`--pane` accepts only panes launched via `launch`, freezing harness and model in the ledger; `--label` is required and auto-prefixed with `<IssueKey>` and width-checked; pass `--keep-tab-label` when placing into a shared 4-pane worker tab), then attach the event watcher and send the first command:
    ```bash
    node scripts/autopilot.js register \
-     --id <lane_id> --issue <issue key 或 URL> --repo <repo_path> --stage <stage> \
+     --id <lane_id> --issue <issue key or URL> --repo <repo_path> --stage <stage> \
      --agent <agent_name> --pane <pane_id> --workspace <ws_id> --epic <Epic key> \
-     --label "<中文简写[ 英文]>" [--keep-tab-label] \
-     --worktree <任务工作树根目录> --base <实际合入的本地分支名>
+     --label "<short-label[ tag]>" [--keep-tab-label] \
+     --worktree <task-worktree-root> --base <local-merge-branch>
    node scripts/autopilot.js watch --id <lane_id>
-   node scripts/autopilot.js send --id <lane_id> --text "<首条命令>"
+   node scripts/autopilot.js send --id <lane_id> --text "<first-command>"
    ```
-   （Core 后端下，`launch` 会返回真实终端地址如 `t7`，`register --pane` 传该地址。）
+   (On the Core backend, `launch` returns the live terminal address such as `t7`; pass that address to `register --pane`.)
 
-只读任务使用 `--pane-only` 代替 `--worktree` 和 `--base`。写任务在新建的任务工作树根目录启动 pane。
+For read-only tasks, pass `--pane-only` instead of `--worktree` and `--base`. For write tasks, start the pane in the newly created Task Worktree root.
 
-`--issue` 写本 lane 服务的 Epic、Spec 或 ticket，缺了 register 直接失败。`--epic` 写它所属的 Epic；lane 本身就是 Epic 或无 Epic 的 Bug 时省略，脚本以 `--issue` 为 Epic，这个 lane 也就独占一个 workspace。`register` 通过后脚本会自动把该 issue 及尚未开始的 Linear 父链（Spec / Epic）置为 `In Progress` 并回读确认，失败或 issue 已处终态时拒绝登记。Bug 没有 issue 时，先按目标项目的调试闭环建单再登记；没有建单授权就 escalate。首条命令带上同一坐标，Epic 下的 MMF 写成 `/to-spec <Epic URL> <MMF 标识>`。lane 新建的 Spec 和 ticket 必须是该 issue 的原生子项：Spec 由 to-spec 读回 `--parent` 核对，ticket 由 to-tickets 读回父子关系。正文链接只算 related，不算挂上。
+`--issue` names the Epic, Spec, or ticket this lane serves; omitting it fails `register`. `--epic` names its owning Epic; omit when the lane itself is an Epic or a standalone bug, in which case `--issue` becomes the Epic and gets its own workspace. After `register` succeeds, the script moves the issue and any unstarted Linear parent chain (Spec / Epic) to `In Progress` and verifies via Read-Back, rejecting registration on failure or if the issue is already terminal. If a bug has no issue yet, file one per the target repo's debugging loop before registering, or escalate if lacking permission. Include the same coordinate in the first command (for an MMF under an Epic: `/to-spec <Epic URL> <MMF id>`). New Specs and tickets created by a lane must be native children of that issue: `to-spec` reads back `--parent` and `to-tickets` reads back parent-child links. Body links count only as related, not parented.
 
-首条命令和后续回复都走 `send`。脚本按登记时冻结的 harness 投递。Codex lane 的行首 `/<skill>` 转为 `$<skill>`，其他 harness 收到原文。
+Route both the first command and all follow-up replies through `send`, which delivers using the frozen harness. Leading `/<skill>` is rewritten to `$<skill>` for Codex lanes; other harnesses receive verbatim text.
 
-### 3. 暂停分诊（仅当 `needs_attention` 非空时）
+### 3. Pause Triage (only when `needs_attention` is non-empty)
 
-读取 [references/pause-triage.md](references/pause-triage.md)，逐条判定 `needs_attention` 中的 lane：
+Read [references/pause-triage.md](references/pause-triage.md) and classify each lane in `needs_attention`:
 
-- **自动推进（Auto-reply）**：
-  1. 先过熔断闸门：
+- **Auto-reply**:
+  1. Pass the circuit breaker first:
      ```bash
-     node scripts/autopilot.js record-reply --id <lane_id> --note "<回复摘要>"
+     node scripts/autopilot.js record-reply --id <lane_id> --note "<reply-summary>"
      ```
-  2. 退出码 `0` 且 `allowed: true` 时，才经统一入口发送回复（按账本归属与后端自动路由至 `herdr` 或 `hc`）：
+  2. Only when exit code is `0` and `allowed: true`, send the reply through the unified entrypoint (routes automatically to `herdr` or `hc` by ledger ownership and backend):
      ```bash
-     node scripts/autopilot.js send --id <lane_id> --text "<回复正文>"
+     node scripts/autopilot.js send --id <lane_id> --text "<reply-body>"
      ```
-     若阶段已切换（例如 `to-epic` 完成转 `/to-spec`），同步调用 `node scripts/autopilot.js set-stage --id <lane_id> --stage <next_stage>`。
-  3. 退出码 `2` 表示触发连续自动回复熔断（已自动标为 `escalated`），停止自动回复并列入本轮上报。
-- **升级人类（Escalate）**：
-  仅在缺少外部权限/凭证、遇到不可逆操作、触发熔断或同类失败连续两次未定位根因时标记状态，不向 pane 发输入；`to-epic` / `to-spec` / `to-tickets` / `dimon-mode` 过程链路内的常规规划与拆票裁决由总控直接拍板推进：
+     If the stage transitioned (e.g., `to-epic` finished and moves to `/to-spec`), also run `node scripts/autopilot.js set-stage --id <lane_id> --stage <next_stage>`.
+  3. Exit code `2` indicates the consecutive auto-reply circuit breaker tripped (auto-marked `escalated`); stop auto-replying and include it in this turn's report.
+- **Escalate**:
+  Escalate only for missing external permissions/credentials, irreversible actions, circuit-breaker trips, or two consecutive failures of the same class without a Root Cause; never send input to the pane. Routine planning and ticket-splitting decisions inside `to-epic` / `to-spec` / `to-tickets` / `dimon-mode` are decided directly by the Coordinator:
   ```bash
-  node scripts/autopilot.js escalate --id <lane_id> --reason "<一句话原因>"
+  node scripts/autopilot.js escalate --id <lane_id> --reason "<one-line-reason>"
   ```
-- **PR/MR 就绪待合入**：
-  `delivery-pipeline-herdr` 或 `bugfix` 已完成验收并等待人类合入时（脚本同步把直接 issue 推进至 `In Review` 并回读）：
+- **PR/MR Ready to Merge**:
+  When `delivery-pipeline-herdr` or `bugfix` has passed acceptance and awaits human merge (the script advances the direct issue to `In Review` with Read-Back):
   ```bash
   node scripts/autopilot.js set-stage --id <lane_id> --stage awaiting_merge
   ```
-- **流水线内子票状态**：
-  `pipeline` lane 里 Spec 与各票的 Linear 状态由 delivery-pipeline Driver 自动推进，总控不手工同步。Driver 报同步失败时按 escalate 处理；修复后补一次 `node scripts/autopilot.js sync-issue --issue <key> --target <started|review|done>`。
-- **用户答复已升级项后**：
-  将用户的拍板原文转发给对应 `agent_name`，并调用 `node scripts/autopilot.js resolve --id <lane_id>` 恢复自动巡检。
+- **In-Pipeline Sub-Ticket Status**:
+  Linear status for Specs and tickets inside a `pipeline` lane is driven automatically by the delivery-pipeline Driver; do not sync manually. Treat Driver sync failures as escalations; once fixed, backfill with `node scripts/autopilot.js sync-issue --issue <key> --target <started|review|done>`.
+- **After User Resolves an Escalation**:
+  Forward the user's decision verbatim to the corresponding `agent_name`, then run `node scripts/autopilot.js resolve --id <lane_id>` to resume automated polling.
 
-### 4. 验收和清理
+### 4. Acceptance and Cleanup
 
-用户发话的回合也检查 `awaiting_merge`。确认交付已验收、PR/MR 已合入并更新对应的本地合入分支后，执行下列命令。只读任务在结果已交付后执行。Herdr 的 idle/done 只能作为检查交付结果的信号。
+Check `awaiting_merge` on user-message turns as well. Once delivery is accepted, the PR/MR is merged, and the corresponding local target branch is updated, run the command below. Run it for read-only tasks once results are delivered. Treat Herdr `idle`/`done` solely as a signal to inspect delivery results.
 
 ```bash
 node scripts/autopilot.js set-stage --id <lane_id> --stage done
 ```
 
-脚本核对已登记的 pane 和 agent、任务工作树归属、工作树洁净状态和 Git 祖先关系，依次回收工作树、本地任务分支、pane，随后把直接 issue 置为 `Done` 并回读确认，全部通过才写入 `done`（父项 Epic/Spec 保持只读不自动关闭）。只读任务（`--pane-only`）只关闭 pane，默认不关闭 issue。若该 issue 因外部部署或线上验收门暂不能关闭，显式传 `--keep-issue-open --reason "<原因>"`（脚本保持其为 `In Review` 并记录原因）。工作树要留作证据，或 squash 后证明不了已合入时，传 `--keep-tree --reason "<原因>"`：脚本保留树和分支，照常关 pane。不手改账本把 lane 写成 `done`。任一步失败即进入 `escalated`，排除原因后重试同一命令即可幂等续跑。旧账本缺少所有权、squash/rebase 后无法证明祖先关系时保留现场并上报。
+The script verifies the registered pane and agent, Task Worktree ownership, worktree cleanliness, and Git ancestry; reclaims the worktree, local task branch, and pane in order; moves the direct issue to `Done` with Read-Back; and marks the lane `done` only when all checks pass (parent Epic/Spec remain read-only and are not auto-closed). Read-only tasks (`--pane-only`) close only the pane and leave the issue open by default. If an issue cannot be closed yet due to external deployment or production acceptance, pass `--keep-issue-open --reason "<reason>"` (keeps it `In Review` and records the reason). If the worktree must be kept as evidence or squash merge prevents ancestry proof, pass `--keep-tree --reason "<reason>"` (keeps tree and branch while closing the pane). Never hand-edit the ledger to mark a lane `done`. Any step failure transitions to `escalated`; fix the cause and rerun the same command idempotently. Preserve state and report if legacy ledger records lack ownership or squash/rebase ancestry cannot be proved.
 
-洁净检查允许两类可再生条目随工作树清理：指向主工作树同一相对路径的 `node_modules` 或 `.venv` 依赖软链，以及 `__pycache__` 目录中的缓存。已跟踪文件的改动和其余未跟踪或忽略条目都会阻断回收。
+The cleanliness check permits two regenerable entries to be removed with the worktree: `node_modules` or `.venv` symlinks pointing to the same relative path in the Main Worktree, and `__pycache__` cache directories. Modified tracked files and all other untracked or ignored entries block reclamation.
 
-### 5. 汇报收口
+### 5. Report and Close Out
 
-只输出本轮 `poll` 报出的项；`unchanged` 里等人的 lane 只在 `poll --full` 的回合重列：
+Report only items emitted by this turn's `poll`; re-list waiting lanes from `unchanged` only on `poll --full` turns:
 
-- 本轮自动推进的 lane（`lane_id`、`issue`、动作、当前 stage）。
-- `escalated` 队列：每条给「卡点 + 推荐选项 + 理由」，方便用户一句话批复。
-- `awaiting_merge` 队列：PR/MR 坐标与验收状态。
-- 用户在终端运行 `herdr`（TUI lane）或打开 Herdr Mac App / `hc attach <terminal_id>`（Core lane）即可查看并随时接管会话。
+- Lanes auto-advanced this turn (`lane_id`, `issue`, action, current stage).
+- `escalated` queue: `blocker + recommended option + rationale` for each so the user can approve in one line.
+- `awaiting_merge` queue: PR/MR coordinates and acceptance status.
+- Users can inspect or take over any session via `herdr` (TUI lanes) or Herdr Mac App / `hc attach <terminal_id>` (Core lanes).
 
-Milestone 收口后接着派下一个 Milestone，不等用户催。若总控上下文已很大，先交接到新总控线程：交接摘要写账本位置、活跃 lane、原线程 ID 和待办；新线程对每条活跃 lane 跑 `adopt --id <lane_id> --from <原线程 ID>` 和 `watch --id <lane_id>`，再跑 `poll --full`。不在同一线程无限续跑。
+After a Milestone closes, dispatch the next Milestone without waiting for the user. When Coordinator context grows large, hand off to a new Coordinator thread: include ledger path, active lanes, old thread ID, and pending items in the handoff summary; in the new thread run `adopt --id <lane_id> --from <old_thread_id>` and `watch --id <lane_id>` for each active lane, then run `poll --full`. Do not run indefinitely in one thread.
 
-## 上下文预算
+## Context Budget
 
-- 总控不读源码和完整 diff，只读 lane 的交付摘要与账本。
-- `herdr agent read` 只读有限尾部行。不 `ls` / `cat` 账本 lanes 目录或大日志。
-- 不整份打印工具清单。
+- Coordinator never reads source code or full diffs—only lane delivery summaries and the ledger.
+- Bound `herdr agent read` to a small tail window. Never `ls` or `cat` the ledger `lanes` directory or large logs.
+- Never dump the full tool list.
 
-## 事件唤醒
+## Event Wakeup
 
-`watch` 先于首条 `send` 执行，一条 lane 只订阅一次。它把当前 lane 状态记进账本。macOS launchd 按 Herdr session 与 T3 线程托管一个哨兵，意外退出后重新拉起。用 `watch` 返回的 `sentinel.label` 执行 `launchctl list <label>` 查询任务。任务等待启动或重启时，`pid` 可以为 `null`，订阅仍有效。
+Run `watch` before the first `send`; subscribe each lane once. It records the current lane state in the ledger. macOS launchd manages one sentinel per Herdr session and T3 thread, restarting it on unexpected exit. Inspect it via `launchctl list <label>` using the `sentinel.label` returned by `watch`. While awaiting start or restart, `pid` may be `null` while the subscription remains active.
 
-哨兵每 15 秒巡检一次本线程订阅的 lane，从账本读取已报状态和无进展记录。状态变了才经 T3 注入的 `$T3CODE_CLI_PATH thread send` 发一条 `[herdr-autopilot WAKE]`，正文带 JSON 巡检结果。尾部的技能前缀用 JSON 转义，解码后可读原文。状态和尾部 10 分钟没动的 lane 报进 `stalled` 并唤醒一次，兜住子 worker 漏唤醒、后台命令挂死这类状态序号看不出的卡死。重启后继续使用原账本，已报状态不会重发。
+The sentinel polls this thread's subscribed lanes every 15 seconds, reading reported state and stall records from the ledger. Only on state change does it send a `[herdr-autopilot WAKE]` via T3-injected `$T3CODE_CLI_PATH thread send` carrying the JSON poll payload. Skill prefixes in tails are JSON-escaped and decode to verbatim text. Lanes with unchanged state and tail for 10 minutes are reported once under `stalled` to catch missed sub-worker wakeups or hung background commands. After restart, the sentinel reuses the ledger and never resends already-reported states.
 
-共享入口 `runSentinel` 接受可选的同步或异步 `isOwnerBusy(threadId)` 探针。有探针时，父总控忙碌期间暂存待发变化，转闲后将最新巡检确认仍有效的变化合为一条唤醒。Herdr CLI 按空闲处理，每次增量发送失败后由总控手动分诊。
+The shared `runSentinel` entrypoint accepts an optional sync or async `isOwnerBusy(threadId)` probe. When provided, pending changes buffer while the Coordinator is busy and coalesce into one wakeup once idle, keeping only changes still valid on the latest poll. Herdr CLI treats the owner as idle; failed incremental deliveries fall back to manual Coordinator Triage.
 
-lane 进入 `done` 或 `awaiting_merge` 后退订。最后一条 lane 退订后，哨兵在 `sentinel.log` 对应的文件写入 `nothing_watched`，再注销任务。lane 恢复执行时重新运行 `watch`。哨兵收到 SIGTERM、SIGHUP 或 SIGINT 会在退出前把信号名写入同一日志。
+Lanes unsubscribe upon entering `done` or `awaiting_merge`. When the last lane unsubscribes, the sentinel writes `nothing_watched` to its `sentinel.log` and unloads the launchd job. Re-run `watch` if a lane resumes. On SIGTERM, SIGHUP, or SIGINT, the sentinel logs the signal name before exiting.
 
-- 不给巡检建 `schedule_task`、cron 或任何定时巡检。
-- 同一传输故障只发一条 macOS 系统通知，并写进 `watch` 输出里的日志路径。看到通知就回总控线程跑 `poll --full`。
-- 唤醒通道断了（`watch` 报缺少 T3 环境、收到系统通知、lane 在动却长时间没有 WAKE）：告诉用户，改由用户发话驱动巡检。仍不建定时巡检。
+- Never create `schedule_task`, cron jobs, or periodic polling timers.
+- Emit at most one macOS system notification per transport failure and record it in the log path printed by `watch`. On seeing a notification, return to the Coordinator thread and run `poll --full`.
+- If the wakeup channel breaks (`watch` reports missing T3 env, a system notification fires, or lanes progress with no WAKE), inform the user and switch to user-driven polling—still without periodic timers.

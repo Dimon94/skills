@@ -5,29 +5,29 @@ description: 用一次性原型代码回答一个设计分歧，产出决定和�
 
 # Prototype
 
-原型是回答一个问题的一次性代码。问题决定形状，产物是决定加证据，不是可交付代码。原型的取舍和正式实现相反：求快，不求质量；严谨花在用最低成本选对设计上。可以提出用户没要的变体，也可以推翻一个做法重来。
+A prototype is throwaway code that answers a single question. The question decides the shape; the deliverable is a decision plus evidence, not shippable code. Prototyping inverts production tradeoffs: speed over polish, rigor spent on picking the right design at minimal cost. Propose variants the user did not ask for, or throw an approach away and restart.
 
-## 步骤
+## Steps
 
-1. **定分歧。** 写一句“这个原型要在 A、B（、C）之间定什么，凭什么观察来定”。写不出就没有原型可做：形状问题交 `architect`，其余回到原任务。完成条件：分歧和判定依据各一句。
-2. **选分支。**
-   - 行为、时序、性能、可行性 → 读 [RUN.md](RUN.md)。
-   - 状态模型、业务规则或数据形状是否成立 → 读 [LOGIC.md](LOGIC.md)。
-   - 界面长什么样 → 读 [UI.md](UI.md)。
+1. **Frame the fork.** Write one sentence: "This prototype decides between A, B (, C) using observation X." If you cannot state a fork, there is no prototype to build: hand shape questions to `architect` and return everything else to the original task. Exit criteria: one sentence each for the fork and the decision criterion.
+2. **Pick a branch.**
+   - Behavior, timing, performance, or feasibility -> read [RUN.md](RUN.md).
+   - Whether a state model, business rule, or data shape holds -> read [LOGIC.md](LOGIC.md).
+   - What a UI should look like -> read [UI.md](UI.md).
 
-   分支不明且用户不在时，按周边代码选（后端 Module → LOGIC，页面或组件 → UI），并在原型顶部写明假设。
-3. **建 scratch 目录。** 原型写在仓库之外：`${TMPDIR:-/tmp}/prototype/<repo>/<slug>/`。正式源码、任务树和 main 都不碰，用完无需清理。
-4. **并排变体。** 比较多个方案时，把变体放在同一个入口后面（参数、开关或按键），每个变体标名字。变体要在结构上不同，只改命名、颜色或文案不算。
-5. **观察每个变体。** 在分支对应的界面观察：RUN 记录输出或计时，LOGIC 跑完每个 walkthrough，UI 截图并驱动交互。观察就是检验，不写断言。数字按 `principle-explain-the-number` 解释后再用。完成条件：每个变体都有一份观察证据。
-6. **裁决。** 能靠观察定的，agent 按证据定。体验或偏好的取舍，把变体交给用户，附推荐和理由。
-7. **归档。** 把分歧、裁决和证据写进来源 Issue、Spec 的 Implementation Decisions 或 Epic 的受影响决定。能比签名更准地表达决定的片段（状态机、reducer、schema），内联进同一条决定。正式实现交 `architect` 定形状，再按原任务的实现路线写。
+   When the branch is ambiguous and the user is unavailable, choose from surrounding code (backend Module -> LOGIC; page or component -> UI) and state the assumption at the top of the prototype.
+3. **Create a scratch directory.** Write the prototype outside the repository: `${TMPDIR:-/tmp}/prototype/<repo>/<slug>/`. Do not touch production source, the Task Worktree, or `main`; no cleanup is needed afterward.
+4. **Build side-by-side variants.** When comparing options, put all variants behind a single entry point (flag, switch, or keybind) and label each clearly. Variants must differ structurally; renaming, recoloring, or copy tweaks do not count.
+5. **Observe every variant.** Inspect on the matching surface: log output or timing for RUN, complete every walkthrough for LOGIC, capture screenshots and drive interactions for UI. Observation is the test—do not write assertions. Explain numbers per `principle-explain-the-number` before acting on them. Exit criteria: observation evidence recorded for every variant.
+6. **Decide.** When observations settle the fork, decide directly from evidence. For experience or preference tradeoffs, present the variants to the user with a recommendation and rationale.
+7. **Archive.** Record the fork, decision, and evidence in the originating Issue, the Spec's Implementation Decisions, or the Epic's affected decisions. Inline any snippet that expresses the decision more precisely than a signature (state machine, reducer, schema) into that same decision. Hand the real build to `architect` for shape, then follow the original task's implementation path.
 
-## 通用规则
+## General Rules
 
-1. **从第一天就是一次性的。** 文件名和页面标题都写明 `prototype`，读者一眼能认出来。
-2. **一条命令能跑。** RUN 是一条 `node`、`bun` 或 `python` 命令；LOGIC 是一个双击即开的 HTML；UI 是一条静态服务器命令或一个 HTML。
-3. **默认不持久化。** 状态放在内存里。问题本身涉及持久化时，用 scratch 目录里写明“PROTOTYPE, wipe me”的本地文件或 scratch 数据库。
-4. **不打磨。** 不写测试，不写超出“能跑”所需的错误处理，不抽象。
-5. **展示状态。** 每次动作或每次切换变体后，打印或渲染完整的相关状态，让人看清变了什么。
+1. **Throwaway from day one.** Include `prototype` in filenames and page titles so any reader recognizes it immediately.
+2. **One command to run.** RUN is one `node`, `bun`, or `python` command; LOGIC is a single double-click HTML file; UI is a single static-server command or HTML file.
+3. **No persistence by default.** Keep state in memory. When the question involves persistence, use a local file or scratch DB inside the scratch directory labeled "PROTOTYPE, wipe me".
+4. **Skip the polish.** No tests, no error handling beyond what keeps it runnable, no abstractions.
+5. **Surface the state.** After every action or variant switch, print or render the full relevant state so what changed is obvious.
 
-回复写：分歧、变体、每个变体的证据、裁决或推荐、scratch 路径，并写明原型是一次性的。
+In your reply, include: the fork, variants, evidence per variant, verdict or recommendation, scratch path, and an explicit note that the prototype is throwaway.

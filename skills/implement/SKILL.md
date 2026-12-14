@@ -6,104 +6,104 @@ disable-model-invocation: true
 
 # Implement
 
-收到 `Brief` 走「执行一片」。收到 Spec、MMF、普通计划或单独的完整需求走「整体验收」。小改动以用户的请求为 spec。字段和 JSON 调用方式见[交接合同](../to-tickets/references/delivery-contract.md)。
+When given a `Brief`, run "Execute a Slice". When given a Spec, MMF, plain plan, or standalone complete request, run "Full Acceptance". For small changes, treat the user's request as the spec. See the [Delivery Contract](../to-tickets/references/delivery-contract.md) for field definitions and JSON CLI invocation.
 
-## 执行一片
+## Execute a Slice
 
-1. 核对当前工作树起点与 `base`，读取 `read_first` 和项目约定。复述本片的场景、`goal`、`expected` 和排除项。缺先例、范围或业务决定时，带原票号、片标识和缺口回交技术负责人。
-2. 调用 `bdd` 选择可证明本片结果的公开入口。已有检查能拒绝对应错误时直接复用。缺陷在同一输入和入口先复现再修复。需要新检查时，写明它能拒绝哪一种既有证据拒绝不了的错误。仅修改 `writable` 所列文件和目录内的文件，运行合同的 `check` 和明确归本片的风险检查。范围不足时记录缺口。
-3. 按授权提交获准文件。切片内只跑**确定性门禁（零 LLM 审查）**：在干净的交付提交上实际运行 `check`、脚本 E2E、lint 与必需检查，从输出读回约定结果，对照独立预期。每完成一个切片，用 `node <t3code-autopilot>/scripts/decisions.js append --file <decisions.tsv> --slice <slice_id> --decision "<摘要>" --status <pass|warn|block|fail|unknown> --reason "<理由>" --evidence "<证据路径>"` 追加 1 行决策账本记录。将实际命令、SHA、观察值和成功与否写入 `record.run`。每个未完成项按[交接合同](../to-tickets/references/delivery-contract.md#执行产物a03)的 `Gap` 结构写入 `record.gaps` 数组，填写 `kind` 和 `rerun`，没有复验命令时填 `[]`。在目标仓库根向 `node <本 Skill>/scripts/implement.js` 输入 `{input: brief, record}`，把输出的 `SliceEvidence` 交回技术负责人并结束本片。没有提交时保留缺口。全量门禁与 1 轮作者/裁判分离的独立验真由 MMF 收口统一执行。
+1. Verify the current worktree starting commit matches `base`, then read `read_first` and project conventions. Restate this slice's scenarios, `goal`, `expected`, and exclusions. If precedent, scope, or business decisions are missing, return to the Tech Lead with the original ticket ID, slice ID, and gaps.
+2. Invoke `bdd` to select public entry points that prove this slice's outcome. Reuse existing checks when they already reject the target failure. For bugs, reproduce on the same input and entry point before fixing. When adding a new check, state which failure it rejects that existing evidence cannot. Modify only files within `writable` (files and directories), and run the contract's `check` plus any risk checks explicitly assigned to this slice. Record gaps when scope is insufficient.
+3. Commit authorized files only when permitted. Inside a slice, run **deterministic gates only (zero LLM review)**: run `check`, scripted E2E, lint, and Required Checks on the clean delivery commit, Read-Back the contracted output, and compare against the Independent Oracle. After each slice, append one Decision Ledger row via `node <t3code-autopilot>/scripts/decisions.js append --file <decisions.tsv> --slice <slice_id> --decision "<summary>" --status <pass|warn|block|fail|unknown> --reason "<reason>" --evidence "<evidence-path>"`. Record the actual command, SHA, observed output, and pass/fail in `record.run`. Record each unfinished item in `record.gaps` using the `Gap` schema in the [Delivery Contract](../to-tickets/references/delivery-contract.md#execution-artifacts-a03), filling `kind` and `rerun` (`[]` when no rerun command exists). From the target repo root, pipe `{input: brief, record}` to `node <this-skill>/scripts/implement.js`, return the resulting `SliceEvidence` to the Tech Lead, and end the slice. Keep gaps open if no commit was made. Full gates and one round of author/judge-separated independent verification run centrally at MMF closeout.
 
-## 整体验收
+## Full Acceptance
 
-直接实施时从第 1 步开始。已派发时从开工前冻结的计划恢复原场景和完整合同清单，逐片收齐回执，集成后进入第 3 步。一个场景可以验收多片共同实现的结果。
+Start at Step 1 when implementing directly. When slices were dispatched, restore the original scenarios and full contract manifest from the plan frozen before work started, collect all slice receipts, integrate them, and proceed to Step 3. A single scenario may verify outcomes built across multiple slices.
 
-上下文吃紧时，已有用户委派授权可将大块读取交给子代理，按 `principle-guard-the-context-window` 收摘要。需要交接时，列出任务分支、当前 SHA、改动、已验证项、缺口和恢复后的第一个动作。用户已授权 WIP 提交时按 `git-worktree` 第 3、4 节把恢复说明写入提交正文；缺提交授权时直接交回恢复说明。
+Under Context Pressure, if the user has authorized delegation, hand bulk reads to a Subagent and collect summaries per `principle-guard-the-context-window`. When handing off, list the task branch, current SHA, changes, verified items, gaps, and the first recovery action. If WIP commits are authorized, write recovery notes into the commit body per `git-worktree` sections 3 and 4; otherwise return the recovery notes directly.
 
-## 1. 读入验收
+## 1. Read In Acceptance Criteria
 
-开始时记下当前提交的 SHA，作为第 6 步审查的 fixed point。
+Record the current commit SHA at the start as the fixed point for Step 6 review.
 
-用户给了票号时，从 issue tracker 读取该票及其 Spec（有则一并读），先说出票标题；票号有歧义就问。
+When the user provides a ticket reference, fetch the ticket and its Spec (if any) from the issue tracker and state the ticket title first; ask if the reference is ambiguous.
 
-从 spec 逐条拆验收：每个“必须”和“不得”都有一条。每条验收要带独立预期：输入或动作、期望结果、来源（判断依据见 `bdd`）。spec 或计划里缺的，从原文补；指不出来源的，停下来问用户。编排派发（packet 带 Lane ID）时不问用户：把缺来源的验收写进工件，以 `LANE_DONE <lane> BLOCKED needs-decision:acceptance-source; <工件路径>` 结束。
+Break acceptance criteria out of the spec item by item: every "must" and "must not" gets one criterion. Every criterion requires an Independent Oracle: input or action, expected outcome, and source (see `bdd` for criteria). Backfill missing details from the original spec; if no source can be cited, stop and ask the user. Under orchestrated dispatch (packet carries a Lane ID), do not ask the user: write the unsourced criteria into the artifact and exit with `LANE_DONE <lane> BLOCKED needs-decision:acceptance-source; <artifact-path>`.
 
-spec 用代码写了 Interface 时，每条 `Ensures:` 也是一条验收，实现的签名与它一致。需要偏离时，把偏离和理由写进交付说明。
+When the spec defines an `Interface` in code, every `Ensures:` line is also an acceptance criterion, and the implemented signature must match. If a deviation is required, document the deviation and rationale in the delivery summary.
 
-按改动命中的情况，再列失败方式，它们也是验收：
+Add failure modes matching the change as additional acceptance criteria:
 
-- **异步写**：等待期间换身份或离开、迟到响应、取消、重入。
-- **持久写**：部分失败、重启恢复、旧版本数据。
-- **状态跨步骤，或有重试、取消、不可逆副作用**：对照 spec 的 Business Flow 状态图；没有就画一张，放进交付说明，让用户判断是否符合意图。
+- **Async writes**: identity switch or navigation away while awaiting, late responses, cancellation, re-entrancy.
+- **Persistent writes**: partial failure, restart recovery, legacy data versions.
+- **Multi-step state, retries, cancellation, or irreversible side effects**: check against the spec's Business Flow state diagram; if none exists, draw one and include it in the delivery summary for user confirmation.
 
-按[交接合同](../to-tickets/references/delivery-contract.md#冻结与交回)冻结全部原场景、判据源 blob 和派发清单或免拆票决定。逐项批准从原场景的 Seam 断言全部结果的命令和超时。只给能在导出副本安全重跑的命令标 `local`。外部操作标 `external`，单独批准只读回查命令。技术负责人保管这份计划，执行片只交回本片证据。
+Freeze all original scenarios, oracle source blobs, and either the dispatch manifest or the no-split waiver per [Delivery Contract](../to-tickets/references/delivery-contract.md#freeze-and-handback). Approve the command and timeout that assert all outcomes from each original scenario's Seam. Mark commands safe to rerun in an exported copy as `local`. Mark external operations as `external` and separately approve read-only readback commands. The Tech Lead holds this plan; execution slices return only slice evidence.
 
-完成条件：fixed point 的 SHA 已记下；spec 的每个“必须”和“不得”都有验收；每条验收都有独立预期，或已经交给用户确认；命中的失败方式已列出。
+Exit criteria: fixed-point SHA recorded; every "must" and "must not" in the spec mapped to an acceptance criterion; every criterion has an Independent Oracle or is handed to the user for confirmation; all applicable failure modes listed.
 
-## 2. 按切片实现
+## 2. Implement in Slices
 
-动手前先做减法：按运行时目录完整读取 `principle-subtract-before-you-add/SKILL.md` 和 `principle-laziness-protocol/SKILL.md`，列出本次范围内可删的现有复杂度（死代码、spec 没要求的校验、空壳引用），先删再加。
+Subtract before adding: read `principle-subtract-before-you-add/SKILL.md` and `principle-laziness-protocol/SKILL.md` in full from the runtime directory, list removable existing complexity within scope (dead code, validations not required by the spec, hollow wrappers), and delete it before adding new code.
 
-切片前按 dimon-mode `SKILL.md` 的「吞吐检查点」在 todo 里写 4 项，按它决定串行、并行与委派。
+Before slicing, write the 4 items of the "Throughput Checkpoint" from `dimon-mode/SKILL.md` into your todo list and use them to decide serial execution, parallel execution, and delegation.
 
-按可观察结果推进，每片调用 `bdd`，复用能区分正确和错误结果的检查。技术负责人需要委派时调用 `delegate-ticket`，交出基线和本片设计，收齐证据再集成。常跑类型检查和单个测试文件。
+Advance by observable outcomes: invoke `bdd` per slice and reuse checks that distinguish right from wrong outcomes. When the Tech Lead needs to delegate, invoke `delegate-ticket`, hand over the baseline and slice design, collect receipts, and integrate. Run typechecking and single test files frequently.
 
-票面有 `Preview:` 且本片是页面切片时，以 `Preview:` 指向的 smyw 锁定版为唯一设计来源实现：设计值映射到项目已有 token 与组件，只做锁定版画出的状态，未接后端的部分留成 props。
+When a ticket carries `Preview:` and this slice is a UI slice, treat the locked smyw version referenced by `Preview:` as the sole design source: map design values to existing project tokens and components, implement only the states shown in the locked version, and leave unwired backend parts as props.
 
-这一片不是一眼能看完的几处编辑时（批量修改、迁移、分析、验证），按运行时目录完整读取 `principle-build-the-lever/SKILL.md`，先写能重跑的脚本、codemod 或生成器，用它完成或证明这片工作。
+When a slice is larger than a handful of glanceable edits (batch edits, migrations, analysis, verification), read `principle-build-the-lever/SKILL.md` in full from the runtime directory and build a rerunnable script, codemod, or generator first to execute or prove the slice.
 
-完成条件：每条验收都按 `bdd` 选定检查或说明缺项，留下运行记录或不写测试的理由；已删项列出，没有可删项时写“无”并列出检查过的范围。
+Exit criteria: every acceptance criterion has a `bdd`-selected check or a documented gap with run records or rationale for omitting tests; deleted complexity is listed (or "None" with the inspected scope).
 
-## 3. 真实运行
+## 3. Real-Environment Verification
 
-验证按层叠加：类型、lint 与 API 设计先排除一类错误，测试和真实运行证明行为，形式验证只给真正需要的部分。
+Layer verification: types, lint, and API design rule out whole classes of bugs first; tests and real execution prove behavior; formal verification is reserved for parts that genuinely need it.
 
-1. **入口清单**：列出本次改动的 Interface 的全部调用方和公开入口，逐个确认接上了新合同，过期的断言和文档同步修改。
-2. **E2E**：按入口清单和项目的场景注册表选相关场景，判断不清时用 `blast-radius`。大重构跑全部能跑的场景。被 skip 或因前置缺失未执行的场景不算通过，列为缺口。
-3. **形式验证**：改动触及项目 `formal-verify-<area>` 覆盖记录里的文件或函数时，必须运行。模型检查报告的路径要在真实代码上复现，复现不了先怀疑模型。它只证明实现符合模型里的规则，规则是否符合意图由用户判断。编排派发时，改动命中 `coverage.json` 的 `covers` 即成为必需检查，由编排器在送审门禁按当前 head 的已提交内容亲自执行；覆盖代码与 `fingerprint` 不符、验证仍成立时，用 `t3code-autopilot/scripts/required-checks.js fingerprint --skill <名字>` 更新指纹；验证本身（Skill 目录或 `harness`）需要改时，交人在目标分支单独提交，lane 再 rebase 到含该提交的目标分支。审查发现的输入不在判定表内（表外发现）时，回 Spec 补维度或取值再重跑穷举，不逐个修输入；发现是步骤先后或交错问题时，回 Spec 改 TLA+ 模型，请用户重跑 `/statechart`，再把新违规路径按步在真实代码上回放成测试。核心链路上有测试难以穷举的承诺（并发、重试、幂等、状态机、资金、去重）且没有覆盖时，在交付说明里提议 `create-formal-verification-skill`，不在本次创建。
-4. **全量测试与 CI**：结束前跑一次项目的完整测试命令，以及项目定义的 canonical CI 或检查命令。
+1. **Entry-point inventory**: List all callers and public entry points of every modified `Interface`, verify each adopts the new contract, and update stale assertions and docs together.
+2. **E2E**: Select relevant scenarios from the entry-point inventory and the project's scenario registry; use `blast-radius` when uncertain. Run all runnable scenarios for large refactors. Skipped scenarios or those blocked by missing prerequisites do not count as passed—list them as gaps.
+3. **Formal verification**: Mandatory whenever changes touch files or functions listed in a project `formal-verify-<area>` Coverage Record. Reproduce any model-checker trace on real code; if unreproducible, suspect the model first. Formal verification proves only that the implementation matches the model's rules; whether the rules match intent is a human judgment. Under orchestrated dispatch, touching `covers` in `coverage.json` makes it a Required Check executed by the orchestrator against the committed head at the pre-review gate. When covered code changes its `fingerprint` while the verification still holds, update the fingerprint via `t3code-autopilot/scripts/required-checks.js fingerprint --skill <name>`. When the verification itself (skill directory or `harness`) must change, have a human commit it separately on the target branch and rebase the lane onto that commit. If review uncovers an input outside the Decision Table (Out-of-Table Finding), add the dimension or value back in the Spec and rerun exhaustive checking rather than patching inputs one by one; if the issue is step ordering or interleaving, update the TLA+ model in the Spec, ask the user to rerun `/statechart`, and replay the new violation trace as a step-by-step test on real code. When a critical path carries guarantees hard to cover exhaustively with tests (concurrency, retries, idempotency, state machines, funds, deduplication) and lacks coverage, propose `create-formal-verification-skill` in the delivery summary without creating it in this turn.
+4. **Full tests and CI**: Before finishing, run the project's full test suite and its canonical CI or check command once.
 
-完成条件：每项检查都有命令和结果，结果读自真产物（运行中的功能、实际值、diff）：按运行时目录完整读取 `principle-prove-it-works/SKILL.md`，编译通过、子代理自述、文件时间戳不单独算通过；入口清单已逐个确认；未跑的列出原因。
+Exit criteria: every check has its command and result read from real artifacts (running feature, actual values, diff)—read `principle-prove-it-works/SKILL.md` in full from the runtime directory; compilation, Subagent self-reports, and file timestamps alone do not count as passing; entry-point inventory verified item by item; unrun items listed with reasons.
 
-## 4. 对账
+## 4. Reconcile
 
-先做消融：按运行时目录完整读取 `principle-minimize-reader-load/SKILL.md`，逐项尝试移除或内联本次新增的层、抽象和状态，用第 3 步的同一组检查对比。检查仍通过、且读者负担不增，就保留简化；否则恢复。无法验证的项保留并标为 Unknown。报告每项的去留和依据。
+Run Ablation first: read `principle-minimize-reader-load/SKILL.md` in full from the runtime directory, try removing or inlining each newly added layer, abstraction, and state one by one, and compare against the same Step 3 checks. Keep the simplification if checks stay green without increasing reader load; otherwise revert. Keep unverifiable items and mark them `Unknown`. Report each item's disposition and evidence.
 
-再逐条核对：每条验收对应哪项检查、结果是什么。对不上的先补实现或检查；确实做不到的列为缺口，不改写验收去迁就实现。
+Then reconcile item by item: map every acceptance criterion to its check and result. Fix missing implementations or checks first; list genuinely unachievable items as gaps rather than weakening criteria to fit the implementation.
 
-票面有 `Preview:` 字段时，按改动项 id 逐项记录 `match`、`deviation`、`missing` 或 `extra` 与证据，口径见 [code-review 的 Spec 轴](../code-review/SKILL.md#4-spawn-the-sub-agents-in-parallel)。整体验收取各票 `Preview:` 的并集，覆盖锁定版全部改动项。页面改动逐宽度逐元素对照锁定版，输出元素、预期、实现、状态对比表，四类结论由表得出，附运行中应用的截图，流程与后端改动附代码坐标。页面无法运行时，把该项及截图缺口记为 Unknown。对不上的项先修，修不了按 Spec 缺口交回。
+When a ticket carries a `Preview:` field, record `match`, `deviation`, `missing`, or `extra` plus evidence for every change-item id per the [code-review Spec axis](../code-review/SKILL.md#3-dispatch-subagents-in-parallel). Full acceptance takes the union of all tickets' `Preview:` entries to cover every locked change item. For UI changes, compare against the locked version per viewport width and per element, output an element/expected/actual/status table, derive the four verdicts from that table, and attach live app screenshots; attach code coordinates for workflow and backend changes. If the UI cannot be run, mark those items and screenshot gaps as `Unknown`. Fix mismatches first; return unfixable ones as Spec gaps.
 
-完成条件：每条验收都有检查与结果，或列为缺口。有 `Preview:` 时，每个改动项都有结论和证据。Unknown 项按缺口交回。
+Exit criteria: every acceptance criterion has a check and result or is listed as a gap; with `Preview:`, every change item has a verdict and evidence; `Unknown` items are returned as gaps.
 
-## 5. 提交
+## 5. Commit
 
-审查前，按授权用 `git-commit` 把工作提交到当前分支，让审查对着一个固定的提交。缺提交授权时，审查覆盖工作区的未提交改动，交付说明写明审查对象不是提交。
+Before review, commit the work to the current branch using `git-commit` when authorized so review targets a fixed commit. Without commit authorization, review covers uncommitted workspace changes and the delivery summary states that the review target is not a commit.
 
-完成条件：工作已提交并记下 SHA，或已写明缺提交授权。
+Exit criteria: work committed and SHA recorded, or missing commit authorization documented.
 
-## 6. 独立验真与收口审查
+## 6. Independent Verification and Closeout Review
 
-验真单位是 MMF（`1 MMF = 1 MR`，取舍见 repo://docs/adr/0022-one-review-per-mmf.md 与 repo://docs/adr/0026-control-execution-plane-and-gates.md）。切片内零 LLM 审查；MMF 收口收敛为「必需检查 + 1 轮作者/裁判分离的独立验真者（真实环境 `parent vs head` 探索式验收 + P0/P1 缺陷把关，保留 ADR 0025 增量复审与连续 2 轮 `block` 停审）」。按本次范围选一条：
+The verification unit is one MMF (`1 MMF = 1 MR`; see `repo://docs/adr/0022-one-review-per-mmf.md` and `repo://docs/adr/0026-control-execution-plane-and-gates.md`). Zero LLM review inside slices; MMF closeout converges on "Required Checks + 1 round of author/judge-separated Independent Verifier (real-environment `parent vs head` exploratory verification + P0/P1 critical-defect gating, retaining ADR 0025 Interdiff Review and stopping after 2 consecutive `block` rounds)". Pick the case matching this scope:
 
-- **整个 MMF 已完成**：提交后调用 Skill `code-review` 执行 1 轮独立验真。fixed point 取 MMF 第一张票开工前的 SHA；本次就是整个 MMF 时取第 1 步记下的 SHA。spec 源是 MMF 的弹性 Spec（`Done Means` + BDD 场景）与各票验收清单，入口清单、`decisions.tsv` 与对账结果作为证据一并交给它。
-- **只是 MMF 中的一张票或一个切片**：跳过本步（零 LLM 审查，靠切片内确定性门禁与 `decisions.tsv` 留痕）；MMF 最后一片完成时再做整体验真。
-- **没有 spec 的独立小改动**：跳过本步，靠第 3 步的检查交付。
-- **编排派发**（packet 带 Lane ID）：独立验真与晨间 `Attention` 提炼由编排器在 MMF 收口时调度，跳过本步。
+- **Entire MMF completed**: After committing, invoke `code-review` for one round of independent verification. Set the fixed point to the SHA before the first ticket of the MMF started (or the SHA recorded in Step 1 if this run is the entire MMF). Supply the MMF's Elastic Spec (`Done Means` + BDD Scenarios) and per-ticket acceptance checklists as the spec source, along with the entry-point inventory, `decisions.tsv`, and reconciliation results as evidence.
+- **Single ticket or slice within an MMF**: Skip this step (zero LLM review; rely on slice deterministic gates and `decisions.tsv`); run full verification when the final slice of the MMF finishes.
+- **Standalone small change without a spec**: Skip this step and deliver on Step 3 checks.
+- **Orchestrated dispatch** (packet carries a Lane ID): Skip this step; the orchestrator schedules independent verification and morning `Attention` synthesis at MMF closeout.
 
-只有一轮。审查后的修复作为新提交叠在上面，不改写已审提交。按严重度处理 finding：
+One round only. Stack post-review fixes as new commits on top without rewriting the reviewed commit. Handle findings by severity:
 
-- **P0/P1**：写出根因，先说清反例属于哪个等价类、缺的是哪个判定维度，修整个类而非这一个输入。Spec 有判定表时补行，没有时把该维度的取值写成表驱动测试；反例和同类取值一起变绿，再跑一次完整测试与 CI 命令。不开复审；编排派发时由编排器按增量复审核对。
-- **Spec 缺口**：交用户收紧 spec 措辞，按收紧后的验收对账。编排派发时不交用户：把缺口与证据坐标写进工件，以 `LANE_DONE <lane> BLOCKED needs-decision:spec-gap; <工件路径>` 结束。
-- **P2**：按项目约定查重。已有同类时引用链接或登记位置。用户已授权写入相应 tracker 或加固清单时登记新项。缺授权时，在报告列为待登记项，写清触发场景、影响、证据坐标与修复方向。
-- **P3**：留在报告里，不处理。
-- **反例修不绿**：停止，不提交成功结论。用 `postmortem` 记录已确认的失败教训，用 `retro` 提出环境改动建议；把两者的结果和未解决的问题交给用户。
+- **P0/P1**: State the Root Cause, identify which equivalence class the counterexample belongs to and which decision dimension is missing, and fix the entire class rather than that single input. Add a row to the Spec's Decision Table if one exists; otherwise write table-driven tests covering values along that dimension. Turn the counterexample and sibling values green together, then rerun the full test suite and CI command. Do not open a re-review; under orchestrated dispatch, the orchestrator verifies via Interdiff Review.
+- **Spec gap**: Hand to the user to tighten the spec wording, then reconcile against the tightened criteria. Under orchestrated dispatch, do not ask the user: write the gap and evidence coordinates into the artifact and exit with `LANE_DONE <lane> BLOCKED needs-decision:spec-gap; <artifact-path>`.
+- **P2**: Deduplicate per project conventions. Cite an existing link or record when already tracked. File a new item if authorized to write to the tracker or hardening backlog; otherwise list it in the report as a pending item with trigger scenario, impact, evidence coordinates, and fix direction.
+- **P3**: Keep in the report only; do not act on it.
+- **Counterexample will not turn green**: Stop and do not report success. Run `postmortem` to record the confirmed failure lesson and `retro` to propose environment improvements; hand both outputs and the unresolved issue to the user.
 
-完成条件：跳过本步时写明属于哪一条；审查过时，每条 P0/P1 的反例已变绿并留有命令与结果，每条 P2 都有 issue 链接、登记位置或待登记项，最后一次修复之后跑过完整测试与 CI 命令；或已经按上一条停止并交给用户。
+Exit criteria: when skipped, state which branch applied; when reviewed, every P0/P1 counterexample is green with command and output recorded, every P2 has an issue link, record location, or pending-item entry, and full tests plus CI ran after the final fix; or stopped and handed to the user per above.
 
-## 7. 交回
+## 7. Handback
 
-交付说明写出验证命令与结果、复用既有检查的理由和剩余缺口。在最终干净提交上核对实际结果。集成提交发生变化时，重新绑定受影响的检查与 `code-review` 结论。
+State verification commands and results, rationale for reused checks, and remaining gaps in the delivery summary. Verify actual results on the final clean commit. Whenever the integration commit changes, rebind affected checks and `code-review` verdicts.
 
-在第 1 步的计划中补入最终集成 SHA 和各片回执。填写门禁与 `code-review` 两轴实际回执，在目标仓库根向 `node <本 Skill>/scripts/implement.js` 输入 `{input: plan, record}`。脚本在集成提交的导出副本中实跑本地检查或只读回查。已有的 `record.observations` 只作比对声明。协议和复验样例见[交接合同](../to-tickets/references/delivery-contract.md#取证与裁决)。
+Fill the final integration SHA and all slice receipts into the Step 1 plan. Populate gate receipts and both `code-review` axis receipts, then from the target repo root pipe `{input: plan, record}` into `node <this-skill>/scripts/implement.js`. The script executes local checks or read-only readbacks in an exported copy of the integration commit; existing `record.observations` serve only as comparison claims. See [Delivery Contract](../to-tickets/references/delivery-contract.md#evidence-collection-and-verdict) for the protocol and rerun examples.
 
-交回 `MmfVerdict`，核对裁决及观察的 `head` 与 `planDigest`。退回时按 `gaps[].kind` 指出场景、预期、实际结果、关联片和复验命令。提交或计划变化后从同一入口重新核收。票或 MMF 已获验收且已合入目标分支、且具备 tracker 写权限时，同步更新该直接 Issue 状态并回读确认（存在外部上线验收门时保持待验收并说明）。
+Return `MmfVerdict`, verifying that the verdict and observations match `head` and `planDigest`. On `return`, use `gaps[].kind` to report the scenario, expected vs. actual result, associated slice, and rerun command. Re-verify through the same entry point whenever the commit or plan changes. Once a ticket or MMF is accepted and merged into the target branch and tracker write permission is granted, update the direct Issue status and Read-Back to confirm (keep pending acceptance and note why if an external release gate exists).

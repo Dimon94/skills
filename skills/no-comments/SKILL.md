@@ -3,19 +3,19 @@ name: no-comments
 description: 在 dimon-mode 下编写、修改或审查代码与测试时使用，也可单独调用。清理无用注释，保留必要约束与公开合同，修复注释掩盖的绕路代码。
 ---
 
-# 注释除草
+# No Comments
 
-先读 [Comment Sicko 审查规则](references/comment-sicko.md)。编写代码时用命名、类型和结构表达意图。审查时按入口确定范围。
+Read [Comment Sicko review rules](references/comment-sicko.md) first. Express intent through naming, types, and structure when writing code. Determine review scope by entry point:
 
-- `dimon-mode` 开发流程只检查本任务的代码与测试改动，含新增文件。
-- 单独调用 `/no-comments` 或 `$no-comments` 时取用户指定的文件或 diff。未指定时取相对 base branch（默认 `main`）的当前 diff，包含暂存与工作区改动。
+- In the `dimon-mode` development flow, review only this task's code and test changes, including new files.
+- When invoked standalone via `/no-comments` or `$no-comments`, use the files or diff specified by the user; otherwise use the current diff against the base branch (default `main`), including staged and working-tree changes.
 
-空 diff 则报告无可审查内容。邻近代码只用于取证。只读任务完成第 2 步后报告，由原执行者负责修改。
+Report nothing to review if the diff is empty. Use adjacent code only for gathering evidence. In a read-only task, stop and report after step 2 so the original implementer applies fixes.
 
-## 步骤
+## Steps
 
-1. 受派的只读审查者直接按规则检查，不再派发。其余情况用宿主原生接口派一名只读审查者，传入规则、范围和目标项目规范。宿主不支持或任务不允许派发时，自审并说明缺少独立视角。
-2. 复核每项删除、保留和根因修复建议。拒绝越界结论、没有代码坐标的断言和误删例外；审查者修改了文件则拒收。对 `IMPORTANT`、`do not remove`、抑制规则和绕路理由，追到具体符号，必要时调用 how 或 why。证据不足标为 Unknown，保留待查；不能把改短注释当修复。拒收后带原因重审一次；再次拒收则明确失败，不应用该报告。
-3. 删除已确认无用的注释。对自身代码的特殊情况，先问：删掉死路径、参数或绕路，改用真实 API、清晰命名、类型或更简单结构，能否让解释不再需要？需要结构变化时先给最小草图，再在授权范围内修复根因。根因在范围外则报告具体坐标与未解决项，不叠加症状守卫。
-4. `do not remove`、固定措辞等约束若能由类型、运行时校验、测试或 lint 表达，提出成本最低的编码方案。已有授权覆盖时直接实现；否则等待批准，期间保留尚未编码的有效约束。外部平台怪癖等必要注释继续保留。删除正确性或安全性抑制前，先修复它压住的问题，并运行相应检查；验证不了就保留并报告阻塞。
-5. 运行目标项目相关的最小验证，检查 diff 只包含范围内已接受的改动。报告删除数、保留理由、根因修复、恢复项、重审次数、约束编码和 Unknown。无法验证的行为不能宣称已修复。调用本 Skill 不授予提交、推送或发布权限。
+1. If you are the delegated read-only reviewer, inspect directly per the rules without re-spawning. Otherwise spawn one Read-Only Subagent via the host's native interface, passing the rules, scope, and target project standards. If the host does not support spawning or the task forbids it, self-review and note the missing independent perspective.
+2. Audit every deletion, keep, and Root Cause fix proposal. Reject out-of-scope claims, assertions without code coordinates, and misdeleted exceptions; reject the report if the reviewer edited any file. For `IMPORTANT`, `do not remove`, suppressions, and workaround excuses, trace to the concrete symbol and invoke `how` or `why` when needed. Mark insufficient evidence as `Unknown` and keep it pending; shortening a comment is not a fix. On rejection, rerun once with the reasons named; on a second rejection, fail explicitly without applying the report.
+3. Delete confirmed useless comments. For special cases in our own code, first ask whether deleting a dead path, parameter, or workaround—or using the real API, clear naming, types, or simpler structure—makes the explanation unnecessary. Sketch a minimal shape before structural changes, then fix the Root Cause within authorized scope. If the Root Cause is out of scope, report exact coordinates and open items rather than stacking symptom guards.
+4. For constraints such as `do not remove` or fixed wording that can be expressed via types, runtime validation, tests, or lint, propose the lowest-cost encoding. Implement directly if already authorized; otherwise wait for approval and keep valid unencoded constraints in the meantime. Keep necessary comments about external platform quirks. Before deleting a correctness or safety suppression, fix the underlying issue and run the relevant check; if unverifiable, keep it and report the block.
+5. Run the minimal relevant verification for the target project and inspect the diff to confirm it contains only accepted in-scope changes. Report deletion count, keep reasons, Root Cause fixes, restored items, rerun count, constraint encodings, and `Unknown`. Never claim unverifiable behavior is fixed. Invoking this skill grants no commit, push, or release permission.

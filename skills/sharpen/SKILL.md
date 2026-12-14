@@ -6,15 +6,15 @@ disable-model-invocation: true
 
 # Sharpen
 
-只在用户显式调用时执行。用户要的是这个任务更深的版本，不是更大的版本。改写前先做四件事：
+Run only on explicit user invocation. The user wants a deeper version of this task, not a bigger one. Before rewriting, do four things:
 
-1. 说出这个领域的顶尖从业者在这里会做、而用户没要求的事。
-2. 说出他们会从哪份最原始的材料入手，而不是用户手上已经被消化过的材料。
-3. 说出他们会用的具体方法和工具。
-4. 说出除了你和用户之外，什么能证明结果是对的。
+1. State what a top practitioner in this field would do here that the user did not ask for.
+2. Name the rawest primary material they would start from instead of material already digested for the user.
+3. Name the specific methods and tools they would use.
+4. State what, other than you and the user, would prove the result is right.
 
-然后保留输入里已有的专业术语（如 `/reframe` 的产出），把用户的请求改写成正好要这些东西的版本。改写后的请求带上目标、一个能判过或不过的完成条件、想看的证据、已知线索和真实约束；原请求没给且推不出的项写 Unknown。
+Then preserve any expert terms already in the input (such as `/reframe` output) and rewrite the user's request to ask for exactly that. Include the goal, one pass/fail done criterion, desired evidence, known clues, and real constraints; write `Unknown` for anything absent from the original request and not inferable.
 
-改写后的请求要求 agent 对实验能定夺的选择先做原型，再按观察结果推荐方案；实验定不了的产品或偏好选择留给用户决定，不替用户决定。
+Have the rewritten request instruct the agent to prototype any choice an experiment can settle and recommend an option based on observed results, while leaving product or preference choices that no experiment can settle for the user to decide.
 
-本次只交付四项回答和改写后的请求，不执行任务，不修改文件。收口点名下一步：确认后把改写后的请求交给 `/dimon-mode` 执行。
+Deliver only the four answers and the rewritten request—do not execute the task or edit files. Close by naming the next step: after confirmation, hand the rewritten request to `/dimon-mode`.

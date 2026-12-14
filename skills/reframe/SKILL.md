@@ -6,16 +6,16 @@ disable-model-invocation: true
 
 # Reframe
 
-只在用户显式调用时执行。教用户用专业术语命名自己要构建的东西。直接从用户的原始文件、代码和原话出发，不依赖二手摘要。
+Run only on explicit user invocation. Teach the user the expert terms for what they are building. Start directly from their original files, code, and verbatim description—not a secondary summary.
 
-如果用户的描述可能指向不止一个问题，先列出它可能是的 2 到 3 个问题：每个给一个命名术语，以及能把它和另外几个区分开的信号；再选最可能的一个展开术语，并说明为什么选它。
+If the user's description could point to more than one problem, first list the 2–3 problems it could be: give each one naming term and the distinguishing signal that separates it from the others. Then unpack the terms for the most likely one and state why you picked it.
 
-1. 给出 8 到 12 个专业术语，按“对最终造出来的东西改变多大”从高到低排序。每条包含：术语原文与一句白话释义、它对应用户描述里的哪一块、一个真实以该含义使用它的项目/论文/系统及链接、有了这个词能向 agent 提出什么具体要求。
-2. 选 2 到 3 个用不同名称解决过同形问题的相邻领域。每个领域说明：哪些做法可以迁移、类比在哪里失效、哪些术语可以带回来用。
-3. 点出用户没提、但这个问题必须关心的事。
-4. 目标项目有 GLOSSARY 时，逐个对照新术语。新术语与已有词条指同一概念，或 GLOSSARY 没有对应词条时，列出新术语、相关词条和推荐，问用户是否经 `domain-modeling` 收进 GLOSSARY。
-5. 用这些术语重写用户的描述。与已有词条同义的概念用 canonical term；尚未入库的新术语标「待入 GLOSSARY」。
+1. Give 8 to 12 expert terms, ranked from highest to lowest by how much each changes what gets built. For each, include: the original term and a one-sentence plain-language definition, which part of the user's description it names, one real project/paper/system that uses it with that meaning plus a link, and what concrete request that word lets the user make of an agent.
+2. Pick 2 to 3 neighboring fields that solved the same shape of problem under different names. For each field, state what transfers, where the analogy breaks, and which terms to bring back.
+3. Name what the user did not mention but must care about for this problem.
+4. If the target project has a GLOSSARY, check each new term against it. When a new term names the same concept as an existing entry or has no matching entry in the GLOSSARY, list the new term, related entries, and recommendation, and ask whether to add it to the GLOSSARY via `domain-modeling`.
+5. Rewrite the user's description using these terms. Use the canonical term for concepts matching existing entries; tag uncataloged new terms as `pending GLOSSARY`.
 
-每个链接必须实际打开核对，确认对方确实按这个含义使用该术语；无法核实的引用一律删掉。不要凑字和寒暄。
+Open and verify every link to confirm the source uses the term with that meaning; cut any citation you cannot verify. No padding or pleasantries.
 
-本次只交付以上内容和重写后的描述，不执行任务，不修改文件。收口点名下一步：用户批准入库的术语先经 `domain-modeling` 写进 GLOSSARY；需要不扩大范围继续改深、补齐完成条件与证据时运行 `/sharpen`，否则直接把重写后的描述交给 `/dimon-mode` 执行。
+Deliver only the above output and the rewritten description—do not execute the task or edit files. Close by naming the next step: add user-approved terms to the GLOSSARY via `domain-modeling` first; run `/sharpen` if the prompt needs to be deepened without expanding scope (adding done criteria and evidence); otherwise hand the rewritten description directly to `/dimon-mode`.

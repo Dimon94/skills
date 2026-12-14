@@ -1,9 +1,9 @@
-# 锁定预览改动项核对（ItemVerdict）
+# Locked Preview Change-Item Verification (ItemVerdict)
 
-原 Spec 的 Dependencies 节含 `Preview:` 锁定行时，按改动项输出 Spec 轴结论，取代常规 Spec 自由文本输出：
+When the originating Spec's Dependencies section contains a `Preview:` lock line, emit Spec-axis conclusions per change item instead of free-text Spec output:
 
-1. **提取改动项**：调用方按 [spec-preview 的 changes](../../spec-preview/SKILL.md#changes) 用 GraphQL 读回的 Spec 正文核对确认版双锁，把返回的锁定版改动项清单交给 Spec 子代理。
-2. **子代理输出**：只返回 `ItemVerdict[]`，逐项填写 `id`、`verdict`（`match` | `deviation` | `missing` | `extra`）与 `evidence`（页面改动填运行中应用截图 `evidence.screenshot`，流程与后端改动填代码坐标 `evidence.code`）。计划外可观察改动记为 `extra:<短名>`。对 `deviation`、`missing`、`extra`，用改动项 id、预览描述与实际截图或输出组成 P1 反例。
-3. **脚本聚合**：运行 `node <本 Skill>/scripts/item-verdicts.js <锁定版 plan-vN.json> <verdicts.json>`，将返回的 `verdict` 与 `findings` 写入 Spec 轴报告，并把 `verdicts` 原样交给 [spec-preview compare](../../spec-preview/spec-preview.mjs) 展示。
-   - 退出码 2 按审查未完成处理，修正输入后重跑同一轮。
-   - 用户在对比页或对话中明确接受某项时，将原话填入该项 `accepted` 后重跑；其余未接受的 `deviation`、`missing`、`extra` 仍为 P1。
+1. **Extract change items**: Follow [spec-preview changes](../../spec-preview/SKILL.md#changes) to verify the confirmed dual-lock against the Spec body read back via GraphQL, then pass the locked change-item list to the Spec Subagent.
+2. **Subagent output**: Return `ItemVerdict[]` only, filling `id`, `verdict` (`match` | `deviation` | `missing` | `extra`), and `evidence` (live app screenshot in `evidence.screenshot` for UI changes; code coordinates in `evidence.code` for workflow/backend changes). Record unplanned observable changes as `extra:<short-name>`. For `deviation`, `missing`, and `extra`, construct a P1 counterexample from the change-item id, preview description, and actual screenshot or output.
+3. **Script aggregation**: Run `node <this-skill>/scripts/item-verdicts.js <locked-plan-vN.json> <verdicts.json>`, write the returned `verdict` and `findings` into the Spec-axis report, and pass `verdicts` verbatim to [spec-preview compare](../../spec-preview/spec-preview.mjs) for display.
+   - Exit code 2 means the review is incomplete; fix the input and rerun the same round.
+   - When the user explicitly accepts an item on the compare page or in chat, put their exact words into that item's `accepted` field and rerun; all other unaccepted `deviation`, `missing`, and `extra` items remain P1.

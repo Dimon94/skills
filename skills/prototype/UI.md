@@ -1,78 +1,78 @@
 # UI Prototype
 
-在 scratch 目录里做几种结构完全不同的界面变体，用一个浮动切换条来回翻。看完挑一个（或从几个里各取一部分），其余丢掉。
+Build several structurally distinct UI variants in the scratch directory and flip between them with a floating switcher bar. Pick one (or combine parts from several) and discard the rest.
 
-问题是逻辑或状态而不是外观时，走 [LOGIC.md](LOGIC.md)。
+When the question is about logic or state rather than appearance, use [LOGIC.md](LOGIC.md).
 
-## 什么时候是这个分支
+## When to Use This Branch
 
-- “这个页面该长什么样？”
-- “这个看板先给我看几种方案再定。”
-- “设置页换个布局试试。”
-- 用户本来要在脑子里对着三张模糊草图挑一整天的时候。
+- "What should this page look like?"
+- "Show me a few options for this dashboard before we decide."
+- "Try a few different layouts for the settings page."
+- Anytime the user would otherwise spend a day mentally comparing three vague sketches.
 
-## 带上真实上下文
+## Bring Real Context
 
-孤立的空页面里，每个变体都显得没问题。变体要贴着真实应用来评：真实的页头、侧栏、数据和密度。原型仍然写在 scratch 目录，不改正式路由，靠宿主快照把上下文带进来：
+Every variant looks fine on an empty canvas. Evaluate variants inside real application context—real header, sidebar, data, and density. Keep the prototype in the scratch directory without modifying production routes by capturing a host snapshot:
 
-- **宿主页已存在**：从运行中的应用保存该页的渲染结果（HTML 和样式，或整页截图作为底图），连同一份真实数据样本（JSON）放进 scratch 目录。变体只替换要比较的那块区域，周围保持宿主原样。
-- **全新页面**：找它将来挂在哪个页面下，按上一条取那个页面的快照；确实没有宿主时，用项目的设计 token 和真实数据样本搭最小外框。
+- **Host page already exists**: Save the rendered output from the running app (HTML and styles, or a full-page screenshot as backdrop) along with a real data sample (JSON) into the scratch directory. Each variant replaces only the region under comparison while leaving the surrounding host intact.
+- **Brand-new page**: Identify the parent page it will live under and snapshot that host; if no host exists, build a minimal shell using the project's design tokens and a real data sample.
 
-## 步骤
+## Steps
 
-### 1. 写问题，定 N
+### 1. Frame the Question and Pick N
 
-默认 **3 个变体**，最多 5 个；再多就不是结构不同，而是噪音。在 `index.html` 顶部写一句计划：
+Default to **3 variants**, max 5; beyond that you get noise rather than structural divergence. Write a one-line plan at the top of `index.html`:
 
-> “设置页的三种变体，用 `?variant=` 切换，挂在 `/settings` 的宿主快照里。”
+> "Three variants for the settings page, switched via `?variant=`, mounted inside the `/settings` host snapshot."
 
-### 2. 开放设计空间先出轻量参考 / Moodboard 定方向
+### 2. Set Direction with a Lightweight Reference / Moodboard in Open Design Space
 
-视觉风格、信息密度或布局方向尚未定型（开放 UI 设计空间）时，**先定大方向再做并排变体**，避免在错误方向上白做多套原型；已有明确 `DESIGN.md` 基线或用户已指定方向时显式跳过并写明依据。
+When visual style, information density, or layout direction is not yet settled (open UI design space), **lock the direction before building side-by-side variants** so you do not waste multiple prototypes on the wrong direction. Explicitly skip and state why if a clear `DESIGN.md` baseline exists or the user already specified the direction.
 
-- 搜集 2–4 个同类产品或成熟界面参考（涵盖布局骨架、信息层级、色彩/字体气质与主交互）。
-- 在 scratch 目录生成一页轻量参考 / moodboard（如 `moodboard.html` 或截图拼版），对每个参考只标两件事：准备借鉴的 1–2 个具体点，以及明确不采用的点。
-- 交给用户先拍板大方向（可直接浏览器打开或挂入 `smyw` 点选批注）；确认方向后再进入下一步制作结构变体。
+- Collect 2-4 comparable products or mature UI references covering layout skeleton, information hierarchy, color/typography feel, and primary interactions.
+- Create a lightweight reference / moodboard page in the scratch directory (e.g., `moodboard.html` or a screenshot board), annotating only two things per reference: 1-2 specific elements to borrow, and what to explicitly reject.
+- Let the user pick the direction first (open directly in browser or mount in `smyw` for click annotations); proceed to structural variants once confirmed.
 
-### 3. 做结构完全不同的变体
+### 3. Build Structurally Distinct Variants
 
-每个变体都要守住：
+Every variant must preserve:
 
-- 页面的用途和它能拿到的数据。
-- 项目的组件库和样式体系。scratch 里用 CDN 引入，或复制宿主快照里的样式。
-- 一个清晰的名字，例如 `A（侧栏布局）`。
+- The page's purpose and the data available to it.
+- The project's component library and styling system (loaded via CDN or copied from the host snapshot into scratch).
+- A clear label, such as `A (Sidebar Layout)`.
 
-变体要在**结构**上不同：布局、信息层级或主操作不同，只改颜色不算。三个微调过的卡片网格不是 UI 原型，是墙纸。两个变体太像时，带着“不要用卡片网格”这样的约束重做一个。
+Variants must diverge in **structure**: layout, information hierarchy, or primary action—recoloring does not count. Three tweaked card grids are wallpaper, not a UI prototype. If two variants look too similar, rebuild one under an explicit constraint like "no card grid".
 
-### 4. 接到一个切换入口
+### 4. Wire Behind One Switcher Entry Point
 
-一个页面读 `?variant=`，渲染对应的变体；宿主快照和数据加载放在切换入口之上，只有被比较的那一块随变体变化。
+Read `?variant=` in one page to render the selected variant. Keep the host snapshot and data loading above the switcher so only the region under comparison changes per variant.
 
-### 5. 做浮动切换条
+### 5. Add a Floating Switcher Bar
 
-页面底部居中、固定定位的小条，三部分：
+Pin a small centered bar at the bottom of the page with three parts:
 
-- **左箭头**：切到上一个变体（循环）。
-- **变体标签**：显示当前变体 key 和名字，例如 `B（侧栏布局）`。
-- **右箭头**：切到下一个变体（循环）。
+- **Left arrow**: switch to the previous variant (wrapping).
+- **Variant label**: display the active variant key and name, e.g. `B (Sidebar Layout)`.
+- **Right arrow**: switch to the next variant (wrapping).
 
-行为：
+Behavior:
 
-- 点箭头会更新 URL 参数，变体可以分享，刷新后保持不变。
-- 键盘 `←` `→` 也能切换；焦点在 `<input>`、`<textarea>` 或 `[contenteditable]` 上时不拦截方向键。
-- 视觉上与页面明显区分（高对比的胶囊样式、轻阴影），一看就不是被评估的设计。
+- Clicking an arrow updates the URL query param so variants are shareable and survive refresh.
+- Keyboard `<-` and `->` also switch variants; do not intercept arrow keys when focus is inside `<input>`, `<textarea>`, or `[contenteditable]`.
+- Visually distinct from the page (high-contrast pill, subtle shadow) so it is clearly not part of the evaluated design.
 
-### 6. 观察并交出
+### 6. Observe and Hand Over
 
-逐个变体截图并驱动主交互，截图按变体命名存进 scratch 目录。把 URL、`?variant=` 的 key 和截图一起交给用户，或直接挂入 `smyw` 收集 DOM 点选批注；确认后可冻结视觉对拍基线。最有用的反馈通常是“B 的页头加 C 的侧栏”，这才是用户真正想要的设计。
+Screenshot every variant and drive its primary interactions, saving screenshots named by variant in the scratch directory. Hand the user the URL, `?variant=` keys, and screenshots—or mount directly in `smyw` to collect DOM click annotations and freeze a visual comparison baseline upon confirmation. The most useful feedback is often "B's header with C's sidebar"—that is the design the user actually wants.
 
-### 7. 记录答案
+### 7. Record the Answer
 
-按 [SKILL](SKILL.md) 第 7 步记录胜出变体和理由。正式实现时在真实代码里重写胜出方案；原型代码不搬进仓库。
+Record the winning variant and rationale per [SKILL](SKILL.md) Step 7. Rewrite the chosen design cleanly in production code during implementation; never copy prototype code into the repository.
 
-## 反模式
+## Anti-Patterns
 
-- **只改颜色或文案的变体。** 这是微调，不是原型。真正的变体在结构上有分歧。
-- **变体之间共享太多代码。** 共享一个页头可以，共享整个布局就失去了意义。每个变体都应该能推翻布局。
-- **接上真实写操作。** 只读原型就够了；变体需要写入时，指向 stub。问题是“长什么样”，不是“后端能不能用”。
-- **把原型代码直接提升为生产代码。** 变体是在原型约束下写的（没有测试、错误处理最少），正式实现时要重写。
+- **Color- or copy-only variants.** Those are tweaks, not prototypes. Real variants diverge structurally.
+- **Sharing too much code between variants.** Sharing a header is fine; sharing the whole layout defeats the purpose. Each variant must be free to overturn the layout.
+- **Wiring real writes.** Read-only prototypes are enough; stub any write action a variant needs. The question is "what should it look like?", not "does the backend work?".
+- **Promoting prototype code to production.** Variants are written under prototype constraints (no tests, minimal error handling); rewrite properly for production.

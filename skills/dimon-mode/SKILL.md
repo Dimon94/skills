@@ -16,9 +16,9 @@ disable-model-invocation: true
 - 要问用户“选哪种方案、该怎么做”之前：先分类。答案能靠运行观察到（行为、输出、性能、布局），就用 `prototype` 在 scratch 目录跑出实证，让结果决定。只把实验定不了的产品或偏好决定留给用户，问时给推荐和理由。
 - 写任何代码：先点名数据形状，按 `principle-model-the-domain` 选组织结构。
 - 非琐碎改动、架构决定、“确定吗”：用 `how`。改动跨过函数边界：写代码前用 `architect` 定形状。只读调研要带引用的答案：用 `investigate`。问动机和历史：用 `why`。
-- 动手前：按 `principle-subtract-before-you-add` 先做减法；交付前按 `principle-minimize-reader-load` 做消融。要新增可复用的代码、规则或流程前：用 `do-not-repeat-yourself`。
+- 动手前：按 `principle-subtract-before-you-add` 先做减法；交付前按 `principle-minimize-reader-load` 做消融。要新增可复用的代码、规则或流程前，先检索仓内既有 owner 并优先复用。
 - 改动可能影响 diff 之外：用 `blast-radius`。
-- 写或审查 Agent 文档、代码和测试，遵循[开发全程](#开发全程)的规则。写用户可见文案用 `better-writing`。
+- 写或审查 Agent 文档、代码和测试，遵循[开发全程](#开发全程)的规则。
 - 改任何仓库文件前：按 `git-worktree` 建任务树，在树里写；主工作树只做集成。一行文档也不例外。
 - 本地可逆交付自动收尾：在任务工作树验证通过后，若项目允许本地集成（未规定 `main` 仅经 PR/MR 前进），自动执行 `git-commit` + `git-rebase-main` 合回 `main`（含 `worktree.sh gc --apply` 回收任务树），无需人手触发；推送、建 PR、合并 PR（`git-push-pr`、`gh-merge-pr`）等远端动作仍只在用户明确要求时执行；用户说“推送远程”时按[推送远程](#推送远程)选路线。
 - 调度或实施带 tracker Issue 的任务时，开工同步置为 `In Progress`（并推升未开始的父 Spec/Epic）、待合入置为 `In Review`、验收合入后关闭直接 Issue 为 `Done` 并回读确认（`herdr-autopilot` 由脚本门禁自动执行；存在外部上线验收门时显式保留并说明原因）。
@@ -181,7 +181,6 @@ disable-model-invocation: true
 | 接手上一段会话（含压缩后） | 按 `playbooks/session-pickup.md` |
 | 建树、看在做清单、单任务回收 | `git-worktree` |
 | 批量清理废弃工作树、模拟器与缓存释放磁盘 | 按 `playbooks/worktree-cleanup.md` |
-| 解决进行中的 merge 或 rebase 冲突 | `resolving-merge-conflicts` |
 | 写或改 Skill | 按 `playbooks/authoring-a-skill.md`，自动调用 `writing-for-agents` 起草与复核 |
 | 写正式汇报、方案提案、内部对齐文档或重构过密方案 | `pyramid-golden-circle-brief` |
 | 创建或迭代个人工作方式 Skill | `automate-me`（用户调用） |

@@ -54,9 +54,8 @@ Standards 来源必须覆盖仓库的 Coding 与 Architecture 规则。Spec 缺�
 | --- | --- |
 | `complexity-optimizer` | 明确性能目标，或 diff 命中嵌套扫描、N+1、渲染重算、大数据或热点路径；只审 diff 与直接调用链 |
 | `thermo-nuclear-code-quality-review`（用户调用） | 用户明确要求严格可维护性审查，或主 Review 发现重大结构风险 |
-| `better-interface` | 用户明确要求完整界面 Review；其内部领域编排仍由该 Skill 拥有 |
-| `vercel-react-best-practices` | diff 改变 React/Next.js 渲染、数据获取或 bundle 行为 |
-| `supabase-postgres-best-practices` | diff 改变 Postgres/Supabase 查询、schema、RLS 或连接配置 |
+| `vercel-react-best-practices`（用户调用） | diff 改变 React/Next.js 渲染、数据获取或 bundle 行为 |
+| `supabase-postgres-best-practices`（用户调用） | diff 改变 Postgres/Supabase 查询、schema、RLS 或连接配置 |
 | `blast-radius` | diff 命中共享库/公开接口、DB schema、wire format、feature flag 或跨语言数据读者；用户明确要求爆炸半径分析；或主 Review 发现小 diff 外部影响不明 |
 
 标“用户调用”的专项模型调不了，不进 SubAgent：命中时交出 Review Packet，请用户运行对应的
@@ -64,9 +63,6 @@ Standards 来源必须覆盖仓库的 Coding 与 Architecture 规则。Spec 缺�
 
 只读约束指不修改产品文件；`blast-radius` 允许执行取证脚本与测试来证明安全事实，
 产出只能是报告与证据，不得 stage、commit 或改动产品代码。
-
-PR 若来自 `productionize-app-with-services`，把它的计划、Quality Bar、迁移审计和验证证据
-作为 Spec 输入；Review 阶段只消费这些证据。
 
 未命中时记录 `Specialist Review: none`。命中但 Skill 不可用时记录 Review gap；所选专项
 未完成前不得进入落地。
@@ -141,4 +137,4 @@ Provider 状态只作证据：`reviewDecision`、检查、mergeability 和未解
 分别报告；已合并但收尾未完成仍报告 `BLOCKED` 和恢复动作。
 
 Review finding 中的已确认产品缺陷转调试流程；需求或产品意图缺口转新 issue。本 Skill
-不修复产品代码：清理 PR 讨论与 CI 走 [`babysit.md`](../dimon-mode/playbooks/babysit.md)，多 PR 或栈式落地走 [`shipping.md`](../dimon-mode/playbooks/shipping.md)。发生真实 merge/rebase conflict 时调用 `resolving-merge-conflicts`。
+不修复产品代码：清理 PR 讨论与 CI 走 [`babysit.md`](../dimon-mode/playbooks/babysit.md)，多 PR 或栈式落地走 [`shipping.md`](../dimon-mode/playbooks/shipping.md)。发生真实 merge/rebase conflict 时核对双方原意解完并重跑检查，不自行 `--abort`。

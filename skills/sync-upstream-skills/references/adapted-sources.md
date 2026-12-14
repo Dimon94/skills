@@ -28,7 +28,7 @@
 | implement | mattpocock/skills | `skills/engineering/implement` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762` | <https://github.com/mattpocock/skills/blob/3e16bfae7f8810fc16e49adce5e7fe0773c79762/skills/engineering/implement/SKILL.md> |
 | to-epic | mattpocock/skills | `skills/in-progress/chief-of-staff`、`skills/engineering/codebase-design`、`skills/engineering/wayfinder`、`skills/productivity/writing-for-agents` | `49dd158d1076134a641b33efb035946536778336` | <https://github.com/mattpocock/skills/tree/49dd158d1076134a641b33efb035946536778336/skills> |
 | to-spec | mattpocock/skills | `skills/engineering/to-spec` | `a496f5513d4a4cf889bc48e189e579f4b0bdf6aa` | <https://github.com/mattpocock/skills/blob/a496f5513d4a4cf889bc48e189e579f4b0bdf6aa/skills/engineering/to-spec/SKILL.md> |
-| resolving-merge-conflicts | mattpocock/skills | `skills/engineering/resolving-merge-conflicts` | `c55ee46073ed923f86ce59a5eb3b6d895095d1b7` | <https://github.com/mattpocock/skills/blob/c55ee46073ed923f86ce59a5eb3b6d895095d1b7/skills/engineering/resolving-merge-conflicts/SKILL.md> |
+| resolving-merge-conflicts（历史，已退役） | mattpocock/skills | `skills/engineering/resolving-merge-conflicts` | `c55ee46073ed923f86ce59a5eb3b6d895095d1b7` | <https://github.com/mattpocock/skills/blob/c55ee46073ed923f86ce59a5eb3b6d895095d1b7/skills/engineering/resolving-merge-conflicts/SKILL.md> |
 | retro | mattpocock/skills、cursor/plugins | `skills/engineering/retro`、`pstack/skills/reflect` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762`、`6b0300214a09fd6029cfb7077043125758cd1fd2` | <https://github.com/mattpocock/skills/blob/3e16bfae7f8810fc16e49adce5e7fe0773c79762/skills/engineering/retro/SKILL.md> |
 | prototype | mattpocock/skills、cursor/plugins | `skills/engineering/prototype`、`pstack/skills/poteto-mode/playbooks/prototype.md` | `3e16bfae7f8810fc16e49adce5e7fe0773c79762`、`4d5593ed7f5d978ab643800443aad3d8c131d289` | <https://github.com/mattpocock/skills/blob/3e16bfae7f8810fc16e49adce5e7fe0773c79762/skills/engineering/prototype/SKILL.md> |
 | dimon-mode（`playbooks/bug-fix.md`） | cursor/plugins | `pstack/skills/poteto-mode/playbooks/bug-fix.md` | `6b0300214a09fd6029cfb7077043125758cd1fd2` | <https://github.com/cursor/plugins/blob/6b0300214a09fd6029cfb7077043125758cd1fd2/pstack/skills/poteto-mode/playbooks/bug-fix.md> |
@@ -48,8 +48,10 @@
 | interrogate | cursor/plugins | `pstack/skills/interrogate` | `67f6abcbeaa4b549c30f7fd7074424b3f747dcab` | <https://github.com/cursor/plugins/blob/67f6abcbeaa4b549c30f7fd7074424b3f747dcab/pstack/skills/interrogate/SKILL.md> |
 | figure-it-out | cursor/plugins | `pstack/skills/figure-it-out` | `67f6abcbeaa4b549c30f7fd7074424b3f747dcab` | <https://github.com/cursor/plugins/blob/67f6abcbeaa4b549c30f7fd7074424b3f747dcab/pstack/skills/figure-it-out/SKILL.md> |
 | no-prose | cursor/plugins | `pstack/skills/no-prose` | `67f6abcbeaa4b549c30f7fd7074424b3f747dcab` | <https://github.com/cursor/plugins/blob/67f6abcbeaa4b549c30f7fd7074424b3f747dcab/pstack/skills/no-prose/SKILL.md> |
+| vercel-react-best-practices | vercel-labs/agent-skills | `skills/react-best-practices` | `5a37a6329fbad3666c3207392a6a7c0110e92efb` | <https://github.com/vercel-labs/agent-skills/blob/5a37a6329fbad3666c3207392a6a7c0110e92efb/skills/react-best-practices/SKILL.md> |
+| supabase-postgres-best-practices | supabase/agent-skills | `skills/supabase-postgres-best-practices` | `c9be0e931b7930f7d02126d04774d904c381e7d7` | <https://github.com/supabase/agent-skills/blob/c9be0e931b7930f7d02126d04774d904c381e7d7/skills/supabase-postgres-best-practices/SKILL.md> |
 
-`resolving-merge-conflicts` 原文照抄上游快照。上游在 `daa01d8`（Remove resolving-merge-conflicts）删除了该 Skill；本仓继续保留，git-rebase-main、git-push-pr 与 gh-merge-pr 依赖它处理真实冲突。不再有上游可对照，退出快照锁定。
+`resolving-merge-conflicts` 曾照抄上游快照，上游在 `daa01d8` 删除后现已同步退役。
 
 `to-spec` 保留上游正文与模板，增加 Business Flow、Dependencies、codebase-design 约束和发布前覆盖核对；取舍见 repo://docs/adr/0007-owned-to-spec.md。
 

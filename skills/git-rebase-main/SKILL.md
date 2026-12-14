@@ -40,7 +40,7 @@ disable-model-invocation: false
 
 ## 4. Rebase
 
-执行 `git rebase main`。真实冲突调用 `resolving-merge-conflicts`；冲突处理中保持任务现场，
+执行 `git rebase main`。遇真实冲突先核对双方原意再解 hunk，保持任务现场，
 不自行 `--abort`。Rebase 后重跑该任务的最小验证并记录新的源分支 HEAD。
 
 完成标准：rebase 完成，验证通过，`main` 是源分支 HEAD 的祖先。

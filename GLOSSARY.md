@@ -80,6 +80,11 @@
 - **Differential Verification**：由独立验真者在真实运行环境对比 `parent` 与 `head` 的行为差异（纯库降级为公开 API 实证），以此替代散文对拍。
 - **Decision Ledger**：切片执行期间只追加不覆写的 `decisions.tsv` 记录及由此确定性提炼的晨间 `Attention` 异常清单。
 - **Termbase**：以概念为主键的结构化术语表，记录规范英文词、定义、Upstream Provenance 与禁用变体（`avoid`），作为术语替换与静态检查的单一真相源。
+- **Linked Worktree Isolation**：共享 `.git` 对象库但拥有独立目录与分支的轻量工作树隔离，在无 Cloud VM 时承担并发写任务沙箱。
+- **Hermetic Workspace**：显式声明共享只读输入、并将所有可写输出（构建、缓存、日志、数据根）严格限制在当前工作树内且不回写主树的密封工作区。
+- **Serialized Merge Queue**：并发就绪分支按序逐个基于最新主干重基、通过检查后再推进主分支的串行集成机制（覆盖本地直合与远端 PR 两条轨道）。
+- **Atomic Commit-or-Discard Hygiene**：每个可验证切片与进程退出前，有效改动立即提交至任务分支、无效尝试与临时文件立即丢弃或外置的零遗留洁净契约。
+- **Tracked WIP vs. Untracked Scratch Triage**：将工作树脏文件按已跟踪在途改动（`wip`，须人工或迁移处置）与未跟踪临时杂物（`scratch`，列清单可清理）分桶的审计与回收机制。
 
 ## 词条详情
 
@@ -240,7 +245,7 @@
 : _Avoid_: 高风险/低风险决策（泛指）、重要/不重要决定。
 
 **Review Invalidation**
-: head 变化后判定旧审查结论是否仍有效的规则。整段审查结论对已审 head 有效；修复提交默认通过增量复审接续，重新整段审查会开启一条新的审查链。验证结论的失效另见过期检查。
+: head 变化后判定旧审查结论是否仍有效的规则。整段审查结论对已审 head 有效；修复提交默认通过增量复审接续，重新整段审查会开启一条新的审查链；仅因 rebase 改写 SHA 时，可凭稳定 `git patch-id` 比对判定旧验真/审查结论是否延续（Patch-ID Verdict Carryover）。验证结论的失效另见过期检查。
 : _Avoid_: 审查失效策略、复审、重新审查（泛指）、stale review。
 
 **Interdiff Review**
@@ -326,6 +331,26 @@
 **Termbase**
 : 以概念为主键的机器可读术语库（`docs/terminology/termbase.json`），每条记录包含唯一英文 canonical term、释义、Upstream Provenance（`upstream:<repo>@<commit>` 或 `local`）、禁用中译/同义变体（`avoid`）与歧义标记；它是批量术语归一化脚本与 `scripts/check-skills.js` Terminology Linting 的唯一真相源，与 `GLOSSARY.md` 保持一致。
 : _Avoid_: 术语对照表（手工散文）、词表备注、翻译记忆（泛指）。
+
+**Linked Worktree Isolation**
+: 基于 `git worktree` 为每个写任务分配独立目录与平行短分支（默认直接从主干切出，仅在存在代码依赖时堆叠）的本地并发隔离方式；在无 Cloud VM 时承担写任务沙箱职责，主工作树降级为只读集成视图。
+: _Avoid_: 多分支切换、共享工作区、本地裸写。
+
+**Hermetic Workspace**
+: 显式区分共享只读输入与本树私有可写输出的工作区边界：构建产物、缓存、日志、测试数据根与临时脚本不得通过软链或默认路径回写主工作树或其他子树，执行前后主工作树 `git status` 保持不变。
+: _Avoid_: 干净目录（泛指）、软链复用（仅指输入共享时）。
+
+**Serialized Merge Queue**
+: 多个并发工作树就绪后按序逐个推进主分支的串行集成门禁：每次只合入一个通过 **Required Check** 与 **Differential Verification** 的分支，后一分支在前一分支落地后再重基；本地直合仓走 CAS 快进（`--ff-only` / `update-ref`），PR 仓走远端合入后主树 `ff-only` 同步。
+: _Avoid_: 批量强合、并行直推主干。
+
+**Atomic Commit-or-Discard Hygiene**
+: 每个可验证切片结束或进程退出前的工作区归零契约：推进目标的语义改动立刻提交到任务分支（暂停时打单条 `wip:` 提交），无效尝试与调试改动立刻 revert/删除，一次性产物一律写往仓外 scratch 目录，禁止留下无人认领的脏文件。
+: _Avoid_: 临时留着待会再提交、靠 `git stash` 暂存脏树。
+
+**Tracked WIP vs. Untracked Scratch Triage**
+: 通过机器可读状态将主工作树与各子工作树的脏文件分为两桶的审计与回收语义：已跟踪未提交改动（`wip`，存在不可逆丢失风险，必须人工拍板或补丁迁移）与未跟踪临时杂物（`scratch`，列出路径即可安全清理），结合活跃进程与合入状态决定保留或回收。
+: _Avoid_: 一把 `git clean -fd`、只看未提交数不分类型。
 
 ## 待确认词汇
 

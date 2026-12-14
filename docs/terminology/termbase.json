@@ -563,6 +563,46 @@
       "provenance": "local",
       "avoid": ["边界"],
       "disambiguate": true
+    },
+    {
+      "id": "linked-worktree-isolation",
+      "canonical": "Linked Worktree Isolation",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["链接工作树隔离"],
+      "disambiguate": false
+    },
+    {
+      "id": "hermetic-workspace",
+      "canonical": "Hermetic Workspace",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["密封工作区"],
+      "disambiguate": false
+    },
+    {
+      "id": "serialized-merge-queue",
+      "canonical": "Serialized Merge Queue",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["串行合并队列"],
+      "disambiguate": false
+    },
+    {
+      "id": "atomic-commit-or-discard-hygiene",
+      "canonical": "Atomic Commit-or-Discard Hygiene",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["原子提交或丢弃纪律"],
+      "disambiguate": false
+    },
+    {
+      "id": "tracked-wip-vs-untracked-scratch-triage",
+      "canonical": "Tracked WIP vs. Untracked Scratch Triage",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["在途改动与临时杂物二分审计"],
+      "disambiguate": false
     }
   ]
 }

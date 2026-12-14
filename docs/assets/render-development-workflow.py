@@ -1,452 +1,177 @@
-"""在最早的双语全链路图上补入当前 Skill 链路。"""
+"""Rebuild the Chinese and English README workflow SVGs from one layout."""
 
-# --- L3 文件合同 ---
-# INPUT: workflow-source/original.*.svg（cb72fdc 的原始布局）；GLOSSARY.md；
-# dimon-mode、to-epic、to-spec、spec-preview、to-tickets、delegate-ticket、implement、bdd、
-# code-review、herdr-autopilot 与 Git Skill 的 SKILL.md；
-# delivery-pipeline 的 gate-state-machine、test-decision-and-rebase。
-# OUTPUT: development-workflow.{en,zh-CN}.svg；PNG 由 fireworks-tech-graph 校验后经 Chromium 导出。
-# TEST: fireworks-tech-graph 五项结构检查、Chromium 渲染与 PNG 目视检查。
-# PROTOCOL: 保留原图入口、三路分流、自动调度、Herdr Autopilot 闭环与 PR Review；流程合同仍归各 Skill。
+# L3: The layout and translations live here. PNGs are exported with Fireworks.
+# L6: The routes summarize dimon-mode and ADR 0026. Skill contracts own the gates.
 
-from copy import deepcopy
 from pathlib import Path
-import xml.etree.ElementTree as ET
+from xml.etree import ElementTree as ET
 
-NS = '{http://www.w3.org/2000/svg}'
-ET.register_namespace('', NS[1:-1])
-ROOT = Path(__file__).parent
-COLORS = {'control': '#7c3aed', 'choice': '#f97316', 'bug': '#16a34a', 'feedback': '#ef4444'}
 
-# 每条为 (id, kind, title_zh, title_en, desc_zh, desc_en)。
-LARGE = [
-    ('large-clarify', 'OPTIONAL', 'reframe · sharpen · prototype', 'reframe · sharpen · prototype', '缺术语先 reframe；可运行判定的分歧先用 prototype 实证', 'reframe missing terms; prove runnable tradeoffs with prototype'),
-    ('to-epic', 'EPIC', 'to-epic', 'to-epic', 'Epic → 可独立上线的 MMF；共用使能归首个 MMF；排开工/上线边', 'Epic → shippable MMFs; enabling work in first MMF; blocking edges'),
-    ('mmf', 'DELIVERY UNIT', 'MMF（1 Spec · 1 MR · N Tickets）', 'MMF (1 Spec · 1 MR · N Tickets)', '单 MMF 直进 to-spec；跨 session 迷雾按需用 wayfinder 建 Map', 'Single MMF enters to-spec; use wayfinder Map for cross-session fog'),
-    ('to-spec', 'SPEC × PREVIEW LOCK', 'to-spec · smyw · spec-preview', 'to-spec · smyw · spec-preview', 'DESIGN.md 基线 · smyw 同屏审 Spec 合同/Wireflow · 一次确认双锁', 'DESIGN.md baseline · unified smyw Spec/Wireflow · dual-lock'),
-    ('to-spec-publish', 'SPEC PUBLISH', 'to-spec · publish', 'to-spec · publish', '原生挂父 Epic → rekey → check-spec --require-preview --parent', 'Attach native Epic parent → rekey → check-spec --require-preview'),
-    ('to-tickets', 'SLICES', 'to-tickets · cut', 'to-tickets · cut', '分配锁定 Preview 改动项 · 合同票冻结 Interface → 行为票并发', 'Assign locked Preview items · contract ticket → concurrent behavior'),
-    ('ticket-sizing', 'SIZING', 'ticket-sizing', 'ticket-sizing', '逐票拆分信号与 MMF 合计；超 100k 拆分线沿验收边界拆', 'Per-ticket signals + MMF total; split past the 100k line'),
-    ('check-tickets', 'CHECK', 'check-tickets.js', 'check-tickets.js', '预览改动项归属 · 场景覆盖 · 无环依赖图 · 波次与关键路径', 'Preview item ownership · coverage · acyclic graph · waves / path'),
-    ('ticket-decision', 'USER DECISION', 'Proceed / Re-cut / Release Mode', 'Proceed / Re-cut / Release Mode', '照此执行；回 to-epic 重切；或确认逐票发布例外模式', 'Proceed; return to to-epic; or approve per-ticket release mode'),
-    ('to-tickets-publish', 'PUBLISH', 'to-tickets · publish', 'to-tickets · publish', '发子 Issue / blocking 边 → 读回并重跑脚本与语义对账', 'Publish child issues / blockers → readback and recheck'),
+ASSETS = Path(__file__).parent
+WIDTH, HEIGHT = 1440, 1900
+INK = '#17223b'
+MUTED = '#40516b'
+ARROW = '#6d43bc'
+PALETTES = {
+    'neutral': ('#ffffff', '#cbd5e1', '#34445e'),
+    'mmf': ('#faf5ff', '#d8bff7', '#5b21a8'),
+    'bug': ('#fff4f3', '#f2bfbd', '#a3242a'),
+    'small': ('#f0fdf4', '#ade0be', '#17603a'),
+    'optional': ('#fff8eb', '#ead2a6', '#804a0d'),
+    'gate': ('#eff6ff', '#bacef3', '#194794'),
+}
+
+# Each card has one box and one text block per language, with line breaks shared
+# by the SVG and PNG outputs for that language.
+CARDS = [
+    ('intake', (484, 154, 472, 96), 'neutral',
+     ('dimon-mode · 需求分流', '按 Bug → 小改动 → MMF 顺序判断'),
+     ('dimon-mode · scope triage', 'Check bug, then small change, then MMF')),
+    ('bug', (72, 311, 380, 140), 'bug',
+     ('Bug · scope:bug', '独立工作树复现原问题', '定位根因 · 同一入口先红后绿', '改动确认后按授权收口'),
+     ('Bug · scope:bug', 'Reproduce in a task worktree', 'Fix the cause · same entry, red to green', 'Confirm the change before landing')),
+    ('mmf', (484, 311, 472, 140), 'mmf',
+     ('需求 · scope:mmf', '多个可独立上线成果先做 Epic', '单个 MMF 直接写 Elastic Spec', '一个 MMF 对应一份 Spec 和一个 MR'),
+     ('Feature · scope:mmf', 'Multiple shippable outcomes → Epic', 'One MMF → Elastic Spec', 'Each MMF maps to one Spec and one MR')),
+    ('small', (988, 311, 380, 140), 'small',
+     ('小改动 · scope:small', '一个可检验结果 · Issue 即 ticket', '独立工作树 · implement + bdd', '合入前确认改动预览'),
+     ('Small change · scope:small', 'One outcome · Issue is the ticket', 'Task worktree · implement + bdd', 'Confirm the change before landing')),
+    ('epic', (72, 570, 380, 148), 'mmf',
+     ('to-epic · 切出 MMF', '每个 MMF 都可独立上线', '在 Linear 记录 MMF 与依赖', '跨会话决策卡住时用 wayfinder'),
+     ('to-epic · split into MMFs', 'Each MMF can ship on its own', 'Track MMFs and dependencies in Linear', 'Use wayfinder for cross-session blockers')),
+    ('spec', (484, 570, 472, 148), 'mmf',
+     ('to-spec · Elastic Spec', '问题与目标 · 可执行的 Done Means', '公开入口的 BDD Scenarios · 依赖', '按授权发布 Spec 并读回'),
+     ('to-spec · Elastic Spec', 'Problem and goal · executable Done Means', 'Public-entry BDD Scenarios · dependencies', 'Publish with authority and read back')),
+    ('attachments', (988, 570, 380, 148), 'optional',
+     ('按需附加', 'UI 参考图 → 并排原型 → smyw', '跨步状态用 /statechart', '多维规则用 Decision Table'),
+     ('Attach when needed', 'UI references → variants → smyw', '/statechart for state across steps', 'Decision Table for multi-input rules')),
+    ('hosts', (72, 857, 380, 132), 'neutral',
+     ('按需启用交付编排', 'delivery-pipeline / herdr-autopilot', 'T3 Code Autopilot 按宿主合同确认', 'Spec 与合入分别取证'),
+     ('Optional orchestration', 'delivery-pipeline / herdr-autopilot', 'T3 Code Autopilot keeps host gates', 'for Spec and merge signoff')),
+    ('skeleton', (484, 857, 472, 132), 'mmf',
+     ('architect · Walking Skeleton', '在独立工作树定接口、边界和骨架', '用最小可运行原型核实真实写入范围'),
+     ('architect · Walking Skeleton', 'Settle Interfaces in a task worktree', 'Use a runnable skeleton to identify write sets')),
+    ('topology', (988, 857, 380, 132), 'neutral',
+     ('MMF 之间的调度', '独立且写入互斥 · Autopilot-full', '依赖或写入重叠 · Autopilot-stack', '堆叠 PR 从底向上验真合入'),
+     ('Scheduling across MMFs', 'Disjoint & independent · Autopilot-full', 'Dependent / overlap · Autopilot-stack', 'Merge verified stacks from the bottom')),
+    ('direct', (72, 1043, 380, 126), 'mmf',
+     ('单 lane 串行交付', '直接 implement，免建 Linear 子票', '在同一 MR 分支提交可验证切片'),
+     ('One lane · serial delivery', 'Implement without Linear child tickets', 'Verifiable slices on one MR branch')),
+    ('split', (988, 1043, 380, 126), 'mmf',
+     ('Coordinator → to-tickets', '写入互斥且能并行提速', '或需跨周期接力', '获准发布并读回后，按 Wave 派发'),
+     ('Coordinator → to-tickets', 'Disjoint writes with parallel speedup', 'or a cross-cycle handoff', 'Publish + read back → Wave dispatch')),
+    ('implement', (484, 1226, 472, 146), 'gate',
+     ('切片门禁 · implement + bdd', '公开入口先红后绿 · 脚本 E2E · lint', 'Required Check · 切片内不派模型审查', '用 decisions.tsv 记录决策和证据'),
+     ('Slice gate · implement + bdd', 'Public-entry red to green · scripted E2E · lint', 'Required Checks · no LLM review', 'Record decisions and evidence in decisions.tsv')),
+    ('verifier', (484, 1480, 472, 158), 'gate',
+     ('MMF 门禁 · Independent Verifier', '当前 head 必须通过 Required Check', '真实环境 parent vs head 或公开 API 实证', '一轮独立验真 · 把关 P0/P1', '增量复审 · 连续两轮 block 停审'),
+     ('MMF gate · Independent Verifier', 'Required Checks pass on the current head', 'Real-runtime parent vs head or public API proof', 'One independent round · screen for P0/P1', 'Interdiff Review · halt after two blocks')),
+    ('audit', (988, 1480, 380, 158), 'gate',
+     ('人工复核 · 晨间审计', '从 decisions.tsv 提取 Attention.md', '汇总独立验真结论与异常证据', '用 smyw --adapter audit 批注'),
+     ('Human gate · morning audit', 'Extract Attention.md from decisions.tsv', 'Include verifier findings and evidence', 'Annotate in smyw --adapter audit')),
+    ('merge', (72, 1721, 380, 143), 'neutral',
+     ('确认当前改动并合入', '有 Preview 锁做 compare，无锁做 delta', '确认当前 head 的预览后按授权合入', '本地 Git 和远程 PR 各走对应入口'),
+     ('Confirm the change and land', 'Locked Preview → compare · else delta', 'Confirm the current-head preview', 'Land via authorized local Git or PR')),
+    ('release', (484, 1721, 472, 143), 'neutral',
+     ('部署与业务验收', '按项目需要和授权部署', '在目标环境验证真实业务流程', '分别记录部署与验收证据'),
+     ('Deploy and validate the outcome', 'Deploy when required and authorized', 'Verify the user flow in the target environment', 'Record deployment and acceptance evidence')),
+    ('closeout', (988, 1721, 380, 143), 'neutral',
+     ('收尾与推进', '读回合入状态 · 核验预览附件', '关闭符合条件的直接 Issue · 回收树', '推进下一项已解阻的 MMF'),
+     ('Close out and continue', 'Read back merge · verify attachments', 'Close eligible issues · reclaim worktree', 'Advance the next unblocked MMF')),
 ]
 
-SMALL = [
-    ('small-grill', 'PLAYBOOK', 'small-change · git-worktree', 'small-change · git-worktree', 'Issue 即票，不写 Spec/事前预览；建独立树 + 4 项吞吐检查点', 'Issue is ticket; no Spec/pre-preview; worktree + 4 checkpoints'),
-    ('implement', 'IMPLEMENT', 'implement · 减法先行', 'implement · Subtract First', '固定基线与独立预期；先删无关复杂度，再按切片推进', 'Pin baseline & expectations; subtract complexity first, then build'),
-    ('bdd', 'SLICE CHECK', 'bdd · 公开入口先红后绿', 'bdd · Public Seam Red → Green', '公开 Seam 观察场景结果，杀变异体；越界即升 scope:mmf', 'Observe public seam outcomes, kill mutants; escalate to scope:mmf'),
-    ('verify', 'REAL EXECUTION', '入口清单 · E2E · verify-* · formal-verify-*', 'Callers · E2E · verify-* · formal-verify-*', '逐个核对调用方；命中有界形式验证必跑；跑完整测试与 CI', 'Check all callers; run covered formal checks; full test suite & CI'),
-    ('reconcile', 'RECONCILE', '消融与验收对账', 'Ablation & Acceptance Reconcile', '移除不必要抽象；逐条核对验收与 Preview 改动项真实产物', 'Ablate unneeded layers; reconcile acceptance & Preview artifacts'),
-    ('local-review', 'MMF REVIEW', 'code-review · 一 MMF 一轮', 'code-review · One Round / MMF', '仅整 MMF 审一轮（Spec 含 ItemVerdict；风险触发 Standards/OCR）', 'One round per MMF (Spec + ItemVerdict; risk-triggered Standards/OCR)'),
-    ('preview-gate', 'PREVIEW GATE', 'spec-preview · compare / delta', 'spec-preview · compare / delta', '有锁走 compare，无锁走 delta；smyw 实时确认后方可合入', 'Locked: compare; unlocked: delta; confirm in smyw before landing'),
-    ('small-commit', 'COMMIT', 'git-commit', 'git-commit', 'P0/P1 反例变绿免复审；窄范围提交；允许本地集成时自动收尾', 'P0/P1 counterexample green closes finding; narrow verified commit'),
-    ('small-land', 'LOCAL LAND', 'git-rebase-main', 'git-rebase-main', 'Rebase → main 快进；推送远程按项目取证选主分支或 PR 路线', 'Rebase → fast-forward main; remote push picks main or PR by evidence'),
-    ('small-close', 'CLOSEOUT', 'closeout-preview · Issue · worktree gc', 'closeout-preview · Issue · worktree gc', '上传核验预览附件并清缓存；关闭直接 Issue；gc --apply 回收树', 'Upload/verify preview attachments; close issue; gc --apply worktree'),
-]
-
-BUG = [
-    ('bug-worktree', 'ISOLATE', 'git-worktree · scope:bug', 'git-worktree · scope:bug', '一项 Bug · 一个写者；性能回归分流 perf-issue / forensics', 'One bug / writer; perf regressions route to perf-issue / forensics'),
-    ('diagnosing-bugs', 'DEBUG', 'diagnosing-bugs · how · why', 'diagnosing-bugs · how · why', '真实界面建反馈回路；运行证据排假设；定位根因与回归史', 'Feedback loop on real surface; eliminate hypotheses with runtime data'),
-    ('bug-fix', 'RED → FIX', 'bdd · architect · 根因修复', 'bdd · architect · Root-cause Fix', '同输入先红后绿并修同类；跨边界先 architect；两败先验前提', 'Red→green + peer cases; architect cross-boundary; check premise on 2x fail'),
-    ('bug-verify', 'REPRODUCE AGAIN', '原默认界面复现 → PASS', 'Original Default Surface → PASS', '原截图默认态复验且保留行为有效；单元测试不可替代', 'Recheck original default state & preserved behavior; unit test insufficient'),
-    ('bug-no-review', 'GATE', '免单独 code-review · 越界升级', 'No Standalone Review · Escalate', '先红后绿复现即验证；若须改已承诺预期则升 scope:mmf → to-spec', 'Red→green repro suffices; if changing promised spec, escalate to to-spec'),
-    ('bug-preview', 'PREVIEW GATE', 'spec-preview · delta', 'spec-preview · delta', '附改前失败/改后通过输出与截图；smyw 确认后合入', 'Attach red→green output & screenshots; confirm in smyw before land'),
-    ('git-commit', 'LOCAL', 'git-commit', 'git-commit', '只提交本缺陷代码、检查与文档；允许本地集成时自动收尾', 'Commit only this fix, checks & docs; auto local closeout if allowed'),
-    ('git-rebase-main', 'LAND', 'git-rebase-main', 'git-rebase-main', 'Rebase + Fast-forward；推送远程按项目取证选主分支或 PR', 'Rebase + fast-forward; remote push routes to main or PR by evidence'),
-    ('bug-close', 'CLOSEOUT', '附件核验 · 关 Issue · worktree gc', 'Preview Verify · Issue · worktree gc', '上传预览附件、关闭直接 Issue 并读回；汇报四段复现证据', 'Verify preview attachment, close issue with readback; 4-part report'),
+# Branches use separate ports. Dashed connectors carry optional attachments or
+# audit evidence without putting those outputs on the delivery path.
+EDGES = [
+    ('intake', 'bug', 'M604 250 V279 H262 V311'),
+    ('intake', 'mmf', 'M720 250 V311'),
+    ('intake', 'small', 'M836 250 V279 H1178 V311'),
+    ('mmf', 'epic', 'M596 451 V471 H262 V570'),
+    ('mmf', 'spec', 'M720 451 V570'),
+    ('epic', 'spec', 'M452 644 H484'),
+    ('spec', 'attachments', 'M956 644 H988', '7 6'),
+    ('spec', 'skeleton', 'M720 718 V857'),
+    ('skeleton', 'direct', 'M614 989 V1016 H262 V1043'),
+    ('skeleton', 'split', 'M826 989 V1016 H1178 V1043'),
+    ('direct', 'implement', 'M262 1169 V1198 H614 V1226'),
+    ('split', 'implement', 'M1178 1169 V1198 H826 V1226'),
+    ('implement', 'verifier', 'M720 1372 V1480'),
+    ('verifier', 'audit', 'M956 1559 H988', '7 6'),
+    ('verifier', 'merge', 'M720 1638 V1678 H262 V1721'),
+    ('merge', 'release', 'M452 1792 H484'),
+    ('release', 'closeout', 'M956 1792 H988'),
 ]
 
 
-def element(tag, **attrs):
-    return ET.Element(NS + tag, {key.replace('_', '-'): str(value) for key, value in attrs.items()})
+def element(parent, tag, **attributes):
+    svg_attributes = {key.replace('_', '-'): str(value) for key, value in attributes.items()}
+    return ET.SubElement(parent, tag, svg_attributes)
 
 
-def node(item, x, y, language, width=500, height=86, fill='#f8fafc', stroke='#94a3b8'):
-    key, kind, title_zh, title_en, zh, en = item
-    title = title_zh if language == 'zh-CN' else title_en
-    desc = zh if language == 'zh-CN' else en
-    group = element('g', data_graph_role='node', data_node_id=key, id=key)
-    group.append(element('rect', x=x, y=y, width=width, height=height, rx=10, fill=fill, stroke=stroke, stroke_width=1.6))
-    for value, offset, css in [(kind, 18, 'type'), (title, 42, 'node-title'), (desc, 65, 'node-sub')]:
-        label = element('text', x=x + width / 2, y=y + offset, text_anchor='middle', **{'class': css})
-        label.text = value
-        group.append(label)
-    return group
+def text(parent, x, y, value, size, color=INK, weight=400):
+    label = element(parent, 'text', x=x, y=y, font_size=size, fill=color, font_weight=weight)
+    label.text = value
 
 
-def diamond(key, kind, title, sub, cx, cy, rx, ry, fill='#fff7ed', stroke='#f97316'):
-    group = element('g', data_graph_role='node', data_node_id=key, id=key)
-    pts = f'{cx},{cy - ry} {cx + rx},{cy} {cx},{cy + ry} {cx - rx},{cy}'
-    group.append(element('polygon', points=pts, fill=fill, stroke=stroke, stroke_width=2))
-    for value, offset, css in [(kind, -24, 'type'), (title, -2, 'node-title'), (sub, 18, 'node-sub')]:
-        label = element('text', x=cx, y=cy + offset, text_anchor='middle', **{'class': css})
-        label.text = value
-        group.append(label)
-    return group
+def card(parent, node_id, box, palette, lines):
+    x, y, width, height = box
+    fill, border, heading = PALETTES[palette]
+    node = element(parent, 'g', id=node_id, data_graph_role='node', data_node_id=node_id)
+    element(node, 'rect', x=x, y=y, width=width, height=height,
+            rx=14, fill=fill, stroke=border, stroke_width=1.5)
+    text(node, x + 19, y + 36, lines[0], 25, heading, 700)
+    for index, line in enumerate(lines[1:]):
+        text(node, x + 19, y + 66 + index * 24, line, 19, MUTED)
 
 
-def edge(key, source, target, path, kind='control', dashed=None):
-    is_dashed = (kind == 'choice') if dashed is None else dashed
-    return element(
-        'path',
-        id=key,
-        data_graph_role='edge',
-        data_source=source,
-        data_target=target,
-        d=path,
-        fill='none',
-        stroke=COLORS[kind],
-        stroke_width=2.2,
-        marker_end=f'url(#arrow-{kind})',
-        **({'stroke-dasharray': '7 5'} if is_dashed else {}),
-    )
-
-
-def junction(root, key, x, y, fill='#7c3aed'):
-    group = element('g', data_graph_role='node', data_node_id=key)
-    group.append(element('circle', cx=x, cy=y, r=3, fill=fill))
-    root.append(group)
-
-
-def note(root, x, y, text, width=500):
-    label = element('text', x=x + width / 2, y=y, text_anchor='middle', **{'class': 'node-sub'})
-    label.text = text
-    root.append(label)
-
-
-def translate(group, dy):
-    group.set('transform', f'translate(0 {dy})')
-
-
-def lane(root, items, x, language, kind):
-    for index, item in enumerate(items):
-        y = 430 + index * 122
-        root.append(node(item, x, y, language))
-        if index:
-            root.append(edge(f'{items[0][0]}-{index}', items[index - 1][0], item[0], f'M{x + 250} {y - 36} V{y}', kind))
-
-
-def preserve_original(root, language):
-    zh = language == 'zh-CN'
-    keep = []
-    for child in root:
-        role = child.get('data-graph-role')
-        if role not in {'background', 'node', 'edge', 'container', 'label'} and child.tag not in {NS + 'style', NS + 'defs', NS + 'text'}:
-            continue
-        if role == 'node' and child.get('data-node-id') not in {'request', 'kind', 'analysis', 'route'}:
-            continue
-        if role == 'edge' and child.get('id') not in {'start', 'kind-analysis', 'analysis-route', 'kind-direct', 'route-0', 'route-1', 'route-2'}:
-            continue
-        if role == 'label' and float(next(iter(child)).get('y', '0')) > 390:
-            continue
-        if child.tag == NS + 'text' and float(child.get('y', '0')) > 390:
-            continue
-        if child.tag == NS + 'text' and child.get('class') == 'subtitle':
-            child.text = (
-                '前置澄清与规模分流 · MMF 规划与 Spec 预览 · Delivery Pipeline · Herdr Autopilot 闭环 · 一 MMF 一轮审查'
-                if zh else
-                'Clarify & scale triage · MMF planning & Spec preview · Delivery Pipeline · Herdr Autopilot loop · one-round review'
-            )
-        if role == 'node':
-            nid = child.get('data-node-id')
-            labels = [item for item in child if item.tag == NS + 'text']
-            if nid == 'request':
-                rect = next(item for item in child if item.tag == NS + 'rect')
-                rect.set('y', '172')
-                rect.set('height', '78')
-                labels[0].set('y', '192')
-                labels[1].set('y', '215')
-                labels[2].set('y', '236')
-                labels[2].text = 'reframe → sharpen → dimon-mode'
-            elif nid == 'route':
-                labels[-2].text = '规模分流 ①→②→③' if zh else 'Scale Triage ①→②→③'
-                labels[-1].text = 'scope:mmf · small · bug'
-        if role == 'label':
-            text_el = [item for item in child if item.tag == NS + 'text'][0]
-            if text_el.text in {'大型', 'Large'}:
-                text_el.text = 'scope:mmf'
-            elif text_el.text in {'小型', 'Small'}:
-                text_el.text = 'scope:small'
-            elif text_el.text == 'Bug':
-                text_el.text = 'scope:bug'
-        if role == 'container':
-            rect = next(iter(child))
-            y = int(rect.get('y'))
-            if y == 390:
-                rect.set('height', '1380')
-                sec = [item for item in child if item.tag == NS + 'text'][0]
-                x = int(rect.get('x'))
-                if x == 40:
-                    sec.text = '02A · 大型需求 / MMF' if zh else '02A · LARGE / MMF'
-                elif x == 730:
-                    sec.text = '02B · 小需求与本地实施' if zh else '02B · SMALL CHANGE'
-                elif x == 1420:
-                    sec.text = '02C · Bug 修复链' if zh else '02C · BUG FIX'
-            elif y >= 790:
-                continue
-        keep.append(child)
-    root[:] = keep
-
-
-def repair_entry_ports(root):
-    paths = {child.get('id'): child for child in root if child.get('data-graph-role') == 'edge'}
-    paths['kind-analysis'].set('d', 'M640 210 H760')
-    paths['kind-direct'].set('d', 'M520 260 V300 H1400 V213')
-    paths['kind-direct'].set('data-target', 'entry-junction')
-    paths['analysis-route'].set('d', 'M1260 210 H1397')
-    paths['analysis-route'].set('data-target', 'entry-junction')
-    root.append(edge('entry-route', 'entry-junction', 'route', 'M1403 210 H1500'))
-    root.append(edge('route-trunk', 'route', 'route-junction', 'M1630 260 V337', 'choice'))
-    for index, path in enumerate(['M1627 340 H350 V430', 'M1630 343 V370 H1040 V430', 'M1633 340 H1730 V430']):
-        paths[f'route-{index}'].set('d', path)
-        paths[f'route-{index}'].set('data-source', 'route-junction')
-    for key, x, y in [('entry-junction', 1400, 210), ('route-junction', 1630, 340)]:
-        junction(root, key, x, y, '#f97316')
-
-
-def add_pipeline(root, original, language):
-    zh = language == 'zh-CN'
-    for child in original:
-        role, key = child.get('data-graph-role'), child.get('data-node-id')
-        if role == 'container' and next(iter(child)).get('y') == '790':
-            group = deepcopy(child)
-            next(iter(group)).set('height', '390')
-            sec = [item for item in group if item.tag == NS + 'text'][0]
-            sec.set('x', '1040')
-            sec.set('text-anchor', 'middle')
-            sec.text = (
-                '03 · DELIVERY-PIPELINE 单 MMF 自动调度与交付'
-                if zh else
-                '03 · DELIVERY-PIPELINE SINGLE-MMF AUTOMATION'
-            )
-            translate(group, 1070)
-            root.append(group)
-        if role == 'node' and key in {'dp-input', 'gate', 'frontier', 'lanes', 'fanin', 'quality'}:
-            group = deepcopy(child)
-            labels = [item for item in group if item.tag == NS + 'text']
-            if key == 'gate':
-                labels[-1].text = 'Discovery / Spec / Preview / Tickets'
-            elif key == 'lanes':
-                labels[-1].text = 'Owner / model-roles / Execution WT'
-            elif key == 'quality':
-                labels[-1].text = '集成 MmfVerdict · 一 MMF 一轮审' if zh else 'Integrated MmfVerdict · 1 review/MMF'
-            translate(group, 1060)
-            root.append(group)
-        if role == 'edge' and child.get('id') in {'pipeline-0', 'pipeline-1', 'pipeline-2', 'pipeline-3', 'pipeline-4', 'pipeline-loop'}:
-            group = deepcopy(child)
-            translate(group, 1060)
-            root.append(group)
-
-    gates = [
-        ('test-choice', 'GATE', 'Test Decision', 'Test Decision', 300, '手测 / rebase 后手测 / 跳过额外手测', 'Test now / after rebase / skip extra test'),
-        ('sync-main', 'GATE', 'Rebase + Recheck', 'Rebase + Recheck', 690, '同步最新 main；冲突后必要复验', 'Sync latest main; recheck after conflicts'),
-        ('dp-preview', 'PREVIEW GATE', 'spec-preview · compare', 'spec-preview · compare', 1080, '锁定方案对比页；smyw 确认后放行', 'Locked vs built compare; confirm in smyw'),
-        ('remote', 'AUTHORITY', 'Push / PR Gate', 'Push / PR Gate', 1470, '按项目取证选主分支或 PR；无权则停', 'Pick main or PR by project evidence; hold'),
-    ]
-    for idx, (key, kind, title_zh, title_en, x, detail_zh, detail_en) in enumerate(gates):
-        root.append(node((key, kind, title_zh, title_en, detail_zh, detail_en), x, 2100, language, 340, 86))
-        if idx:
-            prev_key, _, _, _, prev_x, _, _ = gates[idx - 1]
-            root.append(edge(f'dp-gate-{idx}', prev_key, key, f'M{prev_x + 340} 2143 H{x}'))
-
-    root.append(edge('quality-test-choice', 'quality', 'test-choice', 'M1540 2000 V2075 H470 V2100'))
-    root.append(edge('large-pipeline', 'to-tickets-publish', 'dp-input', 'M350 1614 V1790 H165 V1930'))
-    note(root, 785, 2050, '更多 ready 票：重算 frontier' if zh else 'More ready work: recompute frontier', 400)
-    note(
-        root,
-        60,
-        2226,
-        'delegate-ticket 按基线委派；开发者回交 SliceEvidence，技术负责人在集成提交验收集成 MmfVerdict。'
-        if zh else
-        'delegate-ticket prepares briefs; developers return SliceEvidence for integrated MmfVerdict review.',
-        1920,
-    )
-
-
-def add_herdr_autopilot(root, language):
-    zh = language == 'zh-CN'
-    section = element('g', data_graph_role='container')
-    section.append(element('rect', data_graph_role='container', x=40, y=2290, width=2000, height=400, rx=12, fill='#f8fafc', fill_opacity='0.58', stroke='#cbd5e1', stroke_width=1.4, stroke_dasharray='7 6'))
-    title = element('text', x=1040, y=2318, text_anchor='middle', **{'class': 'section'})
-    title.text = (
-        '04 · HERDR-AUTOPILOT 多任务无人值守总控循环（外部宿主 / T3 Code）'
-        if zh else
-        '04 · HERDR-AUTOPILOT MULTI-TASK AUTOPILOT LOOP (EXTERNAL HOST / T3 CODE)'
-    )
-    section.append(title)
-    root.append(section)
-
-    row1 = [
-        ('ha-place', 'ENQUEUE · LAYOUT', 'place · launch', 'place · launch', '1 Epic=1 WS · 2×2 四格 · 按 model-roles 启动', '1 Epic=1 WS · 2×2 grid · launch via model-roles', 80, 410, '#faf5ff', '#8b5cf6'),
-        ('ha-register', 'LEDGER · SYNC', 'register · Issue 强同步', 'register · Issue Sync', '账本白名单+线程归属；置 In Progress（推父链）读回', 'Allowlist ledger + thread owner; sync In Progress', 550, 410, '#eff6ff', '#2563eb'),
-        ('ha-watch', 'SENTINEL', 'watch · 事件唤醒', 'watch · Event Wake', '15s 本机哨兵；状态变发 WAKE，无变化 quiet', '15s local sentinel; WAKE on change, quiet if unchanged', 1020, 410, '#f0fdfa', '#0d9488'),
-    ]
-    for key, kind, tzh, ten, dzh, den, x, w, fill, stroke in row1:
-        root.append(node((key, kind, tzh, ten, dzh, den), x, 2355, language, w, 86, fill, stroke))
-    root.append(
-        diamond(
-            'ha-triage',
-            'TRIAGE',
-            '三档暂停分诊' if zh else '3-Tier Pause Triage',
-            '自动推进 · 升级人类 · 硬拦截' if zh else 'Auto-reply · Escalate · Hard Stop',
-            1725,
-            2398,
-            225,
-            50,
-        )
-    )
-    root.append(edge('ha-r1-0', 'ha-place', 'ha-register', 'M490 2398 H550'))
-    root.append(edge('ha-r1-1', 'ha-register', 'ha-watch', 'M960 2398 H1020'))
-    root.append(edge('ha-r1-2', 'ha-watch', 'ha-triage', 'M1430 2398 H1500'))
-
-    row2 = [
-        ('ha-auto', 'AUTO-REPLY', 'record-reply → prompt → set-stage', 'record-reply → prompt → set-stage', '过熔断推进 epic→spec→tickets→pipeline；卡死重派', 'Pass breaker → advance stage; respawn stuck lane', 80, 410, '#faf5ff', '#8b5cf6'),
-        ('ha-escalate', 'ESCALATE', 'escalate → 批复 → resolve', 'escalate → Human → resolve', '缺权限 / 熔断 / 两败：汇报卡点+推荐，批复后恢复', 'Missing auth / breaker / 2x fail → human reply → resume', 550, 410, '#fff7ed', '#f97316'),
-        ('ha-merge-wait', 'HARD STOP', 'awaiting_merge · 不代输确认门', 'awaiting_merge · Never Auto-Confirm', 'preview / 合并 / 部署等人类；Issue 置 In Review 读回', 'Human owns preview / merge / deploy; sync In Review', 1020, 430, '#fef2f2', '#dc2626'),
-        ('ha-done', 'RECLAIM', 'set-stage done · 回收与续派', 'set-stage done · Reclaim & Next', '验合入→收 WT/分支/pane→关 Issue 读回→下个 Milestone', 'Verify merge → reclaim WT/pane → close Issue → next', 1510, 440, '#f0fdf4', '#16a34a'),
-    ]
-    for key, kind, tzh, ten, dzh, den, x, w, fill, stroke in row2:
-        root.append(node((key, kind, tzh, ten, dzh, den), x, 2520, language, w, 86, fill, stroke))
-
-    # Triage 分布总线（零重叠段）
-    root.append(edge('ha-triage-bus', 'ha-triage', 'ha-j1', 'M1725 2448 V2484 H1238', 'choice'))
-    junction(root, 'ha-j1', 1235, 2484, '#f97316')
-    root.append(edge('ha-triage-hardstop', 'ha-j1', 'ha-merge-wait', 'M1235 2487 V2520', 'feedback', dashed=True))
-    root.append(edge('ha-triage-bus2', 'ha-j1', 'ha-j2', 'M1232 2484 H758', 'choice'))
-    junction(root, 'ha-j2', 755, 2484, '#f97316')
-    root.append(edge('ha-triage-escalate', 'ha-j2', 'ha-escalate', 'M755 2487 V2520', 'choice'))
-    root.append(edge('ha-triage-auto', 'ha-j2', 'ha-auto', 'M752 2484 H285 V2520', 'control'))
-    root.append(edge('ha-merge-done', 'ha-merge-wait', 'ha-done', 'M1450 2563 H1510', 'control'))
-
-    # 自动推进 / 升级恢复 → 回到 watch 持续巡检闭环（走左侧 40..80 走廊 + 顶部 2336，零交叉）
-    root.append(edge('ha-esc-join', 'ha-escalate', 'ha-loop-j', 'M755 2606 V2636 H288', 'feedback', dashed=True))
-    root.append(edge('ha-auto-join', 'ha-auto', 'ha-loop-j', 'M285 2606 V2633', 'feedback', dashed=True))
-    junction(root, 'ha-loop-j', 285, 2636, '#ef4444')
-    root.append(edge('ha-loop-back', 'ha-loop-j', 'ha-watch', 'M282 2636 H58 V2336 H1225 V2355', 'feedback', dashed=True))
-
-    note(
-        root,
-        80,
-        2668,
-        '总控只写账本与调度，不改产品代码、不解冲突；驱动 02/03 各阶段（epic / spec / tickets / pipeline / bugfix）；上下文大时经 adopt + watch 交接新总控线程。'
-        if zh else
-        'Controller only schedules & updates ledger (never edits code); drives 02/03 stages (epic/spec/tickets/pipeline/bugfix); hand off via adopt + watch when context grows.',
-        1880,
-    )
-
-
-def add_review(root, original, language):
-    zh = language == 'zh-CN'
-    review_ids = {'review-packet', 'code-review', 'specialist-gate', 'specialists', 'verdict', 'merge', 'parity'}
-    for child in original:
-        role = child.get('data-graph-role')
-        if role == 'container' and next(iter(child)).get('y') == '1110':
-            group = deepcopy(child)
-            next(iter(group)).set('height', '320')
-            sec = [item for item in group if item.tag == NS + 'text'][0]
-            sec.set('x', '1040')
-            sec.set('text-anchor', 'middle')
-            sec.text = (
-                '05 · GH-MERGE-PR CURRENT-HEAD REVIEW（PR 路线 · 独立授权）'
-                if zh else
-                '05 · GH-MERGE-PR CURRENT-HEAD REVIEW (PR ROUTE · SEPARATE AUTHORITY)'
-            )
-            translate(group, 1610)
-            root.append(group)
-        if role == 'node' and child.get('data-node-id') in review_ids:
-            group = deepcopy(child)
-            nid = child.get('data-node-id')
-            labels = [item for item in group if item.tag == NS + 'text']
-            if nid == 'code-review':
-                labels[-1].text = '一 PR 一轮 · ItemVerdict · OCR' if zh else '1 round/PR · ItemVerdict · OCR'
-            elif nid == 'specialists':
-                labels[-1].text = 'React · Postgres · blast-radius'
-            elif nid == 'merge':
-                labels[-2].text = '点名 PR 与目标分支的明确授权' if zh else 'Explicit PR / target authority'
-                labels[-1].text = '已有授权继续有效' if zh else 'Existing authority remains valid'
-            translate(group, 1610)
-            root.append(group)
-        if role == 'edge' and child.get('id') in {'packet-main', 'main-specialist-gate', 'specialist-yes', 'specialist-verdict', 'specialist-no', 'verdict-merge', 'merge-parity'}:
-            group = deepcopy(child)
-            translate(group, 1610)
-            root.append(group)
-    root.append(edge('remote-review', 'remote', 'review-packet', 'M1810 2143 H2002 V2706 H175 V2790'))
-
-
-def finish(root, language):
-    zh = language == 'zh-CN'
-    note(
-        root,
-        80,
-        3008,
-        '一 PR 一轮；P0/P1 反例变绿 + 全量测试通过即关闭（不开复审）；修不绿 → BLOCKED + postmortem / retro；单 PR 迭代走 babysit，多/栈式 PR 走 shipping。'
-        if zh else
-        'One round/PR; P0/P1 counterexample green + full tests closes finding (no re-review); unfixable → BLOCKED + postmortem/retro; babysit / shipping playbooks.',
-        1920,
-    )
-    items = [
-        ('deploy', 'RELEASE', 'Release / Deploy', 'Release / Deploy', '按目标项目发布合同与授权执行', 'Use target project release contract and authority'),
-        ('acceptance', 'ACCEPTANCE', 'Business Acceptance', 'Business Acceptance', '目标环境真实业务主线；不适用明确记录', 'Real user flow in target environment; record N/A'),
-        ('closeout', 'CLOSEOUT', '附件核验 · Issue · Branch · WT', 'Preview Verify · Issue · Branch · WT', 'closeout-preview 核验清缓存；关直接 Issue；gc 回收并读回', 'closeout-preview verify/clean; close direct issues; gc readback'),
-        ('report', 'DONE / NEXT MMF', 'Evidence → Next MMF / Cycle', 'Evidence → Next MMF / Cycle', '汇报证据与遗留 gate；推进下一 MMF 或 delivery-cycle', 'Report evidence / remaining gates; next MMF or delivery-cycle'),
-    ]
-    section = element('g', data_graph_role='container')
-    section.append(element('rect', data_graph_role='container', x=40, y=3080, width=2000, height=200, rx=12, fill='#f8fafc', stroke='#cbd5e1', stroke_dasharray='7 6'))
-    label = element('text', x=1040, y=3110, text_anchor='middle', **{'class': 'section'})
-    label.text = '06 · 发布部署 → 业务验收 → 收尾 → 下一 MMF' if zh else '06 · RELEASE → ACCEPTANCE → CLOSEOUT → NEXT MMF'
-    section.append(label)
-    root.append(section)
-    for index, item in enumerate(items):
-        x = 80 + index * 500
-        root.append(node(item, x, 3150, language, 420, 88))
-        if index:
-            root.append(edge(f'finish-{index}', items[index - 1][0], item[0], f'M{x - 80} 3194 H{x}'))
-    root.append(edge('parity-deploy', 'parity', 'deploy', 'M1940 2868 V3060 H290 V3150'))
-    note(root, 40, 3328, '紫：主交付链　橙：按需 / 用户裁决　绿：Bug 本地链　红：反馈 / 巡检闭环' if zh else 'Purple: delivery · Orange: choices · Green: bug closeout · Red: feedback / sentinel loop', 2000)
-    note(root, 40, 3368, '实现、预览确认、合入、部署、验收分别取证。无远端授权停在已验证本地状态；Unknown 不算通过。' if zh else 'Prove implementation, preview confirm, merge, deploy & acceptance separately. Hold locally without remote authority; Unknown is not passed.', 2000)
+def band(root, y, height, label):
+    element(root, 'rect', x=40, y=y, width=1360, height=height,
+            rx=22, fill='#f4f6fb', data_graph_role='decoration')
+    text(root, 72, y + 44, label, 27, weight=700)
 
 
 def render(language):
-    zh = language == 'zh-CN'
-    original = ET.parse(ROOT / 'workflow-source' / f'original.{language}.svg').getroot()
-    root = deepcopy(original)
-    preserve_original(root, language)
-    repair_entry_ports(root)
-    root.set('height', '3400')
-    root.set('viewBox', '0 0 2080 3400')
-    next(child for child in root if child.get('data-graph-role') == 'background').set('height', '3400')
-    lane(root, LARGE, 100, language, 'control')
-    lane(root, SMALL, 790, language, 'control')
-    lane(root, BUG, 1480, language, 'bug')
-    root.append(edge('re-cut-mmf', 'ticket-decision', 'to-epic', 'M100 1449 H72 V595 H100', 'feedback'))
-    note(root, 790, 1664, '缺行为验收：create-verification-skill；漂移：maintain-verification-skill' if zh else 'No behavior checks: create-verification-skill; drift: maintain-verification-skill')
-    note(root, 790, 1696, '状态流转：/statechart；形式验证缺口：create-formal-verification-skill' if zh else 'State transitions: /statechart; formal gap: create-formal-verification-skill')
-    note(root, 790, 1728, 'scope:small 越界（第二结果 / 跨 Module Interface）→ 升 scope:mmf 转 /to-spec' if zh else 'scope:small out-of-bounds → escalate to scope:mmf & /to-spec')
-    note(root, 1480, 1554, '只诊断不修：runtime-forensics / trace-forensics' if zh else 'Diagnose only: runtime-forensics / trace-forensics')
-    note(root, 1480, 1586, '指标持续优化：hillclimb；对标参考：replicate-reference' if zh else 'Metric optimization: hillclimb; benchmark: replicate-reference')
-    note(root, 1480, 1618, '同前提两败：principle-attack-the-premise 先验证前提' if zh else '2x fail on same premise: verify premise first')
-    note(
-        root,
-        240,
-        1818,
-        '单票 MMF 也走 to-tickets（一行切片表）；逐票发布见例外模式。本地可逆交付允许本地集成时自动 commit + rebase-main + gc 收尾。'
-        if zh else
-        'One-ticket MMF still goes through to-tickets (one-row table). Auto local commit + rebase-main + gc when local integration is allowed.',
-        1760,
+    chinese = language == 'zh-CN'
+    title = 'Agent 开发链路' if chinese else 'Agent Development Workflow'
+    summary = ('按范围选路径。MMF 从 Elastic Spec 进入执行，验真后按授权交付。' if chinese
+               else 'Route by scope. Take an MMF from its Elastic Spec through proof and authorized delivery.')
+    root = ET.Element('svg', xmlns='http://www.w3.org/2000/svg', width=str(WIDTH),
+                      height=str(HEIGHT), viewBox=f'0 0 {WIDTH} {HEIGHT}', role='img',
+                      attrib={'data-language': language, 'aria-labelledby': 'title summary'})
+    element(root, 'title', id='title').text = title
+    element(root, 'desc', id='summary').text = summary
+    element(root, 'style').text = (
+        "text { font-family: 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', "
+        "'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; }"
     )
-    add_pipeline(root, original, language)
-    add_herdr_autopilot(root, language)
-    add_review(root, original, language)
-    finish(root, language)
-    lines = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2080 3400" width="2080" height="3400">']
-    lines.extend(ET.tostring(child, encoding='unicode') for child in root)
-    lines.append('</svg>')
-    return '\n'.join(lines)
+    definitions = element(root, 'defs')
+    arrow = element(definitions, 'marker', id='arrow', markerWidth=10, markerHeight=8,
+                    refX=9, refY=4, orient='auto', markerUnits='userSpaceOnUse')
+    element(arrow, 'path', d='M0 0 L10 4 L0 8 Z', fill=ARROW)
+    element(root, 'rect', width=WIDTH, height=HEIGHT, fill='#ffffff', data_graph_role='background')
+    text(root, 72, 76, title, 50, weight=700)
+    text(root, 74, 114, summary, 23, MUTED)
+
+    band(root, 490, 267, '控制面' if chinese else 'Control plane')
+    band(root, 789, 606, '执行面' if chinese else 'Execution plane')
+    band(root, 1416, 246, '验真与审计' if chinese else 'Verification and audit')
+    text(root, 72, 1699, '合入与交付' if chinese else 'Delivery', 25, weight=700)
+
+    for source, target, path, *dash in EDGES:
+        link = element(root, 'path', id=f'{source}-to-{target}', data_graph_role='edge',
+                       data_source=source, data_target=target, d=path,
+                       fill='none', stroke=ARROW, stroke_width=2.6, marker_end='url(#arrow)')
+        if dash:
+            link.set('stroke-dasharray', dash[0])
+
+    for node_id, box, palette, chinese_lines, english_lines in CARDS:
+        card(root, node_id, box, palette, chinese_lines if chinese else english_lines)
+    ET.indent(root, space='  ')
+    return ET.tostring(root, encoding='unicode') + '\n'
 
 
 if __name__ == '__main__':
-    for language in ('zh-CN', 'en'):
-        target = ROOT / f'development-workflow.{language}.svg'
-        target.write_text(render(language), encoding='utf-8')
+    for locale in ('zh-CN', 'en'):
+        target = ASSETS / f'development-workflow.{locale}.svg'
+        target.write_text(render(locale), encoding='utf-8')
         print(target)

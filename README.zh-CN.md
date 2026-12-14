@@ -8,19 +8,21 @@
 
 [查看 SVG 原图](docs/assets/development-workflow.zh-CN.svg) · [下载 PNG](docs/assets/development-workflow.zh-CN.png)
 
-流程图从需求入口开始，展开大需求、常规需求与 Bug 分流，串联 MMF 规划、拆票发布、实现、自动派发与集成、current-head Review、部署、业务验收和收尾。本地 Git 收口与远程交付各自遵循对应授权。具体 Skill 选择见[任务分流](#任务分流)。
+按范围选择 Bug、小改动或 MMF 路径。MMF 从 Elastic Spec 进入可运行骨架，再经过实现、独立验真和授权交付。人工审计读取决策和证据。具体入口见[任务分流](#任务分流)，控制面和执行面的门禁见 [ADR 0026](docs/adr/0026-control-execution-plane-and-gates.md)。
 
-运行 `python3 docs/assets/render-development-workflow.py`，从 `docs/assets/workflow-source/` 中的布局源文件重建 SVG，再用 [fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) 校验并导出 PNG。
+运行 `python3 docs/assets/render-development-workflow.py` 从共享布局重建双语 SVG，再用 [fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) 的 `check` 和 `export-png --width 2080` 校验并导出 PNG。
 
 ## 任务分流
 
+范围或取舍不清时，先用 `grill-with-docs` 对齐。Bug 或小改动越界时，转入 MMF 路径。
+
 | 任务类型 | 链路 |
 | --- | --- |
-| 大型需求 | `to-epic` 按需澄清决策、切出 MMF，并按授权发布 Epic Issue → `to-spec` 为每个 MMF 写一份 Spec → `to-tickets` 把 MMF 切成合同票加可并发的行为票（每条 T/R 唯一归属），经 `ticket-sizing` 定粒度、脚本核对覆盖与依赖图、用户裁决后发布 → `delegate-ticket` 为一票准备一份或多份派发合同 → `implement` 回交各片证据，再与 `code-review` 验收集成结果；每个 MMF 一个 MR，单票 MMF 也走 `to-tickets`，切片表只有一行 |
-| 常规需求 | 模型写最小计划 → `grill-with-docs` 拷问计划 → `implement` |
-| 小改动 | 直接 `implement`，由 `bdd` 根据场景预期选择检查 |
-| 重构或优化 | 使用 `improve-codebase-architecture` 或 `productionize-app-with-services` 二选一分析 → 按分析所得工作量重新判断需求规模 → 进入上面的大型或小型需求链路 |
-| Bug | 独立 Worktree → `diagnosing-bugs` → `git-commit` → `git-rebase-main` |
+| 可独立上线的多个成果 | 用 `to-epic` 切出各个 MMF、梳理依赖，再逐个走单 MMF 路径。 |
+| 单个 MMF | `to-spec` 写 Elastic Spec → `architect` 和 Walking Skeleton 定形。单 lane 能完成时直接 `implement`。确认有写入互斥且能提速的并行片，或需要跨周期接力时，Coordinator 用 `to-tickets` 即时拆票，经授权发布并读回后按 Wave 派发。人也可直接调用 `to-tickets`。每个 MMF 对应一个 MR。 |
+| 小改动 | 一个可检验结果 → `git-worktree` → `implement` 和 `bdd` 验证公开入口 → 合入前确认改动预览。 |
+| 重构或优化 | 使用 `improve-codebase-architecture` 或 `productionize-app-with-services` 分析，再按实际范围分流。 |
+| Bug | `git-worktree` → `diagnosing-bugs` → 同一界面复现并复验 → 确认改动后按授权合入。 |
 | 理解既有代码 | `investigate` 做只读调研：机制问题路由到 `how`，动机问题叠加 `why`，方案决策给推荐与取舍表 |
 | 创建或迭代个人工作方式 Skill | 运行 `/automate-me`：采集跨会话证据，校准偏好，再写独立的 `<handle>-mode` |
 | 评估改动影响面 | `blast-radius` 跑真实代码证明改动在 diff 之外会不会炸；影响面起雾时转 `wayfinder` |

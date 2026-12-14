@@ -1,345 +1,160 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2080 3400" width="2080" height="3400">
-<style xmlns="http://www.w3.org/2000/svg">
-text { font-family: 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
-.title { fill:#111827; font-size:32px; font-weight:700; }
-.subtitle { fill:#64748b; font-size:15px; }
-.section { fill:#2563eb; font-size:14px; font-weight:700; letter-spacing:0.04em; }
-.type { fill:#64748b; font-size:10px; font-weight:700; letter-spacing:0.08em; }
-.node-title { fill:#111827; font-size:15px; font-weight:700; }
-.node-sub { fill:#64748b; font-size:11.5px; }
-.edge-label { font-size:11px; font-weight:600; }
-.legend { fill:#475569; font-size:12px; }
-.footer { fill:#64748b; font-size:12px; }
-</style>
-<defs xmlns="http://www.w3.org/2000/svg">
-<marker id="arrow-control" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><polygon points="0 0, 10 4, 0 8" fill="#7c3aed" /></marker>
-<marker id="arrow-choice" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><polygon points="0 0, 10 4, 0 8" fill="#f97316" /></marker>
-<marker id="arrow-bug" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><polygon points="0 0, 10 4, 0 8" fill="#16a34a" /></marker>
-<marker id="arrow-feedback" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><polygon points="0 0, 10 4, 0 8" fill="#ef4444" /></marker>
-</defs>
-
-<rect xmlns="http://www.w3.org/2000/svg" data-graph-role="background" width="2080" height="3400" fill="#ffffff" />
-
-<text xmlns="http://www.w3.org/2000/svg" x="1040" y="50" text-anchor="middle" class="title">Dimon 开发链路</text>
-
-<text xmlns="http://www.w3.org/2000/svg" x="1040" y="78" text-anchor="middle" class="subtitle">前置澄清与规模分流 · MMF 规划与 Spec 预览 · Delivery Pipeline · Herdr Autopilot 闭环 · 一 MMF 一轮审查</text>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="container"><rect data-graph-role="container" x="40" y="110" width="2000" height="220" rx="12" fill="#f8fafc" fill-opacity="0.58" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="7 6" />
-<text x="58" y="138" class="section">01 · 任务入口</text></g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="container"><rect data-graph-role="container" x="40" y="390" width="620" height="1380" rx="12" fill="#f8fafc" fill-opacity="0.58" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="7 6" />
-<text x="58" y="418" class="section">02A · 大型需求 / MMF</text></g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="container"><rect data-graph-role="container" x="730" y="390" width="620" height="1380" rx="12" fill="#f8fafc" fill-opacity="0.58" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="7 6" />
-<text x="748" y="418" class="section">02B · 小需求与本地实施</text></g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="container"><rect data-graph-role="container" x="1420" y="390" width="620" height="1380" rx="12" fill="#f8fafc" fill-opacity="0.58" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="7 6" />
-<text x="1438" y="418" class="section">02C · Bug 修复链</text></g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="request">
-<rect x="80" y="172" width="240" height="78" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" />
-<text x="200.0" y="192" text-anchor="middle" class="type">INPUT</text>
-<text x="200.0" y="215" text-anchor="middle" class="node-title">需求 / 问题</text>
-<text x="200.0" y="236" text-anchor="middle" class="node-sub">reframe → sharpen → dimon-mode</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="kind">
-<polygon points="520.0,160 640,210.0 520.0,260 400,210.0" fill="#fff7ed" stroke="#f97316" stroke-width="2" />
-<text x="520.0" y="178" text-anchor="middle" class="type">DECISION</text>
-<text x="520.0" y="201" text-anchor="middle" class="node-title">重构 / 优化？</text>
-<text x="520.0" y="218" text-anchor="middle" class="node-sub">是：先分析</text>
-<text x="520.0" y="233" text-anchor="middle" class="node-sub">否：直接分流</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="analysis">
-<rect x="760" y="150" width="500" height="120" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="2" />
-<rect x="764" y="154" width="492" height="112" rx="7" fill="none" stroke="#0d9488" stroke-width="0.9" opacity="0.55" />
-<text x="1010.0" y="168" text-anchor="middle" class="type">ANALYZE</text>
-<text x="1010.0" y="191" text-anchor="middle" class="node-title">二选一分析</text>
-<text x="1010.0" y="208" text-anchor="middle" class="node-sub">improve-codebase-architecture</text>
-<text x="1010.0" y="223" text-anchor="middle" class="node-sub">productionize-app-with-services</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="route">
-<polygon points="1630.0,160 1760,210.0 1630.0,260 1500,210.0" fill="#faf5ff" stroke="#8b5cf6" stroke-width="2" />
-<text x="1630.0" y="178" text-anchor="middle" class="type">ROUTER</text>
-<text x="1630.0" y="201" text-anchor="middle" class="node-title">规模分流 ①→②→③</text>
-<text x="1630.0" y="220" text-anchor="middle" class="node-sub">scope:mmf · small · bug</text>
-</g>
-
-<path xmlns="http://www.w3.org/2000/svg" id="start" data-graph-role="edge" data-source="request" data-target="kind" d="M320 210 H400" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="kind-analysis" data-graph-role="edge" data-source="kind" data-target="analysis" d="M640 210 H760" fill="none" stroke="#f97316" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="analysis-route" data-graph-role="edge" data-source="analysis" data-target="entry-junction" d="M1260 210 H1397" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="kind-direct" data-graph-role="edge" data-source="kind" data-target="entry-junction" d="M520 260 V300 H1400 V213" fill="none" stroke="#f97316" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" />
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="label"><rect x="654.0" y="168" width="92" height="20" rx="5" fill="#ffffff" opacity="0.96" />
-<text x="700" y="182" text-anchor="middle" class="edge-label" fill="#f97316">先分析</text></g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="label"><rect x="1021.0" y="278" width="118" height="20" rx="5" fill="#ffffff" opacity="0.96" />
-<text x="1080" y="292" text-anchor="middle" class="edge-label" fill="#f97316">普通需求 / Bug</text></g>
-
-<path xmlns="http://www.w3.org/2000/svg" id="route-0" data-graph-role="edge" data-source="route-junction" data-target="large-clarify" d="M1627 340 H350 V430" fill="none" stroke="#f97316" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" />
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="label"><rect x="316.0" y="364" width="68" height="20" rx="5" fill="#ffffff" opacity="0.96" />
-<text x="350" y="378" text-anchor="middle" class="edge-label" fill="#f97316">scope:mmf</text></g>
-
-<path xmlns="http://www.w3.org/2000/svg" id="route-1" data-graph-role="edge" data-source="route-junction" data-target="small-grill" d="M1630 343 V370 H1040 V430" fill="none" stroke="#f97316" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" />
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="label"><rect x="1006.0" y="364" width="68" height="20" rx="5" fill="#ffffff" opacity="0.96" />
-<text x="1040" y="378" text-anchor="middle" class="edge-label" fill="#f97316">scope:small</text></g>
-
-<path xmlns="http://www.w3.org/2000/svg" id="route-2" data-graph-role="edge" data-source="route-junction" data-target="bug-worktree" d="M1633 340 H1730 V430" fill="none" stroke="#f97316" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" />
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="label"><rect x="1696.0" y="364" width="68" height="20" rx="5" fill="#ffffff" opacity="0.96" />
-<text x="1730" y="378" text-anchor="middle" class="edge-label" fill="#f97316">scope:bug</text></g>
-
-<path xmlns="http://www.w3.org/2000/svg" id="entry-route" data-graph-role="edge" data-source="entry-junction" data-target="route" d="M1403 210 H1500" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<path xmlns="http://www.w3.org/2000/svg" id="route-trunk" data-graph-role="edge" data-source="route" data-target="route-junction" d="M1630 260 V337" fill="none" stroke="#f97316" stroke-width="2.2" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="entry-junction"><circle cx="1400" cy="210" r="3" fill="#f97316" /></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="route-junction"><circle cx="1630" cy="340" r="3" fill="#f97316" /></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="large-clarify" id="large-clarify"><rect x="100" y="430" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="448" text-anchor="middle" class="type">OPTIONAL</text><text x="350.0" y="472" text-anchor="middle" class="node-title">reframe · sharpen · prototype</text><text x="350.0" y="495" text-anchor="middle" class="node-sub">缺术语先 reframe；可运行判定的分歧先用 prototype 实证</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="to-epic" id="to-epic"><rect x="100" y="552" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="570" text-anchor="middle" class="type">EPIC</text><text x="350.0" y="594" text-anchor="middle" class="node-title">to-epic</text><text x="350.0" y="617" text-anchor="middle" class="node-sub">Epic → 可独立上线的 MMF；共用使能归首个 MMF；排开工/上线边</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="large-clarify-1" data-graph-role="edge" data-source="large-clarify" data-target="to-epic" d="M350 516 V552" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="mmf" id="mmf"><rect x="100" y="674" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="692" text-anchor="middle" class="type">DELIVERY UNIT</text><text x="350.0" y="716" text-anchor="middle" class="node-title">MMF（1 Spec · 1 MR · N Tickets）</text><text x="350.0" y="739" text-anchor="middle" class="node-sub">单 MMF 直进 to-spec；跨 session 迷雾按需用 wayfinder 建 Map</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="large-clarify-2" data-graph-role="edge" data-source="to-epic" data-target="mmf" d="M350 638 V674" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="to-spec" id="to-spec"><rect x="100" y="796" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="814" text-anchor="middle" class="type">SPEC × PREVIEW LOCK</text><text x="350.0" y="838" text-anchor="middle" class="node-title">to-spec · smyw · spec-preview</text><text x="350.0" y="861" text-anchor="middle" class="node-sub">DESIGN.md 基线 · smyw 同屏审 Spec 合同/Wireflow · 一次确认双锁</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="large-clarify-3" data-graph-role="edge" data-source="mmf" data-target="to-spec" d="M350 760 V796" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="to-spec-publish" id="to-spec-publish"><rect x="100" y="918" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="936" text-anchor="middle" class="type">SPEC PUBLISH</text><text x="350.0" y="960" text-anchor="middle" class="node-title">to-spec · publish</text><text x="350.0" y="983" text-anchor="middle" class="node-sub">原生挂父 Epic → rekey → check-spec --require-preview --parent</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="large-clarify-4" data-graph-role="edge" data-source="to-spec" data-target="to-spec-publish" d="M350 882 V918" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="to-tickets" id="to-tickets"><rect x="100" y="1040" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="1058" text-anchor="middle" class="type">SLICES</text><text x="350.0" y="1082" text-anchor="middle" class="node-title">to-tickets · cut</text><text x="350.0" y="1105" text-anchor="middle" class="node-sub">分配锁定 Preview 改动项 · 合同票冻结 Interface → 行为票并发</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="large-clarify-5" data-graph-role="edge" data-source="to-spec-publish" data-target="to-tickets" d="M350 1004 V1040" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ticket-sizing" id="ticket-sizing"><rect x="100" y="1162" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="1180" text-anchor="middle" class="type">SIZING</text><text x="350.0" y="1204" text-anchor="middle" class="node-title">ticket-sizing</text><text x="350.0" y="1227" text-anchor="middle" class="node-sub">逐票拆分信号与 MMF 合计；超 100k 拆分线沿验收边界拆</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="large-clarify-6" data-graph-role="edge" data-source="to-tickets" data-target="ticket-sizing" d="M350 1126 V1162" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="check-tickets" id="check-tickets"><rect x="100" y="1284" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="1302" text-anchor="middle" class="type">CHECK</text><text x="350.0" y="1326" text-anchor="middle" class="node-title">check-tickets.js</text><text x="350.0" y="1349" text-anchor="middle" class="node-sub">预览改动项归属 · 场景覆盖 · 无环依赖图 · 波次与关键路径</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="large-clarify-7" data-graph-role="edge" data-source="ticket-sizing" data-target="check-tickets" d="M350 1248 V1284" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ticket-decision" id="ticket-decision"><rect x="100" y="1406" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="1424" text-anchor="middle" class="type">USER DECISION</text><text x="350.0" y="1448" text-anchor="middle" class="node-title">Proceed / Re-cut / Release Mode</text><text x="350.0" y="1471" text-anchor="middle" class="node-sub">照此执行；回 to-epic 重切；或确认逐票发布例外模式</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="large-clarify-8" data-graph-role="edge" data-source="check-tickets" data-target="ticket-decision" d="M350 1370 V1406" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="to-tickets-publish" id="to-tickets-publish"><rect x="100" y="1528" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="350.0" y="1546" text-anchor="middle" class="type">PUBLISH</text><text x="350.0" y="1570" text-anchor="middle" class="node-title">to-tickets · publish</text><text x="350.0" y="1593" text-anchor="middle" class="node-sub">发子 Issue / blocking 边 → 读回并重跑脚本与语义对账</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="large-clarify-9" data-graph-role="edge" data-source="ticket-decision" data-target="to-tickets-publish" d="M350 1492 V1528" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="small-grill" id="small-grill"><rect x="790" y="430" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="448" text-anchor="middle" class="type">PLAYBOOK</text><text x="1040.0" y="472" text-anchor="middle" class="node-title">small-change · git-worktree</text><text x="1040.0" y="495" text-anchor="middle" class="node-sub">Issue 即票，不写 Spec/事前预览；建独立树 + 4 项吞吐检查点</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="implement" id="implement"><rect x="790" y="552" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="570" text-anchor="middle" class="type">IMPLEMENT</text><text x="1040.0" y="594" text-anchor="middle" class="node-title">implement · 减法先行</text><text x="1040.0" y="617" text-anchor="middle" class="node-sub">固定基线与独立预期；先删无关复杂度，再按切片推进</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="small-grill-1" data-graph-role="edge" data-source="small-grill" data-target="implement" d="M1040 516 V552" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="bdd" id="bdd"><rect x="790" y="674" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="692" text-anchor="middle" class="type">SLICE CHECK</text><text x="1040.0" y="716" text-anchor="middle" class="node-title">bdd · 公开入口先红后绿</text><text x="1040.0" y="739" text-anchor="middle" class="node-sub">公开 Seam 观察场景结果，杀变异体；越界即升 scope:mmf</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="small-grill-2" data-graph-role="edge" data-source="implement" data-target="bdd" d="M1040 638 V674" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="verify" id="verify"><rect x="790" y="796" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="814" text-anchor="middle" class="type">REAL EXECUTION</text><text x="1040.0" y="838" text-anchor="middle" class="node-title">入口清单 · E2E · verify-* · formal-verify-*</text><text x="1040.0" y="861" text-anchor="middle" class="node-sub">逐个核对调用方；命中有界形式验证必跑；跑完整测试与 CI</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="small-grill-3" data-graph-role="edge" data-source="bdd" data-target="verify" d="M1040 760 V796" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="reconcile" id="reconcile"><rect x="790" y="918" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="936" text-anchor="middle" class="type">RECONCILE</text><text x="1040.0" y="960" text-anchor="middle" class="node-title">消融与验收对账</text><text x="1040.0" y="983" text-anchor="middle" class="node-sub">移除不必要抽象；逐条核对验收与 Preview 改动项真实产物</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="small-grill-4" data-graph-role="edge" data-source="verify" data-target="reconcile" d="M1040 882 V918" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="local-review" id="local-review"><rect x="790" y="1040" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="1058" text-anchor="middle" class="type">MMF REVIEW</text><text x="1040.0" y="1082" text-anchor="middle" class="node-title">code-review · 一 MMF 一轮</text><text x="1040.0" y="1105" text-anchor="middle" class="node-sub">仅整 MMF 审一轮（Spec 含 ItemVerdict；风险触发 Standards/OCR）</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="small-grill-5" data-graph-role="edge" data-source="reconcile" data-target="local-review" d="M1040 1004 V1040" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="preview-gate" id="preview-gate"><rect x="790" y="1162" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="1180" text-anchor="middle" class="type">PREVIEW GATE</text><text x="1040.0" y="1204" text-anchor="middle" class="node-title">spec-preview · compare / delta</text><text x="1040.0" y="1227" text-anchor="middle" class="node-sub">有锁走 compare，无锁走 delta；smyw 实时确认后方可合入</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="small-grill-6" data-graph-role="edge" data-source="local-review" data-target="preview-gate" d="M1040 1126 V1162" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="small-commit" id="small-commit"><rect x="790" y="1284" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="1302" text-anchor="middle" class="type">COMMIT</text><text x="1040.0" y="1326" text-anchor="middle" class="node-title">git-commit</text><text x="1040.0" y="1349" text-anchor="middle" class="node-sub">P0/P1 反例变绿免复审；窄范围提交；允许本地集成时自动收尾</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="small-grill-7" data-graph-role="edge" data-source="preview-gate" data-target="small-commit" d="M1040 1248 V1284" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="small-land" id="small-land"><rect x="790" y="1406" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="1424" text-anchor="middle" class="type">LOCAL LAND</text><text x="1040.0" y="1448" text-anchor="middle" class="node-title">git-rebase-main</text><text x="1040.0" y="1471" text-anchor="middle" class="node-sub">Rebase → main 快进；推送远程按项目取证选主分支或 PR 路线</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="small-grill-8" data-graph-role="edge" data-source="small-commit" data-target="small-land" d="M1040 1370 V1406" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="small-close" id="small-close"><rect x="790" y="1528" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1040.0" y="1546" text-anchor="middle" class="type">CLOSEOUT</text><text x="1040.0" y="1570" text-anchor="middle" class="node-title">closeout-preview · Issue · worktree gc</text><text x="1040.0" y="1593" text-anchor="middle" class="node-sub">上传核验预览附件并清缓存；关闭直接 Issue；gc --apply 回收树</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="small-grill-9" data-graph-role="edge" data-source="small-land" data-target="small-close" d="M1040 1492 V1528" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="bug-worktree" id="bug-worktree"><rect x="1480" y="430" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1730.0" y="448" text-anchor="middle" class="type">ISOLATE</text><text x="1730.0" y="472" text-anchor="middle" class="node-title">git-worktree · scope:bug</text><text x="1730.0" y="495" text-anchor="middle" class="node-sub">一项 Bug · 一个写者；性能回归分流 perf-issue / forensics</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="diagnosing-bugs" id="diagnosing-bugs"><rect x="1480" y="552" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1730.0" y="570" text-anchor="middle" class="type">DEBUG</text><text x="1730.0" y="594" text-anchor="middle" class="node-title">diagnosing-bugs · how · why</text><text x="1730.0" y="617" text-anchor="middle" class="node-sub">真实界面建反馈回路；运行证据排假设；定位根因与回归史</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="bug-worktree-1" data-graph-role="edge" data-source="bug-worktree" data-target="diagnosing-bugs" d="M1730 516 V552" fill="none" stroke="#16a34a" stroke-width="2.2" marker-end="url(#arrow-bug)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="bug-fix" id="bug-fix"><rect x="1480" y="674" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1730.0" y="692" text-anchor="middle" class="type">RED → FIX</text><text x="1730.0" y="716" text-anchor="middle" class="node-title">bdd · architect · 根因修复</text><text x="1730.0" y="739" text-anchor="middle" class="node-sub">同输入先红后绿并修同类；跨边界先 architect；两败先验前提</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="bug-worktree-2" data-graph-role="edge" data-source="diagnosing-bugs" data-target="bug-fix" d="M1730 638 V674" fill="none" stroke="#16a34a" stroke-width="2.2" marker-end="url(#arrow-bug)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="bug-verify" id="bug-verify"><rect x="1480" y="796" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1730.0" y="814" text-anchor="middle" class="type">REPRODUCE AGAIN</text><text x="1730.0" y="838" text-anchor="middle" class="node-title">原默认界面复现 → PASS</text><text x="1730.0" y="861" text-anchor="middle" class="node-sub">原截图默认态复验且保留行为有效；单元测试不可替代</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="bug-worktree-3" data-graph-role="edge" data-source="bug-fix" data-target="bug-verify" d="M1730 760 V796" fill="none" stroke="#16a34a" stroke-width="2.2" marker-end="url(#arrow-bug)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="bug-no-review" id="bug-no-review"><rect x="1480" y="918" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1730.0" y="936" text-anchor="middle" class="type">GATE</text><text x="1730.0" y="960" text-anchor="middle" class="node-title">免单独 code-review · 越界升级</text><text x="1730.0" y="983" text-anchor="middle" class="node-sub">先红后绿复现即验证；若须改已承诺预期则升 scope:mmf → to-spec</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="bug-worktree-4" data-graph-role="edge" data-source="bug-verify" data-target="bug-no-review" d="M1730 882 V918" fill="none" stroke="#16a34a" stroke-width="2.2" marker-end="url(#arrow-bug)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="bug-preview" id="bug-preview"><rect x="1480" y="1040" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1730.0" y="1058" text-anchor="middle" class="type">PREVIEW GATE</text><text x="1730.0" y="1082" text-anchor="middle" class="node-title">spec-preview · delta</text><text x="1730.0" y="1105" text-anchor="middle" class="node-sub">附改前失败/改后通过输出与截图；smyw 确认后合入</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="bug-worktree-5" data-graph-role="edge" data-source="bug-no-review" data-target="bug-preview" d="M1730 1004 V1040" fill="none" stroke="#16a34a" stroke-width="2.2" marker-end="url(#arrow-bug)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="git-commit" id="git-commit"><rect x="1480" y="1162" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1730.0" y="1180" text-anchor="middle" class="type">LOCAL</text><text x="1730.0" y="1204" text-anchor="middle" class="node-title">git-commit</text><text x="1730.0" y="1227" text-anchor="middle" class="node-sub">只提交本缺陷代码、检查与文档；允许本地集成时自动收尾</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="bug-worktree-6" data-graph-role="edge" data-source="bug-preview" data-target="git-commit" d="M1730 1126 V1162" fill="none" stroke="#16a34a" stroke-width="2.2" marker-end="url(#arrow-bug)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="git-rebase-main" id="git-rebase-main"><rect x="1480" y="1284" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1730.0" y="1302" text-anchor="middle" class="type">LAND</text><text x="1730.0" y="1326" text-anchor="middle" class="node-title">git-rebase-main</text><text x="1730.0" y="1349" text-anchor="middle" class="node-sub">Rebase + Fast-forward；推送远程按项目取证选主分支或 PR</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="bug-worktree-7" data-graph-role="edge" data-source="git-commit" data-target="git-rebase-main" d="M1730 1248 V1284" fill="none" stroke="#16a34a" stroke-width="2.2" marker-end="url(#arrow-bug)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="bug-close" id="bug-close"><rect x="1480" y="1406" width="500" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1730.0" y="1424" text-anchor="middle" class="type">CLOSEOUT</text><text x="1730.0" y="1448" text-anchor="middle" class="node-title">附件核验 · 关 Issue · worktree gc</text><text x="1730.0" y="1471" text-anchor="middle" class="node-sub">上传预览附件、关闭直接 Issue 并读回；汇报四段复现证据</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="bug-worktree-8" data-graph-role="edge" data-source="git-rebase-main" data-target="bug-close" d="M1730 1370 V1406" fill="none" stroke="#16a34a" stroke-width="2.2" marker-end="url(#arrow-bug)" />
-<path xmlns="http://www.w3.org/2000/svg" id="re-cut-mmf" data-graph-role="edge" data-source="ticket-decision" data-target="to-epic" d="M100 1449 H72 V595 H100" fill="none" stroke="#ef4444" stroke-width="2.2" marker-end="url(#arrow-feedback)" />
-<text xmlns="http://www.w3.org/2000/svg" x="1040.0" y="1664" text-anchor="middle" class="node-sub">缺行为验收：create-verification-skill；漂移：maintain-verification-skill</text>
-<text xmlns="http://www.w3.org/2000/svg" x="1040.0" y="1696" text-anchor="middle" class="node-sub">状态流转：/statechart；形式验证缺口：create-formal-verification-skill</text>
-<text xmlns="http://www.w3.org/2000/svg" x="1040.0" y="1728" text-anchor="middle" class="node-sub">scope:small 越界（第二结果 / 跨 Module Interface）→ 升 scope:mmf 转 /to-spec</text>
-<text xmlns="http://www.w3.org/2000/svg" x="1730.0" y="1554" text-anchor="middle" class="node-sub">只诊断不修：runtime-forensics / trace-forensics</text>
-<text xmlns="http://www.w3.org/2000/svg" x="1730.0" y="1586" text-anchor="middle" class="node-sub">指标持续优化：hillclimb；对标参考：replicate-reference</text>
-<text xmlns="http://www.w3.org/2000/svg" x="1730.0" y="1618" text-anchor="middle" class="node-sub">同前提两败：principle-attack-the-premise 先验证前提</text>
-<text xmlns="http://www.w3.org/2000/svg" x="1120.0" y="1818" text-anchor="middle" class="node-sub">单票 MMF 也走 to-tickets（一行切片表）；逐票发布见例外模式。本地可逆交付允许本地集成时自动 commit + rebase-main + gc 收尾。</text>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="container" transform="translate(0 1070)"><rect data-graph-role="container" x="40" y="790" width="2000" height="390" rx="12" fill="#f8fafc" fill-opacity="0.58" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="7 6" />
-<text x="1040" y="818" class="section" text-anchor="middle">03 · DELIVERY-PIPELINE 单 MMF 自动调度与交付</text></g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="dp-input" transform="translate(0 1060)">
-<rect x="60" y="870" width="210" height="70" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="2" />
-<rect x="64" y="874" width="202" height="62" rx="7" fill="none" stroke="#8b5cf6" stroke-width="0.9" opacity="0.55" />
-<text x="165.0" y="888" text-anchor="middle" class="type">CONTROL</text>
-<text x="165.0" y="911" text-anchor="middle" class="node-title">接管 Map / Spec</text>
-<text x="165.0" y="930" text-anchor="middle" class="node-sub">恢复持久链路</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="gate" transform="translate(0 1060)">
-<rect x="330" y="870" width="210" height="70" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2" />
-<text x="435.0" y="888" text-anchor="middle" class="type">STATE</text>
-<text x="435.0" y="911" text-anchor="middle" class="node-title">重建 Gate</text>
-<text x="435.0" y="930" text-anchor="middle" class="node-sub">Discovery / Spec / Preview / Tickets</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="frontier" transform="translate(0 1060)">
-<polygon points="622,870 798,870 820,905.0 798,940 622,940 600,905.0" fill="#fff7ed" stroke="#f97316" stroke-width="2" />
-<text x="710.0" y="888" text-anchor="middle" class="type">SCHEDULE</text>
-<text x="710.0" y="911" text-anchor="middle" class="node-title">Ready Frontier</text>
-<text x="710.0" y="930" text-anchor="middle" class="node-sub">安全最大批次</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="lanes" transform="translate(0 1060)">
-<rect x="880" y="870" width="210" height="70" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="2" />
-<text x="985.0" y="888" text-anchor="middle" class="type">WORKERS</text>
-<text x="985.0" y="911" text-anchor="middle" class="node-title">Role Lanes</text>
-<text x="985.0" y="930" text-anchor="middle" class="node-sub">Owner / model-roles / Execution WT</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="fanin" transform="translate(0 1060)">
-<rect x="1150" y="870" width="220" height="70" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="2" />
-<rect x="1154" y="874" width="212" height="62" rx="7" fill="none" stroke="#16a34a" stroke-width="0.9" opacity="0.55" />
-<text x="1260.0" y="888" text-anchor="middle" class="type">INTEGRATE</text>
-<text x="1260.0" y="911" text-anchor="middle" class="node-title">Terminal Fan-in</text>
-<text x="1260.0" y="930" text-anchor="middle" class="node-sub">验证 + Cherry-pick</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="quality" transform="translate(0 1060)">
-<rect x="1430" y="870" width="220" height="70" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2" />
-<text x="1540.0" y="888" text-anchor="middle" class="type">QUALITY</text>
-<text x="1540.0" y="911" text-anchor="middle" class="node-title">Testing + Review</text>
-<text x="1540.0" y="930" text-anchor="middle" class="node-sub">集成 MmfVerdict · 一 MMF 一轮审</text>
-</g>
-
-<path xmlns="http://www.w3.org/2000/svg" id="pipeline-0" data-graph-role="edge" data-source="dp-input" data-target="gate" d="M270 905 H330" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1060)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="pipeline-1" data-graph-role="edge" data-source="gate" data-target="frontier" d="M540 905 H600" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1060)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="pipeline-2" data-graph-role="edge" data-source="frontier" data-target="lanes" d="M820 905 H880" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1060)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="pipeline-3" data-graph-role="edge" data-source="lanes" data-target="fanin" d="M1090 905 H1150" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1060)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="pipeline-4" data-graph-role="edge" data-source="fanin" data-target="quality" d="M1370 905 H1430" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1060)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="pipeline-loop" data-graph-role="edge" data-source="fanin" data-target="frontier" d="M1260 940 V1000 H710 V940" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-feedback)" stroke-dasharray="7 5" transform="translate(0 1060)" />
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="test-choice" id="test-choice"><rect x="300" y="2100" width="340" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="470.0" y="2118" text-anchor="middle" class="type">GATE</text><text x="470.0" y="2142" text-anchor="middle" class="node-title">Test Decision</text><text x="470.0" y="2165" text-anchor="middle" class="node-sub">手测 / rebase 后手测 / 跳过额外手测</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="sync-main" id="sync-main"><rect x="690" y="2100" width="340" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="860.0" y="2118" text-anchor="middle" class="type">GATE</text><text x="860.0" y="2142" text-anchor="middle" class="node-title">Rebase + Recheck</text><text x="860.0" y="2165" text-anchor="middle" class="node-sub">同步最新 main；冲突后必要复验</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="dp-gate-1" data-graph-role="edge" data-source="test-choice" data-target="sync-main" d="M640 2143 H690" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="dp-preview" id="dp-preview"><rect x="1080" y="2100" width="340" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1250.0" y="2118" text-anchor="middle" class="type">PREVIEW GATE</text><text x="1250.0" y="2142" text-anchor="middle" class="node-title">spec-preview · compare</text><text x="1250.0" y="2165" text-anchor="middle" class="node-sub">锁定方案对比页；smyw 确认后放行</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="dp-gate-2" data-graph-role="edge" data-source="sync-main" data-target="dp-preview" d="M1030 2143 H1080" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="remote" id="remote"><rect x="1470" y="2100" width="340" height="86" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1640.0" y="2118" text-anchor="middle" class="type">AUTHORITY</text><text x="1640.0" y="2142" text-anchor="middle" class="node-title">Push / PR Gate</text><text x="1640.0" y="2165" text-anchor="middle" class="node-sub">按项目取证选主分支或 PR；无权则停</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="dp-gate-3" data-graph-role="edge" data-source="dp-preview" data-target="remote" d="M1420 2143 H1470" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<path xmlns="http://www.w3.org/2000/svg" id="quality-test-choice" data-graph-role="edge" data-source="quality" data-target="test-choice" d="M1540 2000 V2075 H470 V2100" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<path xmlns="http://www.w3.org/2000/svg" id="large-pipeline" data-graph-role="edge" data-source="to-tickets-publish" data-target="dp-input" d="M350 1614 V1790 H165 V1930" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<text xmlns="http://www.w3.org/2000/svg" x="985.0" y="2050" text-anchor="middle" class="node-sub">更多 ready 票：重算 frontier</text>
-<text xmlns="http://www.w3.org/2000/svg" x="1020.0" y="2226" text-anchor="middle" class="node-sub">delegate-ticket 按基线委派；开发者回交 SliceEvidence，技术负责人在集成提交验收集成 MmfVerdict。</text>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="container"><rect data-graph-role="container" x="40" y="2290" width="2000" height="400" rx="12" fill="#f8fafc" fill-opacity="0.58" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="7 6" /><text x="1040" y="2318" text-anchor="middle" class="section">04 · HERDR-AUTOPILOT 多任务无人值守总控循环（外部宿主 / T3 Code）</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-place" id="ha-place"><rect x="80" y="2355" width="410" height="86" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.6" /><text x="285.0" y="2373" text-anchor="middle" class="type">ENQUEUE · LAYOUT</text><text x="285.0" y="2397" text-anchor="middle" class="node-title">place · launch</text><text x="285.0" y="2420" text-anchor="middle" class="node-sub">1 Epic=1 WS · 2×2 四格 · 按 model-roles 启动</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-register" id="ha-register"><rect x="550" y="2355" width="410" height="86" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6" /><text x="755.0" y="2373" text-anchor="middle" class="type">LEDGER · SYNC</text><text x="755.0" y="2397" text-anchor="middle" class="node-title">register · Issue 强同步</text><text x="755.0" y="2420" text-anchor="middle" class="node-sub">账本白名单+线程归属；置 In Progress（推父链）读回</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-watch" id="ha-watch"><rect x="1020" y="2355" width="410" height="86" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.6" /><text x="1225.0" y="2373" text-anchor="middle" class="type">SENTINEL</text><text x="1225.0" y="2397" text-anchor="middle" class="node-title">watch · 事件唤醒</text><text x="1225.0" y="2420" text-anchor="middle" class="node-sub">15s 本机哨兵；状态变发 WAKE，无变化 quiet</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-triage" id="ha-triage"><polygon points="1725,2348 1950,2398 1725,2448 1500,2398" fill="#fff7ed" stroke="#f97316" stroke-width="2" /><text x="1725" y="2374" text-anchor="middle" class="type">TRIAGE</text><text x="1725" y="2396" text-anchor="middle" class="node-title">三档暂停分诊</text><text x="1725" y="2416" text-anchor="middle" class="node-sub">自动推进 · 升级人类 · 硬拦截</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="ha-r1-0" data-graph-role="edge" data-source="ha-place" data-target="ha-register" d="M490 2398 H550" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<path xmlns="http://www.w3.org/2000/svg" id="ha-r1-1" data-graph-role="edge" data-source="ha-register" data-target="ha-watch" d="M960 2398 H1020" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<path xmlns="http://www.w3.org/2000/svg" id="ha-r1-2" data-graph-role="edge" data-source="ha-watch" data-target="ha-triage" d="M1430 2398 H1500" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-auto" id="ha-auto"><rect x="80" y="2520" width="410" height="86" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.6" /><text x="285.0" y="2538" text-anchor="middle" class="type">AUTO-REPLY</text><text x="285.0" y="2562" text-anchor="middle" class="node-title">record-reply → prompt → set-stage</text><text x="285.0" y="2585" text-anchor="middle" class="node-sub">过熔断推进 epic→spec→tickets→pipeline；卡死重派</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-escalate" id="ha-escalate"><rect x="550" y="2520" width="410" height="86" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="1.6" /><text x="755.0" y="2538" text-anchor="middle" class="type">ESCALATE</text><text x="755.0" y="2562" text-anchor="middle" class="node-title">escalate → 批复 → resolve</text><text x="755.0" y="2585" text-anchor="middle" class="node-sub">缺权限 / 熔断 / 两败：汇报卡点+推荐，批复后恢复</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-merge-wait" id="ha-merge-wait"><rect x="1020" y="2520" width="430" height="86" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.6" /><text x="1235.0" y="2538" text-anchor="middle" class="type">HARD STOP</text><text x="1235.0" y="2562" text-anchor="middle" class="node-title">awaiting_merge · 不代输确认门</text><text x="1235.0" y="2585" text-anchor="middle" class="node-sub">preview / 合并 / 部署等人类；Issue 置 In Review 读回</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-done" id="ha-done"><rect x="1510" y="2520" width="440" height="86" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.6" /><text x="1730.0" y="2538" text-anchor="middle" class="type">RECLAIM</text><text x="1730.0" y="2562" text-anchor="middle" class="node-title">set-stage done · 回收与续派</text><text x="1730.0" y="2585" text-anchor="middle" class="node-sub">验合入→收 WT/分支/pane→关 Issue 读回→下个 Milestone</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="ha-triage-bus" data-graph-role="edge" data-source="ha-triage" data-target="ha-j1" d="M1725 2448 V2484 H1238" fill="none" stroke="#f97316" stroke-width="2.2" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-j1"><circle cx="1235" cy="2484" r="3" fill="#f97316" /></g>
-<path xmlns="http://www.w3.org/2000/svg" id="ha-triage-hardstop" data-graph-role="edge" data-source="ha-j1" data-target="ha-merge-wait" d="M1235 2487 V2520" fill="none" stroke="#ef4444" stroke-width="2.2" marker-end="url(#arrow-feedback)" stroke-dasharray="7 5" />
-<path xmlns="http://www.w3.org/2000/svg" id="ha-triage-bus2" data-graph-role="edge" data-source="ha-j1" data-target="ha-j2" d="M1232 2484 H758" fill="none" stroke="#f97316" stroke-width="2.2" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-j2"><circle cx="755" cy="2484" r="3" fill="#f97316" /></g>
-<path xmlns="http://www.w3.org/2000/svg" id="ha-triage-escalate" data-graph-role="edge" data-source="ha-j2" data-target="ha-escalate" d="M755 2487 V2520" fill="none" stroke="#f97316" stroke-width="2.2" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" />
-<path xmlns="http://www.w3.org/2000/svg" id="ha-triage-auto" data-graph-role="edge" data-source="ha-j2" data-target="ha-auto" d="M752 2484 H285 V2520" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<path xmlns="http://www.w3.org/2000/svg" id="ha-merge-done" data-graph-role="edge" data-source="ha-merge-wait" data-target="ha-done" d="M1450 2563 H1510" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<path xmlns="http://www.w3.org/2000/svg" id="ha-esc-join" data-graph-role="edge" data-source="ha-escalate" data-target="ha-loop-j" d="M755 2606 V2636 H288" fill="none" stroke="#ef4444" stroke-width="2.2" marker-end="url(#arrow-feedback)" stroke-dasharray="7 5" />
-<path xmlns="http://www.w3.org/2000/svg" id="ha-auto-join" data-graph-role="edge" data-source="ha-auto" data-target="ha-loop-j" d="M285 2606 V2633" fill="none" stroke="#ef4444" stroke-width="2.2" marker-end="url(#arrow-feedback)" stroke-dasharray="7 5" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="ha-loop-j"><circle cx="285" cy="2636" r="3" fill="#ef4444" /></g>
-<path xmlns="http://www.w3.org/2000/svg" id="ha-loop-back" data-graph-role="edge" data-source="ha-loop-j" data-target="ha-watch" d="M282 2636 H58 V2336 H1225 V2355" fill="none" stroke="#ef4444" stroke-width="2.2" marker-end="url(#arrow-feedback)" stroke-dasharray="7 5" />
-<text xmlns="http://www.w3.org/2000/svg" x="1020.0" y="2668" text-anchor="middle" class="node-sub">总控只写账本与调度，不改产品代码、不解冲突；驱动 02/03 各阶段（epic / spec / tickets / pipeline / bugfix）；上下文大时经 adopt + watch 交接新总控线程。</text>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="container" transform="translate(0 1610)"><rect data-graph-role="container" x="40" y="1110" width="2000" height="320" rx="12" fill="#f8fafc" fill-opacity="0.58" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="7 6" />
-<text x="1040" y="1138" class="section" text-anchor="middle">05 · GH-MERGE-PR CURRENT-HEAD REVIEW（PR 路线 · 独立授权）</text></g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="review-packet" transform="translate(0 1610)">
-<rect x="60" y="1180" width="230" height="78" rx="10" fill="#faf5ff" stroke="#8b5cf6" stroke-width="2" />
-<rect x="64" y="1184" width="222" height="70" rx="7" fill="none" stroke="#8b5cf6" stroke-width="0.9" opacity="0.55" />
-<text x="175.0" y="1198" text-anchor="middle" class="type">PACKET</text>
-<text x="175.0" y="1221" text-anchor="middle" class="node-title">固定 Review Packet</text>
-<text x="175.0" y="1240" text-anchor="middle" class="node-sub">PR · Base · Head SHA · Diff · Spec</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="code-review" transform="translate(0 1610)">
-<rect x="350" y="1180" width="230" height="78" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2" />
-<text x="465.0" y="1198" text-anchor="middle" class="type">MAIN REVIEW</text>
-<text x="465.0" y="1221" text-anchor="middle" class="node-title">code-review</text>
-<text x="465.0" y="1240" text-anchor="middle" class="node-sub">一 PR 一轮 · ItemVerdict · OCR</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="specialist-gate" transform="translate(0 1610)">
-<polygon points="755.0,1174 870,1219.0 755.0,1264 640,1219.0" fill="#fff7ed" stroke="#f97316" stroke-width="2" />
-<text x="755.0" y="1192" text-anchor="middle" class="type">ROUTER</text>
-<text x="755.0" y="1215" text-anchor="middle" class="node-title">专项证据？</text>
-<text x="755.0" y="1234" text-anchor="middle" class="node-sub">请求 · 路径 · 主 Review finding</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="specialists" transform="translate(0 1610)">
-<rect x="930" y="1174" width="350" height="90" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="2" />
-<text x="1105.0" y="1192" text-anchor="middle" class="type">SPECIALISTS</text>
-<text x="1105.0" y="1215" text-anchor="middle" class="node-title">按需专项 Review</text>
-<text x="1105.0" y="1232" text-anchor="middle" class="node-sub">complexity · thermo · better-interface</text>
-<text x="1105.0" y="1247" text-anchor="middle" class="node-sub">React · Postgres · blast-radius</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="verdict" transform="translate(0 1610)">
-<rect x="1340" y="1180" width="230" height="78" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2" />
-<rect x="1344" y="1184" width="222" height="70" rx="7" fill="none" stroke="#dc2626" stroke-width="0.9" opacity="0.55" />
-<text x="1455.0" y="1198" text-anchor="middle" class="type">VERDICT</text>
-<text x="1455.0" y="1221" text-anchor="middle" class="node-title">Current-head Verdict</text>
-<text x="1455.0" y="1240" text-anchor="middle" class="node-sub">REVIEWED / BLOCKED</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="merge" transform="translate(0 1610)">
-<rect x="1610" y="1180" width="220" height="78" rx="10" fill="#fff7ed" stroke="#f97316" stroke-width="2" />
-<text x="1720.0" y="1198" text-anchor="middle" class="type">AUTHORITY</text>
-<text x="1720.0" y="1221" text-anchor="middle" class="node-title">Merge Gate</text>
-<text x="1720.0" y="1238" text-anchor="middle" class="node-sub">点名 PR 与目标分支的明确授权</text>
-<text x="1720.0" y="1253" text-anchor="middle" class="node-sub">已有授权继续有效</text>
-</g>
-
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="parity" transform="translate(0 1610)">
-<rect x="1850" y="1180" width="180" height="78" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="2" />
-<text x="1940.0" y="1198" text-anchor="middle" class="type">READBACK</text>
-<text x="1940.0" y="1221" text-anchor="middle" class="node-title">Parity Readback</text>
-<text x="1940.0" y="1238" text-anchor="middle" class="node-sub">Provider · Remote</text>
-<text x="1940.0" y="1253" text-anchor="middle" class="node-sub">Local · Check</text>
-</g>
-
-<path xmlns="http://www.w3.org/2000/svg" id="packet-main" data-graph-role="edge" data-source="review-packet" data-target="code-review" d="M290 1219 H350" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1610)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="main-specialist-gate" data-graph-role="edge" data-source="code-review" data-target="specialist-gate" d="M580 1219 H640" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1610)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="specialist-yes" data-graph-role="edge" data-source="specialist-gate" data-target="specialists" d="M870 1219 H930" fill="none" stroke="#f97316" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-choice)" stroke-dasharray="7 5" transform="translate(0 1610)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="specialist-verdict" data-graph-role="edge" data-source="specialists" data-target="verdict" d="M1280 1219 H1340" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1610)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="specialist-no" data-graph-role="edge" data-source="specialist-gate" data-target="verdict" d="M755 1264 V1320 H1455 V1258" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-feedback)" stroke-dasharray="7 5" transform="translate(0 1610)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="verdict-merge" data-graph-role="edge" data-source="verdict" data-target="merge" d="M1570 1219 H1610" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1610)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="merge-parity" data-graph-role="edge" data-source="merge" data-target="parity" d="M1830 1219 H1850" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow-control)" transform="translate(0 1610)" />
-
-<path xmlns="http://www.w3.org/2000/svg" id="remote-review" data-graph-role="edge" data-source="remote" data-target="review-packet" d="M1810 2143 H2002 V2706 H175 V2790" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<text xmlns="http://www.w3.org/2000/svg" x="1040.0" y="3008" text-anchor="middle" class="node-sub">一 PR 一轮；P0/P1 反例变绿 + 全量测试通过即关闭（不开复审）；修不绿 → BLOCKED + postmortem / retro；单 PR 迭代走 babysit，多/栈式 PR 走 shipping。</text>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="container"><rect data-graph-role="container" x="40" y="3080" width="2000" height="200" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="7 6" /><text x="1040" y="3110" text-anchor="middle" class="section">06 · 发布部署 → 业务验收 → 收尾 → 下一 MMF</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="deploy" id="deploy"><rect x="80" y="3150" width="420" height="88" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="290.0" y="3168" text-anchor="middle" class="type">RELEASE</text><text x="290.0" y="3192" text-anchor="middle" class="node-title">Release / Deploy</text><text x="290.0" y="3215" text-anchor="middle" class="node-sub">按目标项目发布合同与授权执行</text></g>
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="acceptance" id="acceptance"><rect x="580" y="3150" width="420" height="88" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="790.0" y="3168" text-anchor="middle" class="type">ACCEPTANCE</text><text x="790.0" y="3192" text-anchor="middle" class="node-title">Business Acceptance</text><text x="790.0" y="3215" text-anchor="middle" class="node-sub">目标环境真实业务主线；不适用明确记录</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="finish-1" data-graph-role="edge" data-source="deploy" data-target="acceptance" d="M500 3194 H580" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="closeout" id="closeout"><rect x="1080" y="3150" width="420" height="88" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1290.0" y="3168" text-anchor="middle" class="type">CLOSEOUT</text><text x="1290.0" y="3192" text-anchor="middle" class="node-title">附件核验 · Issue · Branch · WT</text><text x="1290.0" y="3215" text-anchor="middle" class="node-sub">closeout-preview 核验清缓存；关直接 Issue；gc 回收并读回</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="finish-2" data-graph-role="edge" data-source="acceptance" data-target="closeout" d="M1000 3194 H1080" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<g xmlns="http://www.w3.org/2000/svg" data-graph-role="node" data-node-id="report" id="report"><rect x="1580" y="3150" width="420" height="88" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.6" /><text x="1790.0" y="3168" text-anchor="middle" class="type">DONE / NEXT MMF</text><text x="1790.0" y="3192" text-anchor="middle" class="node-title">Evidence → Next MMF / Cycle</text><text x="1790.0" y="3215" text-anchor="middle" class="node-sub">汇报证据与遗留 gate；推进下一 MMF 或 delivery-cycle</text></g>
-<path xmlns="http://www.w3.org/2000/svg" id="finish-3" data-graph-role="edge" data-source="closeout" data-target="report" d="M1500 3194 H1580" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<path xmlns="http://www.w3.org/2000/svg" id="parity-deploy" data-graph-role="edge" data-source="parity" data-target="deploy" d="M1940 2868 V3060 H290 V3150" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrow-control)" />
-<text xmlns="http://www.w3.org/2000/svg" x="1040.0" y="3328" text-anchor="middle" class="node-sub">紫：主交付链　橙：按需 / 用户裁决　绿：Bug 本地链　红：反馈 / 巡检闭环</text>
-<text xmlns="http://www.w3.org/2000/svg" x="1040.0" y="3368" text-anchor="middle" class="node-sub">实现、预览确认、合入、部署、验收分别取证。无远端授权停在已验证本地状态；Unknown 不算通过。</text>
+<svg data-language="zh-CN" aria-labelledby="title summary" xmlns="http://www.w3.org/2000/svg" width="1440" height="1900" viewBox="0 0 1440 1900" role="img">
+  <title id="title">Agent 开发链路</title>
+  <desc id="summary">按范围选路径。MMF 从 Elastic Spec 进入执行，验真后按授权交付。</desc>
+  <style>text { font-family: 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; }</style>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 L10 4 L0 8 Z" fill="#6d43bc" />
+    </marker>
+  </defs>
+  <rect width="1440" height="1900" fill="#ffffff" data-graph-role="background" />
+  <text x="72" y="76" font-size="50" fill="#17223b" font-weight="700">Agent 开发链路</text>
+  <text x="74" y="114" font-size="23" fill="#40516b" font-weight="400">按范围选路径。MMF 从 Elastic Spec 进入执行，验真后按授权交付。</text>
+  <rect x="40" y="490" width="1360" height="267" rx="22" fill="#f4f6fb" data-graph-role="decoration" />
+  <text x="72" y="534" font-size="27" fill="#17223b" font-weight="700">控制面</text>
+  <rect x="40" y="789" width="1360" height="606" rx="22" fill="#f4f6fb" data-graph-role="decoration" />
+  <text x="72" y="833" font-size="27" fill="#17223b" font-weight="700">执行面</text>
+  <rect x="40" y="1416" width="1360" height="246" rx="22" fill="#f4f6fb" data-graph-role="decoration" />
+  <text x="72" y="1460" font-size="27" fill="#17223b" font-weight="700">验真与审计</text>
+  <text x="72" y="1699" font-size="25" fill="#17223b" font-weight="700">合入与交付</text>
+  <path id="intake-to-bug" data-graph-role="edge" data-source="intake" data-target="bug" d="M604 250 V279 H262 V311" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="intake-to-mmf" data-graph-role="edge" data-source="intake" data-target="mmf" d="M720 250 V311" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="intake-to-small" data-graph-role="edge" data-source="intake" data-target="small" d="M836 250 V279 H1178 V311" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="mmf-to-epic" data-graph-role="edge" data-source="mmf" data-target="epic" d="M596 451 V471 H262 V570" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="mmf-to-spec" data-graph-role="edge" data-source="mmf" data-target="spec" d="M720 451 V570" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="epic-to-spec" data-graph-role="edge" data-source="epic" data-target="spec" d="M452 644 H484" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="spec-to-attachments" data-graph-role="edge" data-source="spec" data-target="attachments" d="M956 644 H988" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" stroke-dasharray="7 6" />
+  <path id="spec-to-skeleton" data-graph-role="edge" data-source="spec" data-target="skeleton" d="M720 718 V857" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="skeleton-to-direct" data-graph-role="edge" data-source="skeleton" data-target="direct" d="M614 989 V1016 H262 V1043" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="skeleton-to-split" data-graph-role="edge" data-source="skeleton" data-target="split" d="M826 989 V1016 H1178 V1043" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="direct-to-implement" data-graph-role="edge" data-source="direct" data-target="implement" d="M262 1169 V1198 H614 V1226" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="split-to-implement" data-graph-role="edge" data-source="split" data-target="implement" d="M1178 1169 V1198 H826 V1226" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="implement-to-verifier" data-graph-role="edge" data-source="implement" data-target="verifier" d="M720 1372 V1480" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="verifier-to-audit" data-graph-role="edge" data-source="verifier" data-target="audit" d="M956 1559 H988" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" stroke-dasharray="7 6" />
+  <path id="verifier-to-merge" data-graph-role="edge" data-source="verifier" data-target="merge" d="M720 1638 V1678 H262 V1721" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="merge-to-release" data-graph-role="edge" data-source="merge" data-target="release" d="M452 1792 H484" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <path id="release-to-closeout" data-graph-role="edge" data-source="release" data-target="closeout" d="M956 1792 H988" fill="none" stroke="#6d43bc" stroke-width="2.6" marker-end="url(#arrow)" />
+  <g id="intake" data-graph-role="node" data-node-id="intake">
+    <rect x="484" y="154" width="472" height="96" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <text x="503" y="190" font-size="25" fill="#34445e" font-weight="700">dimon-mode · 需求分流</text>
+    <text x="503" y="220" font-size="19" fill="#40516b" font-weight="400">按 Bug → 小改动 → MMF 顺序判断</text>
+  </g>
+  <g id="bug" data-graph-role="node" data-node-id="bug">
+    <rect x="72" y="311" width="380" height="140" rx="14" fill="#fff4f3" stroke="#f2bfbd" stroke-width="1.5" />
+    <text x="91" y="347" font-size="25" fill="#a3242a" font-weight="700">Bug · scope:bug</text>
+    <text x="91" y="377" font-size="19" fill="#40516b" font-weight="400">独立工作树复现原问题</text>
+    <text x="91" y="401" font-size="19" fill="#40516b" font-weight="400">定位根因 · 同一入口先红后绿</text>
+    <text x="91" y="425" font-size="19" fill="#40516b" font-weight="400">改动确认后按授权收口</text>
+  </g>
+  <g id="mmf" data-graph-role="node" data-node-id="mmf">
+    <rect x="484" y="311" width="472" height="140" rx="14" fill="#faf5ff" stroke="#d8bff7" stroke-width="1.5" />
+    <text x="503" y="347" font-size="25" fill="#5b21a8" font-weight="700">需求 · scope:mmf</text>
+    <text x="503" y="377" font-size="19" fill="#40516b" font-weight="400">多个可独立上线成果先做 Epic</text>
+    <text x="503" y="401" font-size="19" fill="#40516b" font-weight="400">单个 MMF 直接写 Elastic Spec</text>
+    <text x="503" y="425" font-size="19" fill="#40516b" font-weight="400">一个 MMF 对应一份 Spec 和一个 MR</text>
+  </g>
+  <g id="small" data-graph-role="node" data-node-id="small">
+    <rect x="988" y="311" width="380" height="140" rx="14" fill="#f0fdf4" stroke="#ade0be" stroke-width="1.5" />
+    <text x="1007" y="347" font-size="25" fill="#17603a" font-weight="700">小改动 · scope:small</text>
+    <text x="1007" y="377" font-size="19" fill="#40516b" font-weight="400">一个可检验结果 · Issue 即 ticket</text>
+    <text x="1007" y="401" font-size="19" fill="#40516b" font-weight="400">独立工作树 · implement + bdd</text>
+    <text x="1007" y="425" font-size="19" fill="#40516b" font-weight="400">合入前确认改动预览</text>
+  </g>
+  <g id="epic" data-graph-role="node" data-node-id="epic">
+    <rect x="72" y="570" width="380" height="148" rx="14" fill="#faf5ff" stroke="#d8bff7" stroke-width="1.5" />
+    <text x="91" y="606" font-size="25" fill="#5b21a8" font-weight="700">to-epic · 切出 MMF</text>
+    <text x="91" y="636" font-size="19" fill="#40516b" font-weight="400">每个 MMF 都可独立上线</text>
+    <text x="91" y="660" font-size="19" fill="#40516b" font-weight="400">在 Linear 记录 MMF 与依赖</text>
+    <text x="91" y="684" font-size="19" fill="#40516b" font-weight="400">跨会话决策卡住时用 wayfinder</text>
+  </g>
+  <g id="spec" data-graph-role="node" data-node-id="spec">
+    <rect x="484" y="570" width="472" height="148" rx="14" fill="#faf5ff" stroke="#d8bff7" stroke-width="1.5" />
+    <text x="503" y="606" font-size="25" fill="#5b21a8" font-weight="700">to-spec · Elastic Spec</text>
+    <text x="503" y="636" font-size="19" fill="#40516b" font-weight="400">问题与目标 · 可执行的 Done Means</text>
+    <text x="503" y="660" font-size="19" fill="#40516b" font-weight="400">公开入口的 BDD Scenarios · 依赖</text>
+    <text x="503" y="684" font-size="19" fill="#40516b" font-weight="400">按授权发布 Spec 并读回</text>
+  </g>
+  <g id="attachments" data-graph-role="node" data-node-id="attachments">
+    <rect x="988" y="570" width="380" height="148" rx="14" fill="#fff8eb" stroke="#ead2a6" stroke-width="1.5" />
+    <text x="1007" y="606" font-size="25" fill="#804a0d" font-weight="700">按需附加</text>
+    <text x="1007" y="636" font-size="19" fill="#40516b" font-weight="400">UI 参考图 → 并排原型 → smyw</text>
+    <text x="1007" y="660" font-size="19" fill="#40516b" font-weight="400">跨步状态用 /statechart</text>
+    <text x="1007" y="684" font-size="19" fill="#40516b" font-weight="400">多维规则用 Decision Table</text>
+  </g>
+  <g id="hosts" data-graph-role="node" data-node-id="hosts">
+    <rect x="72" y="857" width="380" height="132" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <text x="91" y="893" font-size="25" fill="#34445e" font-weight="700">按需启用交付编排</text>
+    <text x="91" y="923" font-size="19" fill="#40516b" font-weight="400">delivery-pipeline / herdr-autopilot</text>
+    <text x="91" y="947" font-size="19" fill="#40516b" font-weight="400">T3 Code Autopilot 按宿主合同确认</text>
+    <text x="91" y="971" font-size="19" fill="#40516b" font-weight="400">Spec 与合入分别取证</text>
+  </g>
+  <g id="skeleton" data-graph-role="node" data-node-id="skeleton">
+    <rect x="484" y="857" width="472" height="132" rx="14" fill="#faf5ff" stroke="#d8bff7" stroke-width="1.5" />
+    <text x="503" y="893" font-size="25" fill="#5b21a8" font-weight="700">architect · Walking Skeleton</text>
+    <text x="503" y="923" font-size="19" fill="#40516b" font-weight="400">在独立工作树定接口、边界和骨架</text>
+    <text x="503" y="947" font-size="19" fill="#40516b" font-weight="400">用最小可运行原型核实真实写入范围</text>
+  </g>
+  <g id="topology" data-graph-role="node" data-node-id="topology">
+    <rect x="988" y="857" width="380" height="132" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <text x="1007" y="893" font-size="25" fill="#34445e" font-weight="700">MMF 之间的调度</text>
+    <text x="1007" y="923" font-size="19" fill="#40516b" font-weight="400">独立且写入互斥 · Autopilot-full</text>
+    <text x="1007" y="947" font-size="19" fill="#40516b" font-weight="400">依赖或写入重叠 · Autopilot-stack</text>
+    <text x="1007" y="971" font-size="19" fill="#40516b" font-weight="400">堆叠 PR 从底向上验真合入</text>
+  </g>
+  <g id="direct" data-graph-role="node" data-node-id="direct">
+    <rect x="72" y="1043" width="380" height="126" rx="14" fill="#faf5ff" stroke="#d8bff7" stroke-width="1.5" />
+    <text x="91" y="1079" font-size="25" fill="#5b21a8" font-weight="700">单 lane 串行交付</text>
+    <text x="91" y="1109" font-size="19" fill="#40516b" font-weight="400">直接 implement，免建 Linear 子票</text>
+    <text x="91" y="1133" font-size="19" fill="#40516b" font-weight="400">在同一 MR 分支提交可验证切片</text>
+  </g>
+  <g id="split" data-graph-role="node" data-node-id="split">
+    <rect x="988" y="1043" width="380" height="126" rx="14" fill="#faf5ff" stroke="#d8bff7" stroke-width="1.5" />
+    <text x="1007" y="1079" font-size="25" fill="#5b21a8" font-weight="700">Coordinator → to-tickets</text>
+    <text x="1007" y="1109" font-size="19" fill="#40516b" font-weight="400">写入互斥且能并行提速</text>
+    <text x="1007" y="1133" font-size="19" fill="#40516b" font-weight="400">或需跨周期接力</text>
+    <text x="1007" y="1157" font-size="19" fill="#40516b" font-weight="400">获准发布并读回后，按 Wave 派发</text>
+  </g>
+  <g id="implement" data-graph-role="node" data-node-id="implement">
+    <rect x="484" y="1226" width="472" height="146" rx="14" fill="#eff6ff" stroke="#bacef3" stroke-width="1.5" />
+    <text x="503" y="1262" font-size="25" fill="#194794" font-weight="700">切片门禁 · implement + bdd</text>
+    <text x="503" y="1292" font-size="19" fill="#40516b" font-weight="400">公开入口先红后绿 · 脚本 E2E · lint</text>
+    <text x="503" y="1316" font-size="19" fill="#40516b" font-weight="400">Required Check · 切片内不派模型审查</text>
+    <text x="503" y="1340" font-size="19" fill="#40516b" font-weight="400">用 decisions.tsv 记录决策和证据</text>
+  </g>
+  <g id="verifier" data-graph-role="node" data-node-id="verifier">
+    <rect x="484" y="1480" width="472" height="158" rx="14" fill="#eff6ff" stroke="#bacef3" stroke-width="1.5" />
+    <text x="503" y="1516" font-size="25" fill="#194794" font-weight="700">MMF 门禁 · Independent Verifier</text>
+    <text x="503" y="1546" font-size="19" fill="#40516b" font-weight="400">当前 head 必须通过 Required Check</text>
+    <text x="503" y="1570" font-size="19" fill="#40516b" font-weight="400">真实环境 parent vs head 或公开 API 实证</text>
+    <text x="503" y="1594" font-size="19" fill="#40516b" font-weight="400">一轮独立验真 · 把关 P0/P1</text>
+    <text x="503" y="1618" font-size="19" fill="#40516b" font-weight="400">增量复审 · 连续两轮 block 停审</text>
+  </g>
+  <g id="audit" data-graph-role="node" data-node-id="audit">
+    <rect x="988" y="1480" width="380" height="158" rx="14" fill="#eff6ff" stroke="#bacef3" stroke-width="1.5" />
+    <text x="1007" y="1516" font-size="25" fill="#194794" font-weight="700">人工复核 · 晨间审计</text>
+    <text x="1007" y="1546" font-size="19" fill="#40516b" font-weight="400">从 decisions.tsv 提取 Attention.md</text>
+    <text x="1007" y="1570" font-size="19" fill="#40516b" font-weight="400">汇总独立验真结论与异常证据</text>
+    <text x="1007" y="1594" font-size="19" fill="#40516b" font-weight="400">用 smyw --adapter audit 批注</text>
+  </g>
+  <g id="merge" data-graph-role="node" data-node-id="merge">
+    <rect x="72" y="1721" width="380" height="143" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <text x="91" y="1757" font-size="25" fill="#34445e" font-weight="700">确认当前改动并合入</text>
+    <text x="91" y="1787" font-size="19" fill="#40516b" font-weight="400">有 Preview 锁做 compare，无锁做 delta</text>
+    <text x="91" y="1811" font-size="19" fill="#40516b" font-weight="400">确认当前 head 的预览后按授权合入</text>
+    <text x="91" y="1835" font-size="19" fill="#40516b" font-weight="400">本地 Git 和远程 PR 各走对应入口</text>
+  </g>
+  <g id="release" data-graph-role="node" data-node-id="release">
+    <rect x="484" y="1721" width="472" height="143" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <text x="503" y="1757" font-size="25" fill="#34445e" font-weight="700">部署与业务验收</text>
+    <text x="503" y="1787" font-size="19" fill="#40516b" font-weight="400">按项目需要和授权部署</text>
+    <text x="503" y="1811" font-size="19" fill="#40516b" font-weight="400">在目标环境验证真实业务流程</text>
+    <text x="503" y="1835" font-size="19" fill="#40516b" font-weight="400">分别记录部署与验收证据</text>
+  </g>
+  <g id="closeout" data-graph-role="node" data-node-id="closeout">
+    <rect x="988" y="1721" width="380" height="143" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <text x="1007" y="1757" font-size="25" fill="#34445e" font-weight="700">收尾与推进</text>
+    <text x="1007" y="1787" font-size="19" fill="#40516b" font-weight="400">读回合入状态 · 核验预览附件</text>
+    <text x="1007" y="1811" font-size="19" fill="#40516b" font-weight="400">关闭符合条件的直接 Issue · 回收树</text>
+    <text x="1007" y="1835" font-size="19" fill="#40516b" font-weight="400">推进下一项已解阻的 MMF</text>
+  </g>
 </svg>

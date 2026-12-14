@@ -8,19 +8,21 @@ This repository combines requirement shaping, map planning, spec and ticket crea
 
 [View full-size SVG](docs/assets/development-workflow.en.svg) · [Download PNG](docs/assets/development-workflow.en.png)
 
-Follow the full chain from intake through large / regular / bug routing, MMF planning, ticket publication, implementation, automated dispatch and integration, current-head review, deployment, business acceptance, and closeout. Local Git closeout and remote delivery follow their own authority. See [Task Routing](#task-routing) for individual Skills.
+Choose the bug, small-change, or MMF route by scope. An MMF moves from an Elastic Spec to a runnable skeleton, then to implementation, independent verification, and authorized delivery. Human audit uses the recorded decisions and evidence. See [Task Routing](#task-routing) for entry points and [ADR 0026](docs/adr/0026-control-execution-plane-and-gates.md) for the control and execution gates.
 
-Run `python3 docs/assets/render-development-workflow.py` to rebuild the SVGs from the layout sources in `docs/assets/workflow-source/`, then validate and export PNGs with [fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph).
+Run `python3 docs/assets/render-development-workflow.py` to rebuild both SVGs from the shared layout, then run `check` and `export-png --width 2080` with [fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph).
 
 ## Task Routing
 
+Use `grill-with-docs` first when the scope or trade-offs are unclear. If a bug or small change grows beyond its scope, return to the MMF route.
+
 | Task type | Workflow |
 | --- | --- |
-| Large requirement | `to-epic` resolves planning questions, cuts the Epic into MMFs, and publishes the Epic Issue when authorized → `to-spec` writes one Spec per MMF → `to-tickets` cuts the MMF into a contract ticket plus concurrent behavior tickets that each own unique T/R items, sizes them with `ticket-sizing`, checks coverage and the dependency graph by script, and publishes after the user decides → `delegate-ticket` prepares one or more briefs per ticket → `implement` returns slice evidence and verifies the integrated MMF with `code-review`; each MMF ships as one MR, and a one-ticket MMF is a one-row slice table |
-| Regular requirement | the model drafts a minimal plan → `grill-with-docs` stress-tests it → `implement` |
-| Small change | `implement` directly; `bdd` selects a check against the expected scenario outcome |
-| Refactor or optimization | Analyze with `improve-codebase-architecture` → classify the resulting work by size → follow the large- or small-requirement workflow above |
-| Bug | `git-worktree` → `diagnosing-bugs` → `git-commit` → `git-rebase-main` |
+| Multiple shippable outcomes | `to-epic` plans the MMFs and their dependencies. Follow the single-MMF route for each one. |
+| Single MMF | `to-spec` writes an Elastic Spec → `architect` and a Walking Skeleton settle the shape → `implement` directly if one lane can finish. When disjoint work can run faster in parallel or work needs a cross-cycle handoff, the Coordinator runs `to-tickets` and dispatches by Wave after approved publication and readback. A human can also run `to-tickets` directly. One MMF ships as one MR. |
+| Small change | One verifiable outcome → `git-worktree` → `implement` with `bdd` at the public entry point → confirm the change preview before landing. |
+| Refactor or optimization | Analyze with `improve-codebase-architecture`, then route the work by its resulting scope. |
+| Bug | `git-worktree` → `diagnosing-bugs` → reproduce the failure and verify the fix on the same surface → confirm the change and land when authorized. |
 | Understand existing code | `investigate` runs a read-only investigation: it routes mechanism questions to `how`, adds `why` for motivation, and answers decisions with a recommendation and tradeoffs |
 | Create or update a personal working-style Skill | run `/automate-me`: gather cross-session evidence, calibrate preferences, then write an independent `<handle>-mode` |
 | Assess a change's blast radius | `blast-radius` proves what a change breaks beyond the diff by running real code; foggy, wide impact goes to `wayfinder` |

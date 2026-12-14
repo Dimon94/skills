@@ -77,24 +77,103 @@ test("PreToolUse 放行 Linked Worktree 写入与主树只读/快进/worktree.sh
   }
 });
 
-test("install-hooks.cjs 幂等安装、--check 与 --uninstall 并保留他人配置", () => {
+test("Codex PreToolUse 阻断主工作树 apply_patch 并放行 Linked Worktree apply_patch", () => {
+  const { main, wt } = makeFixture();
+  const patchMain = [
+    "*** Begin Patch",
+    "*** Update File: a.txt",
+    "@@",
+    "-a",
+    "+b",
+    "*** End Patch",
+  ].join("\n");
+
+  const denied = runGuard({
+    hook_event_name: "PreToolUse",
+    cwd: main,
+    tool_name: "apply_patch",
+    tool_input: { command: patchMain },
+  });
+  assert.equal(denied.status, 2);
+  assert.equal(JSON.parse(denied.stdout).hookSpecificOutput.permissionDecision, "deny");
+
+  const allowed = runGuard({
+    hook_event_name: "PreToolUse",
+    cwd: wt,
+    tool_name: "apply_patch",
+    tool_input: { command: patchMain },
+  });
+  assert.equal(allowed.status, 0, allowed.stderr);
+  assert.equal(allowed.stdout, "");
+});
+
+test("Pi 扩展在 tool_call 阻断主工作树 write/edit/bash/codemode 并支持 GIT_WORKTREE_GUARD=0", async () => {
+  const { main, wt } = makeFixture();
+  const piMod = await import(path.join(skillDir, "hooks/pi-guard.js"));
+  const handlers = {};
+  piMod.default({ on: (ev, fn) => { handlers[ev] = fn; } });
+  assert.equal(typeof handlers.tool_call, "function");
+
+  const denyWrite = handlers.tool_call({ toolName: "write", input: { path: "a.txt" } }, { cwd: main });
+  assert.equal(denyWrite?.block, true);
+  assert.match(denyWrite?.reason, /主工作树/);
+
+  const denyCodemode = handlers.tool_call(
+    { toolName: "codemode", input: { code: "tools.edit({ path: 'a.txt' })" } },
+    { cwd: main },
+  );
+  assert.equal(denyCodemode?.block, true);
+
+  const allowWt = handlers.tool_call({ toolName: "edit", input: { path: "a.txt" } }, { cwd: wt });
+  assert.equal(allowWt, undefined);
+
+  const allowFf = handlers.tool_call({ toolName: "bash", input: { command: "git merge --ff-only origin/main" } }, { cwd: main });
+  assert.equal(allowFf, undefined);
+
+  process.env.GIT_WORKTREE_GUARD = "0";
+  try {
+    const disabledHandlers = {};
+    piMod.default({ on: (ev, fn) => { disabledHandlers[ev] = fn; } });
+    assert.equal(disabledHandlers.tool_call, undefined);
+  } finally {
+    delete process.env.GIT_WORKTREE_GUARD;
+  }
+});
+
+test("install-hooks.cjs 统一安装、--check 与 --uninstall Claude/Codex/Pi 并保留他人配置", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wt-install-"));
-  const settings = path.join(dir, "settings.json");
-  fs.writeFileSync(settings, JSON.stringify({
+  const claudeSettings = path.join(dir, "claude-settings.json");
+  const codexHooks = path.join(dir, "codex-hooks.json");
+  const piDir = path.join(dir, "pi-ext");
+  fs.writeFileSync(claudeSettings, JSON.stringify({
     hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "other" }] }] },
   }));
-  const env = { ...process.env, CLAUDE_SETTINGS: settings };
+  fs.writeFileSync(codexHooks, JSON.stringify({
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "rtk hook codex" }] }] },
+  }));
+  const env = {
+    ...process.env,
+    CLAUDE_SETTINGS: claudeSettings,
+    CODEX_HOOKS: codexHooks,
+    PI_EXTENSIONS_DIR: piDir,
+  };
 
   const install = spawnSync(process.execPath, [installerScript], { env, encoding: "utf8" });
   assert.equal(install.status, 0, install.stderr);
+  assert.match(install.stdout, /Claude: installed/);
+  assert.match(install.stdout, /Codex: installed/);
+  assert.match(install.stdout, /Pi: installed/);
+
   const check = spawnSync(process.execPath, [installerScript, "--check"], { env, encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
 
-  const installed = JSON.parse(fs.readFileSync(settings, "utf8")).hooks.PreToolUse;
-  assert.equal(installed.length, 2);
+  assert.equal(JSON.parse(fs.readFileSync(claudeSettings, "utf8")).hooks.PreToolUse.length, 2);
+  assert.equal(JSON.parse(fs.readFileSync(codexHooks, "utf8")).hooks.PreToolUse.length, 2);
+  assert.ok(fs.lstatSync(path.join(piDir, "git-worktree-guard.js")).isSymbolicLink());
 
   const uninstall = spawnSync(process.execPath, [installerScript, "--uninstall"], { env, encoding: "utf8" });
   assert.equal(uninstall.status, 0, uninstall.stderr);
-  const after = JSON.parse(fs.readFileSync(settings, "utf8")).hooks.PreToolUse;
-  assert.deepEqual(after.map((g) => g.matcher), ["Bash"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(claudeSettings, "utf8")).hooks.PreToolUse.map((g) => g.matcher), ["Bash"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(codexHooks, "utf8")).hooks.PreToolUse.map((g) => g.matcher), ["Bash"]);
+  assert.equal(fs.existsSync(path.join(piDir, "git-worktree-guard.js")), false);
 });

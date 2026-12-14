@@ -2,13 +2,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { extractWriteTargets } = require("../../test-discipline/hooks/core.cjs");
+const { extractPatchTargets, extractWriteTargets } = require("../../test-discipline/hooks/core.cjs");
 
-/* L3-L6 -- 主工作树写前拦截门禁
+/* L3-L6 -- 主工作树写前拦截门禁（Claude / Codex / Pi 共享核心）
  * COORD: repo://skills/git-worktree/hooks/main-guard.cjs
- * IN: stdin 为 Claude PreToolUse JSON（tool_name、tool_input、cwd）。
- * OUT: 命中主工作树 main/master 的源码写入或变异 git 命令时，输出 permissionDecision=deny 并退出码 2；其余放行并退出码 0。
- * INVARIANT: 写入目标解析复用 repo://skills/test-discipline/hooks/core.cjs 的 extractWriteTargets。
+ * IN: stdin 为 Claude/Codex PreToolUse JSON（tool_name、tool_input、cwd）；Pi 经 evaluateToolCall 复用同一核心。
+ * OUT: 命中主工作树 main/master 的源码写入、apply_patch 或变异 git 命令时，输出 permissionDecision=deny 并退出码 2；其余放行并退出码 0。
+ * INVARIANT: 写入目标与补丁路径解析复用 repo://skills/test-discipline/hooks/core.cjs 的 extractWriteTargets / extractPatchTargets。
  * INVARIANT: 放行 linked worktree 写入、/tmp 与 /dev/null 重定向、worktree.sh、只读查询与 git merge --ff-only / fetch / pull --ff-only。
  * FAIL: stdin 非法或非 Git 仓库时静默放行，不阻断无关工具；主树判定只看实时 git common-dir 与 HEAD 分支。
  * TEST: repo://skills/git-worktree/tests/main-guard.test.cjs
@@ -115,6 +115,28 @@ function gitCommandViolation(command, cwd) {
   return null;
 }
 
+function checkTargetPaths(rawTargets, cwd, sourceLabel) {
+  for (const rawTarget of rawTargets) {
+    if (!rawTarget || rawTarget === "/dev/null" || rawTarget.startsWith("/tmp/")) continue;
+    const absTarget = realPathSafe(path.resolve(cwd, rawTarget));
+    const info = mainWorktreeInfo(path.dirname(absTarget));
+    if (isProtectedMain(info) && isWithin(info.mainRoot, absTarget)) {
+      return `禁止${sourceLabel}向主工作树 (${info.mainBranch}) 写入 ${path.relative(info.mainRoot, absTarget) || "."}；请先用 worktree.sh new <type>/<scope> 建任务树。`;
+    }
+  }
+  return null;
+}
+
+function checkShellCommand(command, cwd, syntax = "shell") {
+  if (typeof command !== "string" || !command.trim()) return null;
+  if (syntax === "shell" && WORKTREE_SCRIPT.test(command)) return null;
+  if (syntax === "shell") {
+    const gitReason = gitCommandViolation(command, cwd);
+    if (gitReason) return `${gitReason}；主工作树仅用于集成，请在 Linked Worktree 中操作。`;
+  }
+  return checkTargetPaths(extractWriteTargets(command, syntax), cwd, syntax === "codemode" ? "经 codemode " : "经 Bash ");
+}
+
 function evaluateEvent(event) {
   if (!event || event.hook_event_name !== "PreToolUse") return null;
   const tool = event.tool_name;
@@ -123,34 +145,27 @@ function evaluateEvent(event) {
 
   if (FILE_WRITE_TOOLS.has(tool)) {
     const rawTarget = input.file_path || input.notebook_path;
-    if (!rawTarget) return null;
-    const absTarget = realPathSafe(path.resolve(cwd, rawTarget));
-    const info = mainWorktreeInfo(path.dirname(absTarget));
-    if (isProtectedMain(info) && isWithin(info.mainRoot, absTarget)) {
-      return `禁止在主工作树 (${info.mainBranch}) 直接写入 ${path.relative(info.mainRoot, absTarget) || "."}；请先用 worktree.sh new <type>/<scope> 建任务树。`;
-    }
-    return null;
+    return rawTarget ? checkTargetPaths([rawTarget], cwd, "直接") : null;
+  }
+
+  if (tool === "apply_patch") {
+    const patch = typeof input.command === "string" ? input.command : (typeof input.patch === "string" ? input.patch : "");
+    return patch ? checkTargetPaths(extractPatchTargets(patch), cwd, "经 apply_patch ") : null;
   }
 
   if (tool === "Bash") {
-    const command = typeof input.command === "string" ? input.command : "";
-    if (!command.trim() || WORKTREE_SCRIPT.test(command)) return null;
-
-    const gitReason = gitCommandViolation(command, cwd);
-    if (gitReason) {
-      return `${gitReason}；主工作树仅用于集成，请在 Linked Worktree 中操作。`;
-    }
-
-    for (const rawTarget of extractWriteTargets(command)) {
-      if (rawTarget === "/dev/null" || rawTarget.startsWith("/tmp/")) continue;
-      const absTarget = realPathSafe(path.resolve(cwd, rawTarget));
-      const info = mainWorktreeInfo(path.dirname(absTarget));
-      if (isProtectedMain(info) && isWithin(info.mainRoot, absTarget)) {
-        return `禁止经 Bash 向主工作树 (${info.mainBranch}) 写入 ${path.relative(info.mainRoot, absTarget) || "."}；请先切入 Linked Worktree。`;
-      }
-    }
+    return checkShellCommand(input.command, cwd, "shell");
   }
 
+  return null;
+}
+
+function evaluateToolCall({ toolName, input = {}, cwd = process.cwd() } = {}) {
+  if (toolName === "write" || toolName === "edit") {
+    return typeof input.path === "string" ? checkTargetPaths([input.path], cwd, "直接") : null;
+  }
+  if (toolName === "bash") return checkShellCommand(input.command, cwd, "shell");
+  if (toolName === "codemode") return checkShellCommand(input.code, cwd, "codemode");
   return null;
 }
 
@@ -178,4 +193,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { evaluateEvent };
+module.exports = { evaluateEvent, evaluateToolCall };

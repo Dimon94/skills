@@ -35,7 +35,7 @@ Uncommitted changes in the Main Worktree violate Linked Worktree Isolation and H
 - `main-scratch` / `scratch-only`: untracked throwaway files (reused symlinks excluded); list paths explicitly before deleting or moving them outside the repo.
 - Enforce Atomic Commit-or-Discard Hygiene at every verifiable slice and session exit: commit verified edits to the task branch, discard failed attempts, and write scratch scripts/logs outside the repo.
 
-To enforce the Main Worktree boundary structurally in Claude Code, install the PreToolUse write guard after explicit user authorization (reusing `test-discipline`'s installer per ADR 0003):
+To enforce the Main Worktree boundary structurally across Claude Code (`PreToolUse`), Codex CLI (`PreToolUse` on `apply_patch|Bash`), and Pi CLI (`tool_call` extension symlink), install the guard after explicit user authorization (reusing `test-discipline`'s installer per ADR 0003; Antigravity ACP `PreToolUse` blocking support is currently `Unknown` and not registered):
 
 ```bash
 node <this-skill-dir>/scripts/install-hooks.cjs --check      # read-only status

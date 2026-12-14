@@ -23,6 +23,7 @@ Present one Frame checkpoint before committing to a long-running task; reversibl
 Decompose into independently verifiable atomic units per `principle-foundational-thinking` and `principle-sequence-verifiable-units`. Sequence riskiest unknowns first, and build the verification harness and baseline (`parent vs head`) before features:
 
 - Before editing any repo file, create the Task Worktree via [git-worktree](../git-worktree/SKILL.md) (`bash ~/.agents/skills/git-worktree/scripts/worktree.sh new <type>/<scope>`); never run bare `git worktree add`.
+- **UI prototype gate**: when the task adds or modifies UI (views, pages, console panels, layouts, or styles) and the Spec lacks a confirmed visual baseline (`Preview:` lock or `UI: confirmed ... sha256:...`), stop before writing production UI code—read or initialize `DESIGN.md` via [atelier](../atelier/SKILL.md), build real-context variants per [prototype/UI.md](../prototype/UI.md), and confirm the chosen layout in `smyw` first.
 - Run `architect` for One-Way Door architecture decisions (and `arena` only on major contention); skip them for mechanical work whose shape is already clear.
 - Fan Out in parallel only across real Seams, with each writer in its own `worktree.sh new` worktree (`principle-separate-before-serializing-shared-state`).
 - Record the designed phase list in the todo list, and append a row to `decisions.tsv` immediately as each step lands.
@@ -32,6 +33,7 @@ Decompose into independently verifiable atomic units per `principle-foundational
 Each unit is a controlled experiment: state the hypothesis -> make the smallest change -> measure on the real artifact against the done predicate -> keep if it advanced, revert if it did not.
 
 - Trust real artifacts, never self-reports; if something passes too easily, suspect the observation method first.
+- **Verify on the matching surface**: check each unit on the surface where users experience it. For UI changes, drive the real running app or browser and capture inspectable visual evidence (screenshots, computed layout/styles, or `/verify-<app>`); `jsdom` or unit-test text assertions are wrong-surface for UI and count as `INCONCLUSIVE`, never `VERIFIED`.
 - Pair delegated work with an independent judge (`VERIFIED` / `NOT VERIFIED` / `INCONCLUSIVE`; `INCONCLUSIVE` is not a pass).
 
 ## Phase D: Decision Ledger and Morning Audit
@@ -40,7 +42,7 @@ Keep `decisions.tsv` in scratch or a gitignored path (never pollute the target r
 
 ## Phase E: Verify and Codify
 
-Verify the Phase A done predicate on the real product (not only the test harness); codify recurring corrections as scripts or gates per `principle-encode-lessons-in-structure`.
+Verify the Phase A done predicate on the real product (not only the test harness—for UI or locally installed plugins/apps, deploy/load into the real host and inspect the rendered surface; never close out or merge with unverified `INCONCLUSIVE` surface checks); codify recurring corrections as scripts or gates per `principle-encode-lessons-in-structure`.
 
 ## Outputs
 

@@ -166,7 +166,7 @@ const elasticSpec = ({
   flow = '',
   decisions = '',
   testing = ELASTIC_TABLE,
-  deps = `- Repo: my-skills\n${DEPS}`,
+  deps = `- Repo: my-skills\n- UI: none（纯 CLI）\n${DEPS}`,
 } = {}) => [
   '## Problem Statement',
   '纯工程任务需要轻量化 Spec，去掉重型文档与预览税。',
@@ -223,4 +223,35 @@ test('弹性 Spec：按需挂载 Business Flow 后仍强制 T/R、状态 owner �
   });
   assert.deepEqual(checkSpec(withFlowValid, true), []);
   assert.deepEqual(checkSpec(elasticSpec(), true, '', true).map(([rule]) => rule), ['preview']);
+});
+
+test('弹性 Spec UI 门禁：缺 UI 声明、含 UI 信号却写 UI: none、或写 UI: required 缺锁均失败；带双锁或 confirmed sha256 通过', () => {
+  const hash = 'ab'.repeat(32);
+  const specHash = 'cd'.repeat(32);
+  const missingUi = elasticSpec({ deps: `- Repo: my-skills\n${DEPS}` });
+  assert.deepEqual(checkSpec(missingUi, true).map(([rule]) => rule), ['ui-gate']);
+
+  const liedNoUi = elasticSpec({
+    doneMeans: '- done means 控制台「选词漏斗」视图可读回摘要与复查队列',
+    deps: `- Repo: venture-os\n- UI: none\n${DEPS}`,
+  });
+  assert.deepEqual(checkSpec(liedNoUi, true).map(([rule]) => rule), ['ui-gate']);
+
+  const unconfirmedUi = elasticSpec({
+    doneMeans: '- done means 控制台「选词漏斗」视图可读回摘要',
+    deps: `- Repo: venture-os\n- UI: required\n${DEPS}`,
+  });
+  assert.deepEqual(checkSpec(unconfirmedUi, true).map(([rule]) => rule), ['ui-gate']);
+
+  const withDualLock = elasticSpec({
+    doneMeans: '- done means 控制台「选词漏斗」视图可读回摘要',
+    deps: `- Repo: venture-os\n- Preview: v1 sha256:${hash} spec-sha256:${specHash}\n${DEPS}`,
+  });
+  assert.deepEqual(checkSpec(withDualLock, true), []);
+
+  const withConfirmedBaseline = elasticSpec({
+    doneMeans: '- done means 控制台「选词漏斗」视图可读回摘要',
+    deps: `- Repo: venture-os\n- UI: confirmed smyw-prototype-v1 sha256:${hash}\n${DEPS}`,
+  });
+  assert.deepEqual(checkSpec(withConfirmedBaseline, true), []);
 });

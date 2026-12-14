@@ -24,6 +24,7 @@
 //   FAIL: 缺章节或顺序错 → sections
 //   FAIL: 弹性模式 Done Means 空白或无可执行完成谓词 → done-means
 //   FAIL: Dependencies 节缺 Blocked by: 或 Blocks: 行 → dependencies
+//   FAIL: 弹性模式 Dependencies 既无 UI: 声明也无合法 Preview: 双锁行；或声明 UI: none 但正文命中 UI 视图/界面信号；或声明含 UI 但缺双锁/确认哈希 → ui-gate
 //   FAIL: 给了 --require-preview，Dependencies 缺合法的 Preview: v<N> sha256:<64 位小写十六进制> spec-sha256:<64 位小写十六进制> 行 → preview
 //   FAIL: 存量模式 Business Flow 既无 T/R 也无 N/A → business-flow
 //   FAIL: T/R 没有 owner 行或出现在多条 owner 行 → owner
@@ -68,6 +69,11 @@ const ELASTIC_REQUIRED = [
   "Dependencies",
 ];
 const EDGE_LINE = /^[\s>*-]*`?\**(Blocked by|Blocks)\**`?\s*[:：]/;
+const UI_LINE = /^[\s>*-]*`?\**UI\**`?\s*[:：]\**\s*`?(.+?)`?\s*$/i;
+const UI_NONE = /^none(?:\b|[\s（(—–-]|$)/i;
+const UI_CONFIRMED = /\bconfirmed\b.*sha256:[0-9a-f]{64}\b/i;
+const UI_NEGATION = /(?:不改|不修改|不涉及|无\s*UI|跳过.*UI|不含.*(?:UI|界面|视图)|omit|no\s+ui\b)/i;
+const UI_SIGNAL = /(?:控制台[^\n]{0,16}视图|新增[^\n]{0,16}(?:只读)?[^\n]{0,8}视图|主槽位[^\n]{0,16}(?:视图|导航)|(?:前端|界面|页面)[^\n]{0,12}(?:视图|组件|布局|交互|改动)|UI\s*(?:视图|页面|改动|原型|组件))/i;
 const ID = /\b([TR])(\d+)\b/g;
 const RANGE = /\b([TR])(\d+)\s*[–-]\s*\1?(\d+)\b/g;
 const OWNER_LINE = /^[\s>*-]*\**(Owns|Owner|拥有)\**\s*[:：]\**(.*)$/;
@@ -196,6 +202,41 @@ function checkPreview(sections) {
     : [["preview", "请在 Dependencies 节写入 confirm 输出的双锁行 Preview: v<N> sha256:<64 位小写十六进制> spec-sha256:<64 位小写十六进制>"]];
 }
 
+function detectUiSignal(sections) {
+  const scope = ["Problem Statement", "Solution", "Done Means", "User Stories", "Implementation Decisions", "Testing Decisions"];
+  for (const name of scope) {
+    const body = sections.get(name);
+    if (!body) continue;
+    for (const line of body.split("\n")) {
+      if (UI_NEGATION.test(line)) continue;
+      const match = UI_SIGNAL.exec(line);
+      if (match) return `${name} 命中「${match[0]}」`;
+    }
+  }
+  return null;
+}
+
+function checkUiGate(sections) {
+  if (!isElasticSpec(sections) || !sections.has("Dependencies")) return [];
+  const lock = readPreviewLock(sections);
+  if (lock?.specSha256) return [];
+  const uiValue = (sections.get("Dependencies") || "")
+    .split("\n")
+    .map((line) => UI_LINE.exec(line)?.[1]?.trim())
+    .find(Boolean);
+  if (!uiValue) {
+    return [["ui-gate", "弹性 Spec 须在 Dependencies 声明 UI: none（纯后端/CLI）或附已确认的 Preview: 双锁行 / UI: confirmed <ref> sha256:<64 位十六进制>"]];
+  }
+  if (UI_CONFIRMED.test(uiValue)) return [];
+  if (UI_NONE.test(uiValue)) {
+    const signal = detectUiSignal(sections);
+    return signal
+      ? [["ui-gate", `Dependencies 声明了 UI: none，但 ${signal}；含 UI 改动须经 prototype/UI.md + smyw 确认并附 Preview: 双锁行或 UI: confirmed <ref> sha256:<64 位十六进制>`]]
+      : [];
+  }
+  return [["ui-gate", `Dependencies 声明了 UI: ${uiValue}，但缺少有效 Preview: 双锁行或 UI: confirmed <ref> sha256:<64 位十六进制>`]];
+}
+
 function states(flow) {
   const found = new Set();
   for (const line of flow.split("\n")) {
@@ -267,7 +308,7 @@ function checkParent(sections, parent) {
 
 function checkSpec(text, requireScenarios = false, parent, requirePreview = false) {
   const sections = splitSections(text);
-  return [...checkSections(sections), ...checkDoneMeans(sections), ...checkDependencies(sections), ...checkTraceability(sections), ...readScenarios(sections, requireScenarios).errors,
+  return [...checkSections(sections), ...checkDoneMeans(sections), ...checkDependencies(sections), ...checkUiGate(sections), ...checkTraceability(sections), ...readScenarios(sections, requireScenarios).errors,
     ...checkPaths(text), ...checkParent(sections, parent), ...(requirePreview ? checkPreview(sections) : [])];
 }
 

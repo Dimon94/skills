@@ -697,7 +697,7 @@ function evidenceKey(facts) {
   const { spec, treeHead, verdict, reviews } = facts;
   const records = reviews.filter(r => r.head === treeHead).sort((a, b) => a.lane.localeCompare(b.lane));
   const specLock = isElasticSpec(spec)
-    ? `elastic:${spec.specDigest || digest(JSON.stringify(spec.scenarios || []))}`
+    ? `elastic:${spec.specDigest || digest(JSON.stringify(spec.scenarios || []))}${DIGEST_HEX.test(spec.uiBaselineSha || '') ? `:ui:${spec.uiBaselineSha}` : ''}`
     : spec && `v${spec.version} sha256:${spec.planSha} spec-sha256:${spec.specSha}`;
   return {
     head: treeHead, planDigest: verdict?.planDigest,
@@ -709,6 +709,9 @@ function evidenceKey(facts) {
 function dispatchBlocks(facts, add) {
   const { spec, waves, branch, epicKey } = facts;
   if (isElasticSpec(spec)) {
+    if (spec.hasUi === true && !DIGEST_HEX.test(spec.uiBaselineSha || '')) {
+      add('ui-gate', '含 UI 改动的弹性 Spec 缺已确认的 UI 原型/预览基线 (uiBaselineSha)', 'spec');
+    }
     if (spec.mode === 'sliced' && (!sameSet(waves.flat(), spec.tickets) ||
         (spec.waves && (spec.waves.length !== waves.length || waves.some((w, i) => !sameSet(w, spec.waves[i])))))) {
       add('tickets', `波次与原生票或依赖不符，须逐票派发 ${spec.tickets}`, 'mmf');
@@ -866,7 +869,7 @@ function decide(lane, target, facts) {
     }
   }
   const { compare, approval } = facts;
-  const elasticNoCompare = isElasticSpec(facts.spec) && !compare;
+  const elasticNoCompare = isElasticSpec(facts.spec) && facts.spec?.hasUi !== true && !compare;
   if (target === 'awaiting_merge') {
     if (!elasticNoCompare && (!compare || (reviewed && (compare.sha256 !== previous.compare.sha256 || compare.file !== previous.compare.file)))) {
       add('merge-confirmed', '缺有效对比页或对比页已替换', 'mmf', submit);

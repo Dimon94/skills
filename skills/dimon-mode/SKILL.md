@@ -34,7 +34,7 @@ When the user says `推送远程`, that authorizes pushing the current task and 
 2. Project `AGENTS.md` specifies the integration policy: `main` advances only via PR/MR → PR route; local integration → main-branch route.
 3. Project does not specify: check remote evidence. Branch protection on `main` requiring PRs, or recent commits merged via PR → PR route; recent commits land directly on `main` → main-branch route. If evidence is mixed or unavailable, present the evidence, give a recommendation, ask the user, and suggest recording the decision in project `AGENTS.md`.
 
-- PR route: `git-push-pr`.
+- PR route: run `git-push-pr` end-to-end to push the branch, create (or reuse) the PR, and link it—return the live PR URL. Never stop at bare `git push` with a `/pull/new/...` link.
 - Main-branch route: if the task is not yet integrated, run `git-rebase-main`; then in the Main Worktree run `git push origin main` and Read-Back `git rev-parse origin/main` to confirm it matches local `main`.
 
 If push is rejected (non-fast-forward), stop and report; do not force-push. State in your reply which rule matched, the evidence, and the post-push HEAD.

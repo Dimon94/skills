@@ -206,6 +206,30 @@ test('autopilot CLI 透传 decisions / topology，model-routing 支持 verifier 
     assert.equal(elasticDecision.kind, 'advance', JSON.stringify(elasticDecision));
     assert.equal(elasticDecision.delivery.key.specLock, `elastic:${'e'.repeat(64)}`);
 
+    // 含 UI 改动的弹性 Spec 缺 uiBaselineSha 或缺 compare 必须 block；补齐后放行且 uiBaselineSha 进入 specLock
+    const uiNoBaseline = lanes.decide(lane, 'dispatch', {
+      ...elasticFacts,
+      spec: { ...elasticFacts.spec, hasUi: true },
+    });
+    assert.equal(uiNoBaseline.kind, 'blocked');
+    assert.ok(uiNoBaseline.blocks.some((b) => b.gate === 'ui-gate'));
+
+    const uiNoCompare = lanes.decide(lane, 'awaiting_merge', {
+      ...elasticFacts,
+      spec: { ...elasticFacts.spec, hasUi: true, uiBaselineSha: '9'.repeat(64) },
+      compare: null,
+    });
+    assert.equal(uiNoCompare.kind, 'blocked');
+    assert.ok(uiNoCompare.blocks.some((b) => b.gate === 'merge-confirmed'));
+
+    const uiVerified = lanes.decide(lane, 'awaiting_merge', {
+      ...elasticFacts,
+      spec: { ...elasticFacts.spec, hasUi: true, uiBaselineSha: '9'.repeat(64) },
+      compare: facts.compare,
+    });
+    assert.equal(uiVerified.kind, 'advance', JSON.stringify(uiVerified));
+    assert.equal(uiVerified.delivery.key.specLock, `elastic:${'e'.repeat(64)}:ui:${'9'.repeat(64)}`);
+
     // 负向用例 1：verifier 缺 Verifiable Attestation 必须 block
     const noAtt = lanes.decide(lane, 'awaiting_merge', {
       ...elasticFacts,

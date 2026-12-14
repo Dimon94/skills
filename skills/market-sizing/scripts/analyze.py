@@ -139,6 +139,65 @@ def validate_payload(data: dict[str, Any]) -> list[str]:
                         f"lines.{lid}.cost_structure.{ckey}: must be in [0, 1]"
                     )
 
+    options = data.get("strategic_options")
+    if options is not None:
+        errors.extend(validate_strategic_options(options))
+
+    return errors
+
+
+def validate_strategic_options(options: Any) -> list[str]:
+    errors: list[str] = []
+    if not isinstance(options, list) or not options:
+        return ["strategic_options: must be a non-empty list when provided"]
+
+    required_str_fields = (
+        "name",
+        "generic_strategy",
+        "core_competency",
+        "critical_path",
+        "real_options",
+    )
+    phase_str_fields = (
+        "name",
+        "timeline",
+        "resource_allocation",
+        "lagging_indicator",
+        "phase_gate",
+    )
+
+    for idx, opt in enumerate(options):
+        if not isinstance(opt, dict):
+            errors.append(f"strategic_options[{idx}]: must be an object")
+            continue
+        oid = str(opt.get("id") or f"option[{idx}]")
+        for field in required_str_fields:
+            if not str(opt.get(field) or "").strip():
+                errors.append(f"strategic_options.{oid}.{field}: required non-empty string")
+        for list_field in ("heavy_activities", "trade_offs"):
+            vals = opt.get(list_field)
+            if not isinstance(vals, list) or len(vals) < 2 or any(not str(v).strip() for v in vals):
+                errors.append(
+                    f"strategic_options.{oid}.{list_field}: required list of >= 2 non-empty strings"
+                )
+        phases = opt.get("phases")
+        if not isinstance(phases, list) or len(phases) < 2:
+            errors.append(f"strategic_options.{oid}.phases: required list of >= 2 phases")
+            continue
+        for pidx, phase in enumerate(phases):
+            if not isinstance(phase, dict):
+                errors.append(f"strategic_options.{oid}.phases[{pidx}]: must be an object")
+                continue
+            for pfield in phase_str_fields:
+                if not str(phase.get(pfield) or "").strip():
+                    errors.append(
+                        f"strategic_options.{oid}.phases[{pidx}].{pfield}: required non-empty string"
+                    )
+            leading = phase.get("leading_indicators")
+            if not isinstance(leading, list) or not leading or any(not str(v).strip() for v in leading):
+                errors.append(
+                    f"strategic_options.{oid}.phases[{pidx}].leading_indicators: required non-empty list of strings"
+                )
     return errors
 
 
@@ -314,6 +373,7 @@ def analyze(data: dict[str, Any]) -> dict[str, Any]:
             "validated": True,
         },
         "lines": analyzed_lines,
+        "strategic_options": data.get("strategic_options") or [],
         "evidence": evidence,
     }
 
@@ -330,15 +390,15 @@ def render_markdown(result: dict[str, Any]) -> str:
         f"# Market Sizing Analysis: {result['project']}",
         "",
         "## User Target & Provenance Summary",
-        f"- Target Monthly Net Profit Pool: {fmt_usd(goal.get('target_monthly_net_profit_usd'))}",
+        f"- Target Monthly Contribution Profit (Post-CAC): {fmt_usd(goal.get('target_monthly_net_profit_usd'))}",
         f"- Target Monthly Gross Revenue: {fmt_usd(goal.get('target_monthly_gross_revenue_usd'))}",
         f"- Max Payback Months: {goal.get('max_payback_months') or 'Unknown'}",
         f"- Time Horizon Months: {goal.get('time_horizon_months') or 'Unknown'}",
         f"- Provenance Check: PASSED ({result['provenance_summary']['evidence_count']} items; {result['provenance_summary']['tag_counts']})",
         "",
-        "## Cross-Line Summary (Monthly USD)",
+        "## Cross-Line Summary (Monthly USD; Post-CAC Contribution Profit Before Fixed Overhead & Tax)",
         "",
-        "| Line | TAM Gross | SAM Gross | Net Margin | Bear Net | Base Net | Bull Net | Top Comp Implied Net | Pool Risk |",
+        "| Line | TAM Gross | SAM Gross | Post-CAC Margin | Bear Contrib | Base Contrib | Bull Contrib | Top Comp Implied Contrib | Pool Risk |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
 
@@ -409,6 +469,41 @@ def render_markdown(result: dict[str, Any]) -> str:
                 f"| {fmt_usd(comp['monthly_gross_usd_low'])}–{fmt_usd(comp['monthly_gross_usd_high'])} "
                 f"| `{comp['tag']}` | {comp.get('captured_at', '-')} | {link} | {formula} |"
             )
+
+    strategic_options = result.get("strategic_options") or []
+    if strategic_options:
+        out.extend(
+            [
+                "",
+                "## Strategic Options Positioning & Value Chain Trade-Offs",
+                "",
+                "| Option | Generic Strategy | Heavy Value-Chain Activities | Deliberate Trade-Offs | Core Competency | Real Options / Switching Boundary |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for opt in strategic_options:
+            heavy = "; ".join(opt["heavy_activities"])
+            trade_offs = "; ".join(opt["trade_offs"])
+            out.append(
+                f"| {opt['name']} | {opt['generic_strategy']} | {heavy} | {trade_offs} | {opt['core_competency']} | {opt['real_options']} |"
+            )
+
+        for opt in strategic_options:
+            out.extend(
+                [
+                    "",
+                    f"### Roadmap: {opt['name']}",
+                    f"- Critical Path: {opt['critical_path']}",
+                    "",
+                    "| Phase | Timeline | Resource Allocation | Leading Indicators | Lagging Indicator | Phase Gate (Go / Hold / Pivot) |",
+                    "| --- | --- | --- | --- | --- | --- |",
+                ]
+            )
+            for phase in opt["phases"]:
+                leading = "; ".join(phase["leading_indicators"])
+                out.append(
+                    f"| {phase['name']} | {phase['timeline']} | {phase['resource_allocation']} | {leading} | {phase['lagging_indicator']} | {phase['phase_gate']} |"
+                )
 
     out.extend(
         [

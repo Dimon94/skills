@@ -11,6 +11,7 @@ Evaluate whether a business line, niche, or product direction has enough commerc
 Read before starting:
 - Structural frameworks, base rates, and anti-patterns: [references/methodology.md](references/methodology.md)
 - JSON input contract and provenance rules: [references/provenance-schema.md](references/provenance-schema.md)
+- Per-option strategic cadence and roadmap contract: [references/strategic-roadmap.md](references/strategic-roadmap.md)
 
 ## Steps
 
@@ -51,11 +52,11 @@ Done when: `scripts/analyze.py` exits `0` and produces verified TAM/SAM/SOM, Gro
 ### 4. Draft Actionable Recommendations for Human Decision
 Synthesize the script output into a concise decision memo (or feed into `pyramid-golden-circle-brief` when formal executive reporting is requested). Never issue a unilateral hard kill; present clear options with quantified trade-offs so the user decides:
 - **Gap to Target**: compare each line's Base/Bull net profit pool against the user's stated expectation (explicitly flag "small-pool risk" when even Top-3 Comps fall short of the target).
-- **2–3 Actionable Options** (only genuinely viable, defensible choices under different risk/capital preferences; omit obviously non-viable strawman options from the candidate set—if a ruled-out direction needs context, state why in one sentence outside the options list rather than padding it as a numbered option), each stating:
-  - **Actionable Steps**: concrete next execution steps and priority order.
-  - **Expected Effect**: which top-ranked sensitivity lever it moves and why.
-  - **Time Estimate**: realistic validation / ramp / payback timeline range (e.g., weeks to first signal, months to steady SOM).
-  - **Result Estimate**: Bear / Base / Bull monthly gross revenue, allocatable net profit pool, and investment ceiling.
+- **2–3 Actionable Options** (only genuinely viable, defensible choices under different risk/capital preferences; omit obviously non-viable strawman options from the candidate set—if a ruled-out direction needs context, state why in one sentence outside the options list rather than padding it as a numbered option). Following [references/strategic-roadmap.md](references/strategic-roadmap.md), every option must specify:
+  - **Commercial Model & Benchmarks**: one-sentence explanation of how it makes money plus named comparable benchmarks with verified source URLs.
+  - **Strategic Positioning & Trade-offs**: **Porter's Generic Strategies** type, 2 **Value Chain Analysis** heavy-investment activities, 2 deliberate **Strategic Trade-offs** (what it skips to protect **Strategic Fit**), and required **Core Competency**.
+  - **Phased Roadmap & Cadence**: 3-stage **Discovery-Driven Planning** roadmap naming the **Critical Path**, per-phase **Time Estimate**, **Resource Allocation** (budget/working-capital peak + role focus), **Leading vs. Lagging Indicators**, and **Phase-Gate Process** Go/Hold/Pivot thresholds.
+  - **Expected Effect & Result Estimate**: which top-ranked sensitivity lever it moves, Bear / Base / Bull monthly Gross Revenue and **Contribution Profit (Post-CAC)** (explicitly noting fixed salaries and tax are not yet deducted), plus **Real Options** switching cost if Phase 1 fails its gate.
 - **Explicit Decision Prompt**: name the 1–3 choices the human must confirm (go / pivot / resource cap / target adjustment) plus remaining `Unknown` items to verify first.
 
 Done when: every external claim in the final deliverable links to its verified source URL, every figure matches `output.json`, and every recommendation carries concrete execution steps, expected effect, time estimate, and result range.

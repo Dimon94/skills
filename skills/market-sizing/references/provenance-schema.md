@@ -92,6 +92,43 @@ Violations cause `scripts/analyze.py` to exit non-zero and list exact failing it
 }
 ```
 
+## Optional `strategic_options` Section (Validated When Present)
+
+Include `strategic_options` to validate and render each viable option's Porter-style positioning, value-chain trade-offs, 3-stage **Phase-Gate Process** roadmap, and **Real Options** switching boundary:
+
+```json
+  "strategic_options": [
+    {
+      "id": "opt-1",
+      "name": "Option 1: Recommended Path",
+      "generic_strategy": "Focus + Differentiation -> Scale Wedge",
+      "heavy_activities": ["Activity A", "Activity B"],
+      "trade_offs": ["Explicitly skip X", "Keep Y lightweight"],
+      "core_competency": "SEO/product iteration + compliant paid UA",
+      "critical_path": "Entity -> Store approval -> Single-app ROAS proof",
+      "real_options": "Shared backend and creatives transfer if Phase 1 pivots; sunk cap <= $3K",
+      "phases": [
+        {
+          "name": "Phase 1: Validation",
+          "timeline": "Weeks 1-4",
+          "resource_allocation": "$1K-$3K test cap; 1 eng + 0.5 growth",
+          "leading_indicators": ["CTR >= 2%", "Indexed pages >= 10"],
+          "lagging_indicator": "First paid orders + positive unit contribution",
+          "phase_gate": "Go if CAC < target and >= 1 winning creative; else Pivot"
+        },
+        {
+          "name": "Phase 2: Scale Proof",
+          "timeline": "Months 2-5",
+          "resource_allocation": "$10K-$30K working capital; 1 eng + 1 UA",
+          "leading_indicators": ["RD >= 120", "D7 retention >= 20%"],
+          "lagging_indicator": "Monthly Post-CAC Contribution Profit $1K-$5K",
+          "phase_gate": "Go to Phase 3 only if marginal ROI > 1.0"
+        }
+      ]
+    }
+  ]
+```
+
 ## Deterministic Calculations Performed by `scripts/analyze.py`
 
 For each line and each scenario (`bear`, `base`, `bull`):

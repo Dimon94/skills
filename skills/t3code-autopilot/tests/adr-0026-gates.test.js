@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { appendDecision, readDecisions, extractAttention } = require('../scripts/decisions.js');
+const { appendDecision, startRun, readDecisions, extractAttention } = require('../scripts/decisions.js');
 const { planTopology, contiguousVerifiedPrefix, canReuseVerification, computePatchId } = require('../scripts/topology.js');
 
 function tempDir(prefix) {
@@ -35,6 +35,29 @@ test('decisions.tsv 追加写入不覆写历史行，attention 确定性提炼�
     assert.match(fs.readFileSync(out, 'utf8'), /row-2.*\[block\].*slice-2/);
 
     assert.throws(() => appendDecision(tsv, { slice: 's', decision: 'd', status: 'bogus' }), /非法 status/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('decisions.startRun 跨会话拼接记录前序时间范围且不触发 attention 误报', () => {
+  const dir = tempDir('decisions-start');
+  try {
+    const tsv = path.join(dir, 'decisions.tsv');
+    const first = startRun(tsv, { evidence: 'thread-1', timestamp: '2026-12-13T01:00:00Z' });
+    assert.equal(first.priorRows, 0);
+    assert.equal(first.slice, 'start');
+    assert.equal(first.status, 'info');
+
+    appendDecision(tsv, { slice: 'slice-1', decision: '完成基线', status: 'pass', reason: 'ok', evidence: 'sha1', timestamp: '2026-12-13T02:00:00Z' });
+    const resumed = startRun(tsv, { evidence: 'thread-2', reason: '次日续跑', timestamp: '2026-12-14T01:00:00Z' });
+    assert.equal(resumed.priorRows, 2);
+    assert.equal(resumed.priorRange, '2026-12-13T01:00:00Z..2026-12-13T02:00:00Z');
+    assert.match(resumed.decision, /resume ledger \(prior 2 rows: 2026-12-13T01:00:00Z\.\.2026-12-13T02:00:00Z\)/);
+
+    const att = extractAttention(tsv);
+    assert.equal(att.attentionCount, 0);
+    assert.throws(() => startRun(tsv, {}), /缺少必填字段 evidence/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

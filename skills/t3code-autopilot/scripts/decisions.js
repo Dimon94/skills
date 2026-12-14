@@ -2,8 +2,8 @@
 // ==========================================================================
 // L3
 //   COORD: skills/t3code-autopilot/scripts/decisions.js
-//   INPUT: append（追加 1 行决策与证据指针到 decisions.tsv）| attention（从 decisions.tsv 提炼 Attention.md）
-//   OUTPUT: JSON 摘要；append 原子追加一行 TSV；attention 返回异常列表并可选写 Attention.md
+//   INPUT: append（追加 1 行决策与证据指针到 decisions.tsv）| start（跨会话续写时追加 start 拼接行）| attention（从 decisions.tsv 提炼 Attention.md）
+//   OUTPUT: JSON 摘要；append/start 原子追加一行 TSV；attention 返回异常列表并可选写 Attention.md
 //   POS: ADR 0026 切片内确定性留痕与晨间审计提炼入口；产出的 decisions.tsv + Attention.md 与 smyw audit 适配器同形
 //   TEST: node --test skills/t3code-autopilot/tests/adr-0026-gates.test.js
 // L4
@@ -61,6 +61,37 @@ function readDecisions(filePath) {
   return { columns, rows };
 }
 
+function startRun(filePath, entry = {}) {
+  const evidence = sanitizeCell(entry?.evidence);
+  if (!evidence) throw new Error('startRun 缺少必填字段 evidence（本次会话/run 标识）');
+
+  let priorRows = 0;
+  let priorRange = 'none';
+  if (fs.existsSync(filePath) && fs.statSync(filePath).size > 0) {
+    const { rows } = readDecisions(filePath);
+    priorRows = rows.length;
+    if (priorRows > 0) {
+      const firstTs = rows[0].timestamp;
+      const lastTs = rows[priorRows - 1].timestamp;
+      priorRange = firstTs === lastTs ? firstTs : `${firstTs}..${lastTs}`;
+    }
+  }
+
+  const decision = priorRows > 0
+    ? `resume ledger (prior ${priorRows} rows: ${priorRange})`
+    : 'start ledger';
+  const reason = sanitizeCell(entry?.reason) || 'cross-session handoff';
+  const appended = appendDecision(filePath, {
+    slice: 'start',
+    decision,
+    status: 'info',
+    reason,
+    evidence,
+    timestamp: entry?.timestamp,
+  });
+  return { ...appended, priorRows, priorRange };
+}
+
 function extractAttention(filePath, { outPath } = {}) {
   const { rows } = readDecisions(filePath);
   const items = rows.filter((r) => ATTENTION_STATUS.has(String(r.status || '').toLowerCase()));
@@ -101,12 +132,16 @@ if (require.main === module) {
       if (!flags.file) throw new Error('用法: decisions.js append --file <decisions.tsv> --slice <id> --decision "<摘要>" --status <status> [--reason "<理由>"] [--evidence "<路径>"]');
       const res = appendDecision(flags.file, flags);
       console.log(JSON.stringify(res, null, 2));
+    } else if (cmd === 'start') {
+      if (!flags.file) throw new Error('用法: decisions.js start --file <decisions.tsv> --evidence "<run-or-thread-id>" [--reason "<理由>"]');
+      const res = startRun(flags.file, flags);
+      console.log(JSON.stringify(res, null, 2));
     } else if (cmd === 'attention') {
       if (!flags.file) throw new Error('用法: decisions.js attention --file <decisions.tsv> [--out <Attention.md>]');
       const res = extractAttention(flags.file, { outPath: flags.out });
       console.log(JSON.stringify(res, null, 2));
     } else {
-      throw new Error('未知命令；支持 append | attention');
+      throw new Error('未知命令；支持 append | start | attention');
     }
   } catch (err) {
     console.error(JSON.stringify({ ok: false, error: err.message }));
@@ -114,4 +149,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { HEADER, VALID_STATUS, appendDecision, readDecisions, extractAttention };
+module.exports = { HEADER, VALID_STATUS, appendDecision, startRun, readDecisions, extractAttention };

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # To Epic
 
-Start from a conversation, large requirement, or existing Epic, lock down the user outcomes to deliver, resolve decisions that shape slicing, and produce an Epic plan. An MMF is the unit of acceptance, merge, and release: one MMF maps to one Spec and one MR; each candidate is later turned into a Spec by `to-spec`. Keep product source code read-only; this Skill delivers planning and handoff artifacts.
+Start from a conversation, large requirement, or existing Epic, lock down the user outcomes to deliver, resolve decisions that shape slicing, and produce an Epic plan in the remote issue tracker. An MMF is the unit of acceptance, merge, and release: one MMF maps to one Spec and one MR; each candidate is later turned into a Spec by `to-spec` and executed locally via `figure-it-out` / `Autopilot`. Keep target repositories clean: publish Epic and Spec records solely to the remote tracker—never commit static Epic/Spec plan files into the repo, where actual code and executable tests are the sole Spec.
 
 ## 1. Lock the Goal and Advance Open Questions
 
@@ -57,7 +57,7 @@ Write `Blocked by` for every candidate: list which MMFs or external prerequisite
 
 Record ordinary file overlap as a conflict risk rather than a blocking edge; wire edges for shared state, Invariants, or ordering constraints according to real impact.
 
-Schedule Waves from **Start** edges: candidates with no unresolved Start edges form the current frontier and develop in parallel; remaining candidates serialize along Start edges. Refine far-horizon edges on demand.
+Schedule Waves from **Start** edges: candidates with no unresolved Start edges form the current frontier and develop in parallel; remaining candidates serialize along Start edges. Refine far-horizon edges on demand. Mark any candidate that changes user-facing interactions or high-risk boundaries as `review-gated` (requires human review before merge); external prerequisites owned by humans are recorded as `operator gates` with their unblock evidence.
 
 **Exit criteria:** Every candidate has `Blocked by` (including `None`); every edge has type, rationale, and unblock evidence; Start edges are acyclic; current frontier is listed and blocked candidates state their wait point.
 
@@ -79,7 +79,7 @@ Before updating an existing Epic, acquire write ownership per the delivery chain
 
 Keep goal, scope and Invariants, architectural direction (Module, Interface, and Seam decisions from `codebase-design`), candidate table, Start Waves, settled decisions, and open decisions in the body. Write conclusions from investigation, grilling, and prototypes into affected decisions or candidates and link evidence.
 
-| MMF ID & Candidate | User Outcome & Acceptance | Split Rationale (Indivisible · Ships & Useful Alone) | Relevant Modules / Shared Interfaces | Blocked by (Type · Rationale · Unblock Evidence) | Next Action / Spec Link |
+| MMF ID & Candidate | User Outcome & Acceptance | Split Rationale (Indivisible · Ships & Useful Alone) | Relevant Modules / Shared Interfaces | Blocked by (Type · Rationale · Unblock Evidence) | Gate (`review-gated` / `auto`) & Next Action / Spec Link |
 | --- | --- | --- | --- | --- | --- |
 
 When resuming, revisit only affected decisions with new evidence or feedback and re-slice only affected candidates. Full Epic delivery is proven only by actual acceptance of all approved outcomes.

@@ -154,6 +154,7 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | Drive the default Herdr window from an external host to advance multiple features and bugs | `herdr-autopilot` (user-invoked) |
 | Unattended multi-PR execution through merge | Follow `playbooks/autopilot-full.md`; via Herdr scheduling use `herdr-autopilot` |
 | Unattended multi-PR execution through verification (no merge, or dependency stacks) | Follow `playbooks/autopilot-stack.md` |
+| Single-goal unattended iterative loop until a checkable predicate passes | Follow `playbooks/autonomous-run.md` |
 | Babysit a single PR until mergeable (conflicts, review threads, CI) | Follow `playbooks/babysit.md` |
 | Land batch or stacked PRs bottom-up | Follow `playbooks/shipping.md`; single PR review and merge uses `gh-merge-pr` |
 | Plan next week's Cycle and sync this week's working set | `delivery-cycle` |
@@ -166,7 +167,7 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | Define types, signatures, and module boundaries before coding | `architect` |
 | Contested architecture/implementation needing multi-model competition and Grafting the best solution | `arena` (user-invoked) |
 | Adversarial multi-perspective review (keep only runtime-proven counterexamples) | `interrogate` (user-invoked) |
-| Large migration or long auditable task with no narrow playbook | `figure-it-out` (user-invoked) |
+| Large migration, complex MMF execution, or long auditable task | `figure-it-out` (user-invoked; unified local execution engine after `to-spec` or standalone) |
 | Pure refactoring (behavior unchanged, Characterization Tests lock contracts, subtract before add) | Follow `playbooks/refactoring.md` |
 | Pixel-level visual parity (freeze baseline first, image diff, anti-cheat) | Follow `playbooks/visual-parity.md` |
 | Cross-Judge and Ablation experiments (prevent leakage, remove position bias) | Follow `playbooks/eval.md` |
@@ -224,7 +225,10 @@ Large requirements do not automatically mean fog; pick the entrypoint by where t
 
 Do not pre-clear every unknown across the whole Epic, and do not create a decision map for every MMF by default.
 
-Advance large requirements layer by layer with separated control and execution planes (`repo://docs/adr/0026-control-execution-plane-and-gates.md`): one Epic consists of multiple MMFs; one MMF maps to one **Elastic Spec** and one MR (`1 MMF = 1 MR`), with child tickets staying inside its MR branch. Sequence: `to-epic` carves MMFs → `to-spec` writes an Elastic Spec per MMF (default required: problem & goal + `Done Means` + BDD Scenarios + dependencies; UI prototypes and `/statechart` + Decision Table mounted on demand) → enter execution plane with `architect` and a Walking Skeleton prototype to lock shape → **skip child tickets when a single lane can finish**; only when write-set-disjoint parallel slices or cross-cycle handoffs are confirmed does the Coordinator/human run `to-tickets` to split on real boundaries just-in-time → `implement` (zero-LLM deterministic gates inside each slice, appending `decisions.tsv` per slice) → MMF closeout runs Required Check + 1 round of author/judge-separated Independent Verifier (real environment `parent vs head` + P0/P1 gate, keeping ADR 0025 Interdiff Review and 2-round `block` halt) → background distillation to `Attention.md` reviewed via `smyw --adapter audit`. Across MMFs, `topology.js` maps the dependency graph automatically to `Autopilot-full` (independent parallel) and `Autopilot-stack` (Stacked PRs with consecutive verified merges + `git patch-id` carryover).
+Advance large or long-running work through one unified two-layer pipeline (`repo://docs/adr/0026-control-execution-plane-and-gates.md`):
+
+- **Remote Ledger (Linear, for human visibility; zero static Spec/Epic files in target repo)**: `to-epic` maintains multi-MMF dependency graphs, external `operator gates`, and `review-gated` flags in Linear; `to-spec` writes one thin **Elastic Spec** per MMF into its remote Linear Issue (required: problem & goal + executable `Done Means` + BDD Scenarios + dependencies; on-demand: UI prototype, `/statechart` + Decision Table, or Perf verification box). Single-slice engineering work skips `to-epic` and records `Done Means` directly on one Linear Issue.
+- **Local Execution (actual code & executable tests are the sole local Spec)**: enter the repo via `figure-it-out` (unified local execution engine: `architect` + scratch `prototype` / Walking Skeleton to lock shape → executable verification harness → hypothesis loop). **Skip child tickets when a single lane can finish**; split via `to-tickets` just-in-time only for write-set-disjoint parallel slices or cross-cycle handoffs. Drive single-goal loops with `playbooks/autonomous-run.md` and multi-MMF queues with `topology.js` (`Autopilot-full` parallel / `Autopilot-stack` stacked PRs + `git patch-id` carryover), running zero-LLM deterministic gates inside slices and appending out-of-repo `decisions.tsv` (`decisions.js start` on cross-session resume). MMF closeout runs Required Check + 1 round of Independent Verifier (`parent vs head` + P0/P1 gate, keeping ADR 0025 Interdiff Review and 2-round `block` halt) → distill `Attention.md` via `smyw --adapter audit` and post concise results back to the remote Linear Issue.
 
 Attach verification at the right pipeline points:
 

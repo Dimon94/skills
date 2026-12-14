@@ -1,16 +1,16 @@
 ---
 name: figure-it-out
-description: "当任务不命中任何现成窄剧本时（大型迁移、跨模块复杂改造、或人离开后待审计的长程任务），先设计可审计的分阶段剧本、按假设循环推进并用 decisions.tsv 留痕。用于 /figure-it-out。"
+description: "统一本地执行引擎：承接远程 Linear Issue（to-spec 产物或独立长程工程任务），先定可审计分阶段剧本、搭验真基线、按假设循环迭代并用仓外 decisions.tsv 留痕。用于 /figure-it-out。"
 disable-model-invocation: true
 ---
 
 # Figure It Out
 
-When a task matches no existing playbook, design a custom one first. The first deliverable before any code is the workflow itself: scale rigor to risk, advance via a scientific hypothesis loop, and leave a **Decision Ledger** (`decisions.tsv`) a human can audit at a glance after stepping away.
+Unified local execution engine for complex or long-running tasks—whether continuing from a remote Linear Spec (`to-epic` → `to-spec`) or running a standalone engineering migration. Remote tracker Issues hold human-facing goals and `Done Means`; inside the repository, **actual code and executable tests are the sole Spec**. The first deliverable before product code is the execution workflow itself: scale rigor to risk, advance via a scientific hypothesis loop, and keep an out-of-repo **Decision Ledger** (`decisions.tsv`) a human can audit at a glance.
 
-## Phase A: Frame
+## Phase A: Frame (Sync with Remote Ledger)
 
-Do not start until you can state all three:
+When a remote tracker (Linear) is configured, read the parent Epic/Spec Issue as the canonical Frame input instead of duplicating static plan files in the target repo; fall back to chat only when no tracker exists. Do not start until you can state all three:
 
 - **Falsifiable done predicate** (`Done Means`, per `principle-prove-it-works`).
 - **Quantified scope and known blockers**: rough unit count, effort, and upfront blockers surfaced by grounding.
@@ -35,7 +35,7 @@ Each unit is a controlled experiment: state the hypothesis -> make the smallest 
 
 ## Phase D: Decision Ledger and Morning Audit
 
-Append one row per step via `node skills/t3code-autopilot/scripts/decisions.js append --file <decisions.tsv> ...`; at wrap-up, run `decisions.js attention` to distill `Attention.md`, and optionally attach `smyw <dir> --adapter audit` so a human can review and annotate findings back into the loop.
+Keep `decisions.tsv` in scratch or a gitignored path (never pollute the target repo). When resuming an existing ledger across sessions, run `node skills/t3code-autopilot/scripts/decisions.js start --file <decisions.tsv> --evidence "<thread-or-run-id>"` first to record the prior timestamp range, then append one row per step via `decisions.js append`. At wrap-up, run `decisions.js attention` to distill `Attention.md`, optionally attach `smyw <dir> --adapter audit`, and write only the concise outcome summary and PR links back to the remote tracker Issue.
 
 ## Phase E: Verify and Codify
 

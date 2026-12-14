@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 This skill takes the current conversation context and codebase understanding and produces a spec. Do NOT interview the user; just synthesize what you already know.
 
-**Code-first principle**: A Spec is a thin coordination contract for humans (locking down only the problem, executable `Done Means`, public-entry BDD Scenarios, and blocking edges). For agents, **code and executable acceptance tests are the sole implementation truth**; when Spec Prose conflicts with real code and runtime verification proves the code is right, treat code as truth and mark the Spec stale rather than putting Prose wording above code reality.
+**Code-first & remote-ledger principle**: A Spec is a thin coordination record for humans that lives solely in the remote issue tracker—never write static Spec/Plan Markdown files into the target repository. For agents, **actual code and executable acceptance tests are the sole local Spec**; when remote Spec Prose conflicts with real code and runtime verification proves the code is right, treat code as truth and update or mark the remote Issue stale.
 
 ## Process
 
@@ -23,6 +23,7 @@ This skill takes the current conversation context and codebase understanding and
    - **Optional `## Business Flow` + `/statechart`**: Attach a state diagram only when behavioral state persists across steps or time, or involves failure retries, approvals, cancellation, or irreversible side effects; otherwise omit this section (legacy 9-section Specs may write `N/A` with rationale). When TLA+ scope applies, model states and rules `R` in TLA+ (one `INVARIANT` per `R`; action set must include external actors mutating shared state between any steps) and ask the user to run `/statechart`: replace hand-drawn diagrams with the generated diagram, and for every violation trace either fix the design or add it as a `Testing Decisions` scenario.
    - **Optional Decision Table**: Attach a Decision Table and Bounded Exhaustive Checking after the `## Testing Decisions` scenario table only when a rule's outcome depends on multi-dimensional input combinations.
    - **Optional UI prototype and visual confirmation**: Attach only when this MMF includes UI changes; use [prototype/UI.md](../prototype/UI.md) to settle direction and structural variants, then confirm visuals and taste via `smyw` (use `spec-preview` when the legacy dual-lock gate is required). Skip UI preview and dual-lock for pure backend, CLI, protocol, or refactor MMFs.
+   - **Optional Performance Verification**: Attach only when latency, throughput, memory, or cost regressions matter for this MMF; add a Perf predicate under `## Done Means` naming the metric, probe command, trunk baseline measured first, and failing threshold.
 
    TLA+ applicability (**evaluate per rule `R` individually**, never blanket per feature; model only when all three hold):
    - Correctness depends on step ordering: 2+ actors or processes interleave, or failure/retry/timeout/crash-recovery allows reaching the same state via different orders.

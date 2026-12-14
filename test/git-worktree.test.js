@@ -185,3 +185,56 @@ test('link-skills 在任务工作树里拒绝运行', () => {
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stderr, /main worktree/);
 });
+
+test('audit 区分主树与子树的 wip/scratch 并容错 prunable 孤儿目录', () => {
+  const main = repo();
+  const wipTree = newTree(main, 'feat/wip-tree');
+  const scratchTree = newTree(main, 'feat/scratch-tree');
+  const safeTree = newTree(main, 'feat/safe-tree');
+  const orphanTree = newTree(main, 'feat/orphan-tree');
+
+  fs.writeFileSync(path.join(main, 'tmp-main.log'), 'scratch\n');
+  fs.writeFileSync(path.join(wipTree, 'a.txt'), 'modified\n');
+  fs.writeFileSync(path.join(scratchTree, 'note.tmp'), 'tmp\n');
+  commitIn(safeTree, 'done.txt');
+  git(main, 'merge', '-q', '--ff-only', 'feat/safe-tree');
+  fs.rmSync(orphanTree, { recursive: true, force: true });
+
+  const lsRes = wt(main, {}, 'ls');
+  assert.strictEqual(lsRes.status, 0, lsRes.stderr);
+  assert.strictEqual(lsRes.stderr, '');
+  assert.doesNotMatch(lsRes.stdout, /feat\/orphan-tree/);
+
+  const auditRes = wt(main, {}, 'audit', '--files');
+  assert.strictEqual(auditRes.status, 0, auditRes.stderr);
+  assert.match(auditRes.stdout, /^main\tmain\t0\twip:0\tscratch:1\t-\tmain-scratch\t/m);
+  assert.match(auditRes.stdout, /^wt\tfeat\/wip-tree\t0\twip:1\tscratch:0\t0\thold-wip\t/m);
+  assert.match(auditRes.stdout, /^wt\tfeat\/scratch-tree\t0\twip:0\tscratch:1\t0\tscratch-only\t/m);
+  assert.match(auditRes.stdout, /^wt\tfeat\/safe-tree\t0\twip:0\tscratch:0\t0\tsafe\t/m);
+  assert.match(auditRes.stdout, /^prunable\tfeat\/orphan-tree\t-\twip:0\tscratch:0\t0\tprunable\t/m);
+  assert.match(auditRes.stdout, /scratch\t\?\? tmp-main\.log/);
+  assert.match(auditRes.stdout, /wip\t M a\.txt/);
+  assert.doesNotMatch(auditRes.stdout, /node_modules/);
+
+  fs.writeFileSync(path.join(main, 'a.txt'), 'main-wip\n');
+  const mainWip = wt(main, {}, 'audit');
+  assert.match(mainWip.stdout, /^main\tmain\t0\twip:1\tscratch:1\t-\tmain-wip\t/m);
+});
+
+test('并发 rebase 后稳定 patch-id 保持一致，CAS update-ref 拒绝过期基线', () => {
+  const main = repo();
+  const t1 = newTree(main, 'feat/one');
+  const t2 = newTree(main, 'feat/two');
+  commitIn(t1, 'one.txt');
+  commitIn(t2, 'two.txt');
+
+  const patchBefore = execFileSync('sh', ['-c', 'git diff main...HEAD | git patch-id --stable'], { cwd: t2, encoding: 'utf8' }).split(' ')[0];
+  const oldMain = git(main, 'rev-parse', 'main');
+  git(main, 'merge', '-q', '--ff-only', 'feat/one');
+  const staleCas = spawnSync('git', ['update-ref', 'refs/heads/main', git(t2, 'rev-parse', 'HEAD'), oldMain], { cwd: main, encoding: 'utf8' });
+  assert.notStrictEqual(staleCas.status, 0);
+
+  git(t2, 'rebase', '-q', 'main');
+  const patchAfter = execFileSync('sh', ['-c', 'git diff main...HEAD | git patch-id --stable'], { cwd: t2, encoding: 'utf8' }).split(' ')[0];
+  assert.strictEqual(patchAfter, patchBefore);
+});

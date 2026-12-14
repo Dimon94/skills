@@ -11,6 +11,7 @@ Keep the Main Worktree strictly for integration: check out `main` and never writ
 WT="<this-skill-dir>/scripts/worktree.sh"
 cd "$(bash "$WT" new feat/<scope>)"   # create worktree, print path; optional 2nd arg sets start point
 bash "$WT" ls                          # active list: branch ahead dirty procs last path
+bash "$WT" audit [--files]             # read-only wip/scratch triage across Main Worktree, linked trees, and prunable orphans
 bash "$WT" gc                          # report only; gc --apply reclaims
 ```
 
@@ -26,9 +27,23 @@ The default start point is the integration baseline: upstream (e.g., `origin/mai
 
 Done when: the current directory is the new worktree and `git branch --show-current` is the task branch.
 
-## 2. Dirty Main Worktree
+## 2. Dirty Main Worktree and Write Guard
 
-Uncommitted changes in the Main Worktree are a violation. Inventory and move them out; never use `git stash` (stashes are shared across all worktrees):
+Uncommitted changes in the Main Worktree violate Linked Worktree Isolation and Hermetic Workspace. Run `audit --files` to perform Tracked WIP vs. Untracked Scratch Triage across the Main Worktree, all linked worktrees, and `prunable` orphans without mutating state:
+
+- `main-wip` / `hold-wip`: tracked uncommitted edits; never drop blindly—move task paths out via patch or ask the user.
+- `main-scratch` / `scratch-only`: untracked throwaway files (reused symlinks excluded); list paths explicitly before deleting or moving them outside the repo.
+- Enforce Atomic Commit-or-Discard Hygiene at every verifiable slice and session exit: commit verified edits to the task branch, discard failed attempts, and write scratch scripts/logs outside the repo.
+
+To enforce the Main Worktree boundary structurally in Claude Code, install the PreToolUse write guard after explicit user authorization (reusing `test-discipline`'s installer per ADR 0003):
+
+```bash
+node <this-skill-dir>/scripts/install-hooks.cjs --check      # read-only status
+node <this-skill-dir>/scripts/install-hooks.cjs              # install after user approval
+node <this-skill-dir>/scripts/install-hooks.cjs --uninstall  # rollback
+```
+
+To evacuate dirty paths from the Main Worktree, never use `git stash` (stashes are shared across all worktrees):
 
 1. Run `git -C <main> status --short` to list every path and determine ownership; leave changes outside the current task untouched and report them to the user.
 2. For paths belonging to the current task: in the Main Worktree run `git diff --binary -- <paths> > /tmp/<scope>.patch`; run `git add -N` on untracked files first so they appear in the diff.

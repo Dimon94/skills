@@ -3,8 +3,8 @@
 # L3
 #   COORD: skills/git-worktree/scripts/worktree.sh
 #   INPUT: 在目标仓库任一工作树内运行；git、find、lsof
-#   OUTPUT: new 从起点建树并打印路径；ls 打印在做清单（TSV）；gc 报告并按 --apply 回收
-#   POS: 只管 WT_ROOT 下的树；不合入、不推送、不碰根目录外的树；prunable 元数据只报告不清理
+#   OUTPUT: new 从起点建树并打印路径；ls 打印在做清单（TSV）；audit 对主树与子树做 wip/scratch 分桶审计；gc 报告并按 --apply 回收
+#   POS: 只管 WT_ROOT 下的树；audit 额外只读检查主树与 prunable 孤儿；不合入、不推送、不碰根目录外的树
 #   TEST: node --test test/git-worktree.test.js
 #   PROTOCOL: 改子命令或参数时同步 skills/git-worktree/SKILL.md
 # L5
@@ -35,24 +35,57 @@ SHARE="${WT_SHARE:-node_modules .env .venv}"
 
 die() { echo "error: $2" >&2; exit "$1"; }
 
-# 根目录下的树：每行 "<path>\t<branch>"
+# 根目录下的树：每行 "<path>\t<branch>"，跳过目录已消失的 prunable 孤儿
 our_trees() {
   git -C "$MAIN" worktree list --porcelain | awk -v root="$ROOT/" '
-    /^worktree / { path = substr($0, 10) }
-    /^branch /   { if (index(path, root) == 1) print path "\t" substr($0, 19) }'
+    /^worktree / { path = substr($0, 10); branch = ""; prunable = 0 }
+    /^branch /   { branch = substr($0, 19) }
+    /^prunable/  { prunable = 1 }
+    /^$/         { if (index(path, root) == 1 && branch != "" && !prunable) print path "\t" branch; path = ""; branch = ""; prunable = 0 }
+    END          { if (index(path, root) == 1 && branch != "" && !prunable) print path "\t" branch }'
+}
+
+# 根目录下的 prunable 孤儿记录：每行 "<path>\t<branch>"
+prunable_trees() {
+  git -C "$MAIN" worktree list --porcelain | awk -v root="$ROOT/" '
+    /^worktree / { path = substr($0, 10); branch = ""; prunable = 0 }
+    /^branch /   { branch = substr($0, 19) }
+    /^prunable/  { prunable = 1 }
+    /^$/         { if (index(path, root) == 1 && prunable) print path "\t" (branch != "" ? branch : "-"); path = ""; branch = ""; prunable = 0 }
+    END          { if (index(path, root) == 1 && prunable) print path "\t" (branch != "" ? branch : "-") }'
 }
 
 # 树内指向主工作树的软链（share_into 建的），每行一个相对路径
 shared_links() {
+  [ -d "$1" ] || return 0
   find "$1" -maxdepth 3 -type l -not -path "$1/.git/*" | while IFS= read -r link; do
     case "$(readlink "$link")" in "$MAIN"/*) echo "${link#"$1"/}" ;; esac
   done
 }
 
+# 过滤掉复用软链后的 porcelain 状态行
+effective_status() {
+  [ -d "$1" ] || return 0
+  local links
+  links="$(shared_links "$1" | sed 's/^/?? /')"
+  if [ -z "$links" ]; then
+    git -C "$1" status --porcelain=v1 --untracked-files=all
+  else
+    git -C "$1" status --porcelain=v1 --untracked-files=all | grep -vxF -f <(printf '%s\n' "$links") || true
+  fi
+}
+
 # 改动数，不算复用软链
 dirty_count() {
-  git -C "$1" status --porcelain=v1 --untracked-files=all \
-    | grep -vxF -f <(shared_links "$1" | sed 's/^/?? /') | wc -l | tr -d ' '
+  effective_status "$1" | awk 'NF { c++ } END { print c + 0 }'
+}
+
+wip_count() {
+  effective_status "$1" | awk 'NF && substr($0, 1, 3) != "?? " { c++ } END { print c + 0 }'
+}
+
+scratch_count() {
+  effective_status "$1" | awk 'substr($0, 1, 3) == "?? " { c++ } END { print c + 0 }'
 }
 
 procs_in() {
@@ -99,11 +132,68 @@ cmd_ls() {
   local path branch
   printf 'branch\tahead\tdirty\tprocs\tlast\tpath\n'
   while IFS=$'\t' read -r path branch; do
+    [ -d "$path" ] || continue
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$branch" \
-      "$(git -C "$MAIN" rev-list --count "$BASE..refs/heads/$branch")" \
+      "$(git -C "$MAIN" rev-list --count "$BASE..refs/heads/$branch" 2>/dev/null || echo '?')" \
       "$(dirty_count "$path")" "$(procs_in "$path")" \
-      "$(git -C "$MAIN" log -1 --format=%s "refs/heads/$branch")" "$path"
+      "$(git -C "$MAIN" log -1 --format=%s "refs/heads/$branch" 2>/dev/null || echo '?')" "$path"
   done < <(our_trees)
+}
+
+audit_bucket() {
+  local path="$1" branch="$2" wip="$3" scratch="$4" procs="$5"
+  if [ "$wip" -gt 0 ]; then echo "hold-wip"; return; fi
+  if [ "$procs" != "0" ] && [ "$procs" != "?" ]; then echo "hold-in-use:$procs"; return; fi
+  if [ "$scratch" -gt 0 ]; then echo "scratch-only"; return; fi
+  never_committed "$branch" && { echo "empty"; return; }
+  merged "$branch" && { echo "safe"; return; }
+  echo "unmerged"
+}
+
+cmd_audit() {
+  local show_files="${1:-}" main_branch main_wip main_scratch main_bucket path branch wip scratch procs ahead bucket
+  [ -z "$show_files" ] || [ "$show_files" = "--files" ] || die 2 "usage: worktree.sh audit [--files]"
+  printf 'role\tbranch\tahead\twip\tscratch\tprocs\tbucket\tpath\n'
+
+  main_branch="$(git -C "$MAIN" symbolic-ref --quiet --short HEAD 2>/dev/null || echo 'detached')"
+  main_wip="$(wip_count "$MAIN")"
+  main_scratch="$(scratch_count "$MAIN")"
+  if [ "$main_wip" -gt 0 ]; then main_bucket="main-wip"
+  elif [ "$main_scratch" -gt 0 ]; then main_bucket="main-scratch"
+  else main_bucket="clean"; fi
+  printf 'main\t%s\t0\twip:%s\tscratch:%s\t-\t%s\t%s\n' \
+    "$main_branch" "$main_wip" "$main_scratch" "$main_bucket" "$MAIN"
+
+  while IFS=$'\t' read -r path branch; do
+    [ -d "$path" ] || continue
+    wip="$(wip_count "$path")"
+    scratch="$(scratch_count "$path")"
+    procs="$(procs_in "$path")"
+    ahead="$(git -C "$MAIN" rev-list --count "$BASE..refs/heads/$branch" 2>/dev/null || echo '?')"
+    bucket="$(audit_bucket "$path" "$branch" "$wip" "$scratch" "$procs")"
+    printf 'wt\t%s\t%s\twip:%s\tscratch:%s\t%s\t%s\t%s\n' \
+      "$branch" "$ahead" "$wip" "$scratch" "$procs" "$bucket" "$path"
+  done < <(our_trees)
+
+  while IFS=$'\t' read -r path branch; do
+    printf 'prunable\t%s\t-\twip:0\tscratch:0\t0\tprunable\t%s\n' "$branch" "$path"
+  done < <(prunable_trees)
+
+  if [ "$show_files" = "--files" ]; then
+    local st
+    st="$(effective_status "$MAIN")"
+    if [ -n "$st" ]; then
+      printf '# files\tmain\t%s\n' "$MAIN"
+      printf '%s\n' "$st" | awk '{ kind = (substr($0,1,3)=="?? " ? "scratch" : "wip"); printf "  %s\t%s\n", kind, $0 }'
+    fi
+    while IFS=$'\t' read -r path branch; do
+      [ -d "$path" ] || continue
+      st="$(effective_status "$path")"
+      [ -n "$st" ] || continue
+      printf '# files\t%s\t%s\n' "$branch" "$path"
+      printf '%s\n' "$st" | awk '{ kind = (substr($0,1,3)=="?? " ? "scratch" : "wip"); printf "  %s\t%s\n", kind, $0 }'
+    done < <(our_trees)
+  fi
 }
 
 # 主工作树里已生成的只读产物，按相对路径软链进新树
@@ -134,6 +224,7 @@ cmd_new() {
 case "${1:-}" in
   new) cmd_new "${2:-}" "${3:-}" ;;
   ls) cmd_ls ;;
+  audit) cmd_audit "${2:-}" ;;
   gc) cmd_gc "${2:-}" ;;
-  *) die 2 "usage: worktree.sh new <type>/<scope> [<start>] | ls | gc [--apply]" ;;
+  *) die 2 "usage: worktree.sh new <type>/<scope> [<start>] | ls | audit [--files] | gc [--apply]" ;;
 esac

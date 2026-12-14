@@ -26,26 +26,32 @@ Done when: the current branch is the task branch, changes to merge are committed
 
 ## 3. Verify the Main Worktree
 
-Leave changes by other authors or tasks in the `main` worktree untouched and report them to the user per section 2 of `git-worktree`; if they block fast-forward in step 5, report `BLOCKED`.
+Snapshot `git -C <main> status --porcelain=v1` before integration (or run `worktree.sh audit --files`). Leave changes by other authors or tasks in the `main` worktree untouched and report them to the user per section 2 of `git-worktree`; if they block fast-forward in step 5, or if integration introduces any new dirty path in the Main Worktree, report `BLOCKED`.
 
-Done when: the `main` worktree has no changes belonging to this task, the `main` base commit is pinned, and integration absorbs no unrelated changes.
+Done when: the `main` worktree has no changes belonging to this task, the `main` base commit and status snapshot are pinned, and integration absorbs no unrelated changes.
 
 ## 4. Rebase
 
-Run `git rebase main`. On a real conflict, verify both sides' intent before resolving hunks, preserve the task state, and never `--abort` unilaterally. After rebasing, rerun the task's minimal verification and record the new source branch HEAD.
+Run `git rebase main` inside the Task Worktree (Serialized Merge Queue: integrate one verified worktree at a time). On a real conflict, verify both sides' intent before resolving hunks, preserve the task state, and never `--abort` unilaterally.
+
+After rebasing, compare `git diff main...HEAD | git patch-id --stable` before and after the rebase per Review Invalidation:
+
+- Unchanged `patch-id` and no conflict/shared-file/CI-rule drift: prior independent verification verdicts carry over; run only the task's minimal post-rebase verification on the new HEAD.
+- Changed `patch-id`, conflict resolution, or shared-file/caller drift: re-run Required Checks and verification on the new HEAD.
+- If concurrent trunk advances force a 3rd rebase past merge prep, halt and report `BLOCKED` so the coordinator serializes colliding work.
 
 Done when: rebase finishes, verification passes, and `main` is an ancestor of the source branch HEAD.
 
 ## 5. Fast-Forward main
 
-Before fast-forwarding, run the [Preview Gate](references/closeout.md#preview-gate) and satisfy the confirmation criteria for the current branch.
+Before fast-forwarding, run the [Preview Gate](references/closeout.md#preview-gate) and satisfy the confirmation criteria for the current branch. Advance `main` with Compare-and-Swap semantics so concurrent advances are never overwritten:
 
-- `main` is checked out in a worktree: run `git merge --ff-only <source-head>` in that worktree using the verified pinned SHA.
+- `main` is checked out in a worktree: verify `git rev-parse main` still matches the pinned base SHA, then run `git merge --ff-only <source-head>` in that worktree using the verified pinned SHA.
 - `main` is not checked out anywhere: verify the old `main` is an ancestor of the source HEAD, advance it with `git update-ref refs/heads/main <source-head> <old-main-head>`, then return to the Main Worktree and check out `main`.
 
-If fast-forward or the old SHA check fails, report `BLOCKED` and preserve the current state.
+If fast-forward, the old SHA check, or the post-merge Main Worktree `git status --porcelain=v1` snapshot comparison fails, report `BLOCKED` and preserve the current state.
 
-Done when: local `main` contains the verified source HEAD and the Main Worktree is on `main`.
+Done when: local `main` contains the verified source HEAD, the Main Worktree is on `main`, and no new dirty paths appeared in the Main Worktree.
 
 ## 6. Verify and Close Out
 

@@ -51,7 +51,7 @@ Done when: `scripts/analyze.py` exits `0` and produces verified TAM/SAM/SOM, Gro
 ### 4. Draft Actionable Recommendations for Human Decision
 Synthesize the script output into a concise decision memo (or feed into `pyramid-golden-circle-brief` when formal executive reporting is requested). Never issue a unilateral hard kill; present clear options with quantified trade-offs so the user decides:
 - **Gap to Target**: compare each line's Base/Bull net profit pool against the user's stated expectation (explicitly flag "small-pool risk" when even Top-3 Comps fall short of the target).
-- **2–3 Actionable Options** (e.g., pursue primary line, combine two-layer funnel, narrow to rising sub-segment, or cap spend as low-cost validation), each stating:
+- **2–3 Actionable Options** (only genuinely viable, defensible choices under different risk/capital preferences; omit obviously non-viable strawman options from the candidate set—if a ruled-out direction needs context, state why in one sentence outside the options list rather than padding it as a numbered option), each stating:
   - **Actionable Steps**: concrete next execution steps and priority order.
   - **Expected Effect**: which top-ranked sensitivity lever it moves and why.
   - **Time Estimate**: realistic validation / ramp / payback timeline range (e.g., weeks to first signal, months to steady SOM).

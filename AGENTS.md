@@ -38,7 +38,7 @@
 
 ## 按任务读取
 
-- 改模块边界、公开接口或契约脚本，读 repo://docs/agents/architecture-standards.md 和 repo://docs/agents/layer-contracts.md。删除或移动 Skill 时更新系统地图并按约定重新链接。难回退取舍按 repo://docs/adr/README.md 判定。
+- 改模块边界、公开接口或契约脚本，读 repo://docs/agents/architecture-standards.md 和 repo://docs/agents/layer-contracts.md。删除或移动 Skill 时更新系统地图并按约定重新链接。已弃用独立 `docs/adr/` 与仓内 `docs/research/`；可机械化约束写成 Architectural Fitness Function（门禁/测试），不可从代码反推的 Design Rationale 写入 commit 正文（Commit-Level Rationale），`GLOSSARY.md` 保留。
 - Issue、Epic、Spec、ticket 归 Linear Dawn / skills；代码和 PR 归 GitHub Dimon94/skills，操作前读 repo://docs/agents/issue-tracker.md。交付区分本地验证、合入与远端结果。
 
 <principle_index>

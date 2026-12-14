@@ -1,7 +1,7 @@
 // ============================================================
 // ocr-native.js 公开入口：Review 模型 → OCR 环境变量、结果判定、缺 CLI。
 // 替身只在 ocr CLI 边界：一个 shell 脚本记录收到的参数与环境，按 FAKE_* 写结果。
-// 期望值来源：repo://docs/adr/0023-ocr-review-specialty.md 与 SKILL.md「OCR 专项」节。
+// 期望值来源：skills/code-review/SKILL.md「OCR 专项」节与历史提交记录。
 // ============================================================
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

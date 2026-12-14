@@ -188,8 +188,8 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | Write or edit a Skill | Follow `playbooks/authoring-a-skill.md`, automatically invoking `writing-for-agents` to draft and review |
 | Write formal reports, proposals, internal alignment docs, or restructure overly dense plans | `pyramid-golden-circle-brief` |
 | Create or iterate on personal workflow Skills | `automate-me` (user-invoked) |
-| Define or edit domain terms, write or edit ADRs | `mattpocock-skills:domain-modeling`; read project `GLOSSARY.md` index first for terms; pass [references/adr-gate.md](references/adr-gate.md) pre-rejection gate before writing/editing any ADR, and skip if unmet |
-| Research | `investigate`, `how`, `why`; industry options use `best-practice-scout` |
+| Define or edit domain terms (`GLOSSARY.md` / Termbase) | `mattpocock-skills:domain-modeling` (vocabulary only; standalone `docs/adr/` is deprecated—encode rules as Architectural Fitness Functions and record irreducible Design Rationale in Commit-Level Rationale) |
+| Research primary sources (session-only; optional Evergreen Note promotion to Obsidian) | `research` (`investigate`, `how`, `why` for repo archaeology; industry options use `best-practice-scout`) |
 | Visualize or explain with diagrams (architecture, flow, comparison, or single-page HTML visual) | `show-me` (use directly when the user says `可视化` or invokes explicitly) |
 | Review | `code-review`; test-specific uses `test-review`; strict maintainability review uses `thermo-nuclear-code-quality-review` (user-invoked) |
 | Establish test specs or install test gates for a project | `test-discipline` |
@@ -227,7 +227,7 @@ Large requirements do not automatically mean fog; pick the entrypoint by where t
 
 Do not pre-clear every unknown across the whole Epic, and do not create a decision map for every MMF by default.
 
-Advance large or long-running work through one unified two-layer pipeline (`repo://docs/adr/0026-control-execution-plane-and-gates.md`):
+Advance large or long-running work through one unified two-layer pipeline:
 
 - **Remote Ledger (Linear, for human visibility; zero static Spec/Epic files in target repo)**: `to-epic` maintains multi-MMF dependency graphs, external `operator gates`, and `review-gated` flags in Linear; `to-spec` writes one thin **Elastic Spec** per MMF into its remote Linear Issue (required: problem & goal + executable `Done Means` + BDD Scenarios + dependencies; on-demand: UI prototype, `/statechart` + Decision Table, or Perf verification box). Single-slice engineering work skips `to-epic` and records `Done Means` directly on one Linear Issue.
 - **Local Execution (actual code & executable tests are the sole local Spec)**: enter the repo via `figure-it-out` (unified local execution engine: `architect` + scratch `prototype` / Walking Skeleton to lock shape → executable verification harness → hypothesis loop). **Skip child tickets when a single lane can finish**; split via `to-tickets` just-in-time only for write-set-disjoint parallel slices or cross-cycle handoffs. Drive single-goal loops with `playbooks/autonomous-run.md` and multi-MMF queues with `topology.js` (`Autopilot-full` parallel / `Autopilot-stack` stacked PRs + `git patch-id` carryover), running zero-LLM deterministic gates inside slices and appending out-of-repo `decisions.tsv` (`decisions.js start` on cross-session resume). MMF closeout runs Required Check + 1 round of Independent Verifier (`parent vs head` + P0/P1 gate, keeping ADR 0025 Interdiff Review and 2-round `block` halt) → distill `Attention.md` via `smyw --adapter audit` and post concise results back to the remote Linear Issue.

@@ -25,7 +25,7 @@
 - **Linked Dependency**：agent 目录中指向本仓 Skill 或独立单-Skill 项目 clone 的 symlink。
 - **Third-Party Skill**：行为所有权在外部项目的 Skill；套件成员使用上游快照，独立单-Skill 项目使用链接依赖。
 - **Contract Script**：skill 内被 SKILL.md 显式引用、承担确定性判定或写入的脚本（如 postmortem-contract.js）。
-- **ADR**：难回退或有真实取舍的决定记录，归 repo://docs/adr/。
+- **ADR**：已弃用的独立文档形态（历史归档留在 git 历史）；难回退取舍与被否决方案改由 **Design Rationale** 随变更写入 commit 正文，可机械化约束下沉为 **Architectural Fitness Function**。
 - **Low-Value Test**：保护价值抵不过运行、误报与维护成本的测试；含假绿测试、镜像测试与错配测试。
 - **Mismatched Test**：规模、环境或设施与项目当前阶段或真实运行条件不符，结论回答不了项目当前问题的测试。
 - **Independent Oracle**：检查期望值的来历，不看实现也能写出的值；由输入或动作、期望结果、来源三项组成。
@@ -91,6 +91,12 @@
 - **Ephemeral Environment**：为单次验证或差分对比按需拉起、持有独立端口、进程与数据根、用完即毁的运行态隔离实例。
 - **Execution Trace Artifact**：记录真实产品操作全过程（动作序列、前后可见状态、副作用读回与运行日志）的机器可读证据产物。
 - **Session Charter**：划定单次探索式验真边界的任务章程，记录必走路径、风险探测重点、实际覆盖与未覆盖原因。
+- **Context Poisoning**：过时、错误或与源码脱节的静态文档进入模型上下文后被当成真值持续推演的失效模式。
+- **Context Clash**：上下文中多份文档、指令或代码事实彼此矛盾，导致模型在冲突陈述间摇摆的失效模式。
+- **Executable Specification**：以类型、测试、契约脚本或 BDD 场景表达的机器可运行规格，实现偏离即自动失败。
+- **Architectural Fitness Function**：把架构与边界约束编码为 CI 或检查脚本中的确定性客观校验，以代码门禁替代散文规范。
+- **Design Rationale**：记录为什么选当前方案、否决了哪些替代方案以及受制于何种外部硬约束的元信息，随变更存于 commit 正文或远端 Issue。
+- **Evergreen Note**：以单一概念为单位、去项目语境且跨项目持续演进的永久原子笔记，是统一 Obsidian 知识库的唯一准入形态。
 
 ## 词条详情
 
@@ -123,7 +129,7 @@
 : _Avoid_: 契约脚本、工具脚本、辅助脚本（泛指）。
 
 **ADR**
-: 难回退或有真实取舍的决定记录，归 repo://docs/adr/。普通实现选择由代码、测试和最近的 AGENTS.md 说明。
+: 本仓已弃用的独立 `docs/adr/` 文档形态（历史决定留在 git 历史供 `why` 考古）。新的架构与边界约束一律先编码为 **Architectural Fitness Function**；代码无法反推的 **Design Rationale**（被否决的替代方案与外部硬约束）随变更写入 commit 正文（Commit-Level Rationale）或远端 Linear Issue。
 : _Avoid_: 设计文档、决策日志、备忘。
 
 **Low-Value Test**
@@ -155,7 +161,7 @@
 : _Avoid_: 大 Spec、史诗、阶段。
 
 **MMF**
-: Minimal Marketable Feature，最小可上线功能。它是验收、合入与上线的单位：一个 MMF 对应一份 Spec、一个 MR、N 张 ticket；一个上下文装得下时 N 为 0，不拆票。上限只由切分测试决定：存在一种切法让每半都能单独上线且单独有人用，它就是多个 MMF，回 `to-epic` 重切，不拆 MR；切不开就是一个 MMF，不论大小。规模用 token 尺看：MMF 的票数与拆分信号合计是重切信号，不设阈值。下限：整体自己都上不了线的需求不足一个 MMF，它是某个 MMF 里的 ticket。多个 MMF 共用的使能工作（如一次数据库迁移）单独上线没人用，作为结构票放进第一个用到它的 MMF。逐票合入 main 是例外，条件见 repo://docs/adr/0015-mmf-delivery-unit.md。
+: Minimal Marketable Feature，最小可上线功能。它是验收、合入与上线的单位：一个 MMF 对应一份 Spec、一个 MR、N 张 ticket；一个上下文装得下时 N 为 0，不拆票。上限只由切分测试决定：存在一种切法让每半都能单独上线且单独有人用，它就是多个 MMF，回 `to-epic` 重切，不拆 MR；切不开就是一个 MMF，不论大小。规模用 token 尺看：MMF 的票数与拆分信号合计是重切信号，不设阈值。下限：整体自己都上不了线的需求不足一个 MMF，它是某个 MMF 里的 ticket。多个 MMF 共用的使能工作（如一次数据库迁移）单独上线没人用，作为结构票放进第一个用到它的 MMF。逐票合入 main 仅在显式获批的例外条件下允许。
 : _Avoid_: Increment、Feature、Spec（指单位时）、垂直切片（指单位时）、MVP。
 
 **Spec**
@@ -381,6 +387,30 @@
 **Session Charter**
 : 为探索式验收设定的有界任务章程与对应覆盖回执，明确本次验真的入口、必走主路径、重点探测的风险边界，以及最终实际覆盖项与未覆盖原因；使探索式验真可审计且防“走过场”，同时保留探索自由度。
 : _Avoid_: 自由乱点、僵化脚本清单、口头说明“已测”。
+
+**Context Poisoning**
+: 过时、错误或与当前源码脱节的静态文档（如仓内 `docs/research/` 副本）进入 LLM 上下文窗口后，被模型当作真值持续推演并放大偏差的失效模式。
+: _Avoid_: 上下文投毒、文档误导（泛指）。
+
+**Context Clash**
+: 同一任务上下文中存在彼此矛盾的静态文档、旧品牌/旧切片名称或与代码冲突的陈述，导致模型在相互打架的事实间摇摆的失效模式。
+: _Avoid_: 上下文冲突、文档打架（泛指）。
+
+**Executable Specification**
+: 用机器可运行形式（类型系统、自动化测试、契约脚本、BDD 场景）表达的行为与边界规格；只要实现偏离规格就会自动失败，而非静默过期。与 **Spec** 区分：Spec 是面向人类在远端 Linear 对齐范围与验收的轻量合同，**Executable Specification** 是代码仓内面向机器与 agent 的唯一实时实现真相；与 **Living Documentation** 区分：后者是从源码或运行态投影的只读审阅视图。
+: _Avoid_: 可执行规格、静态设计文档、离线说明书。
+
+**Architectural Fitness Function**
+: 将架构与边界约束（如目录禁忌、依赖方向、契约校验）编码为 CI 或静态检查脚本中的确定性客观检验，属于 **Harness Engineering** 的计算型反馈传感器，用于替代散文式架构文档与独立 ADR。
+: _Avoid_: 架构适应度函数、口头架构规范、散文守则。
+
+**Design Rationale**
+: 记录“为什么选择当前方案、否决了哪些真实替代方案、以及受制于哪些外部硬约束与推翻前提”的决策理由。代码表达 *what* 与 *how*，**Design Rationale** 补齐代码无法反推的 *why not*；本仓将其绑定在对应 git commit 正文（Commit-Level Rationale）或远端 Linear Issue，不再维护独立 `docs/adr/` 文件。
+: _Avoid_: 设计理由、独立 ADR 文档、会议流水账。
+
+**Evergreen Note**
+: 以单一概念为单位、去项目语境、跨项目持续演进并密集互联的永久原子笔记（Permanent Note）。它是统一 Obsidian 知识库的唯一准入形态；绑定单一项目的调研摘录、排期、决策和易过期的外部报价/API 快照不得写入 Obsidian。
+: _Avoid_: 常青笔记、永久原子笔记、项目调研日志、会议纪要副本。
 
 ## 待确认词汇
 

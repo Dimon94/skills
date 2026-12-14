@@ -83,7 +83,7 @@ Exit criteria: work committed and SHA recorded, or missing commit authorization 
 
 ## 6. Independent Verification and Closeout Review
 
-The verification unit is one MMF (`1 MMF = 1 MR`; see `repo://docs/adr/0022-one-review-per-mmf.md` and `repo://docs/adr/0026-control-execution-plane-and-gates.md`). Zero LLM review inside slices; MMF closeout converges on "Required Checks + 1 round of author/judge-separated Independent Verifier (real-environment `parent vs head` exploratory verification + P0/P1 critical-defect gating, retaining ADR 0025 Interdiff Review and stopping after 2 consecutive `block` rounds)". Pick the case matching this scope:
+The verification unit is one MMF (`1 MMF = 1 MR`). Zero LLM review inside slices; MMF closeout converges on "Required Checks + 1 round of author/judge-separated Independent Verifier (real-environment `parent vs head` exploratory verification + P0/P1 critical-defect gating, retaining Interdiff Review and stopping after 2 consecutive `block` rounds)". Pick the case matching this scope:
 
 - **Entire MMF completed**: After committing, invoke `code-review` for one round of independent verification. Set the fixed point to the SHA before the first ticket of the MMF started (or the SHA recorded in Step 1 if this run is the entire MMF). Supply the MMF's Elastic Spec (`Done Means` + BDD Scenarios) and per-ticket acceptance checklists as the spec source, along with the entry-point inventory, `decisions.tsv`, and reconciliation results as evidence.
 - **Single ticket or slice within an MMF**: Skip this step (zero LLM review; rely on slice deterministic gates and `decisions.tsv`); run full verification when the final slice of the MMF finishes.

@@ -256,7 +256,7 @@
       "canonical": "Test Oracle",
       "glossarySource": "GLOSSARY.md",
       "provenance": "local",
-      "avoid": ["可执行规格"],
+      "avoid": ["测试预言"],
       "disambiguate": false
     },
     {
@@ -602,6 +602,54 @@
       "glossarySource": "GLOSSARY.md",
       "provenance": "local",
       "avoid": ["在途改动与临时杂物二分审计"],
+      "disambiguate": false
+    },
+    {
+      "id": "context-poisoning",
+      "canonical": "Context Poisoning",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["上下文投毒"],
+      "disambiguate": false
+    },
+    {
+      "id": "context-clash",
+      "canonical": "Context Clash",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["上下文冲突"],
+      "disambiguate": false
+    },
+    {
+      "id": "executable-specification",
+      "canonical": "Executable Specification",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["可执行规格"],
+      "disambiguate": false
+    },
+    {
+      "id": "architectural-fitness-function",
+      "canonical": "Architectural Fitness Function",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["架构适应度函数"],
+      "disambiguate": false
+    },
+    {
+      "id": "design-rationale",
+      "canonical": "Design Rationale",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["设计理由"],
+      "disambiguate": false
+    },
+    {
+      "id": "evergreen-note",
+      "canonical": "Evergreen Note",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["常青笔记", "永久原子笔记"],
       "disambiguate": false
     }
   ]

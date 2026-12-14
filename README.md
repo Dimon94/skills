@@ -8,7 +8,7 @@ This repository combines requirement shaping, map planning, spec and ticket crea
 
 [View full-size SVG](docs/assets/development-workflow.en.svg) · [Download PNG](docs/assets/development-workflow.en.png)
 
-Choose the bug, small-change, or MMF route by scope. An MMF moves from an Elastic Spec to a runnable skeleton, then to implementation, independent verification, and authorized delivery. Human audit uses the recorded decisions and evidence. See [Task Routing](#task-routing) for entry points and [ADR 0026](docs/adr/0026-control-execution-plane-and-gates.md) for the control and execution gates.
+Choose the bug, small-change, or MMF route by scope. An MMF moves from an Elastic Spec to a runnable skeleton, then to implementation, independent verification, and authorized delivery. Human audit uses the recorded decisions and evidence. See [Task Routing](#task-routing) for entry points and [dimon-mode](skills/dimon-mode/SKILL.md) for the control and execution gates.
 
 Run `python3 docs/assets/render-development-workflow.py` to rebuild both SVGs from the shared layout, then run `check` and `export-png --width 2080` with [fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph).
 
@@ -84,7 +84,7 @@ Both installers link [the repository-owned smyw fork](skills/smyw/SKILL.md) from
 
 ## Principle Leaves
 
-`skills/principle-*` are pstack principle snapshots, locked by the `cursor-pstack` source in `sources.json`. Host Skills and docs point to a leaf at the decision it governs and never copy its text. See `docs/adr/0009-principle-leaves-and-index.md`. `dimon-mode` is the explicit-only working-style entry that lists every leaf (`docs/adr/0010-dimon-mode-entry.md`).
+`skills/principle-*` are pstack principle snapshots, locked by the `cursor-pstack` source in `sources.json`. Host Skills and docs point to a leaf at the decision it governs and never copy its text. `dimon-mode` is the explicit-only working-style entry that lists every leaf.
 
 | Leaf | Host |
 | --- | --- |

@@ -6,9 +6,9 @@ disable-model-invocation: true
 
 # To Tickets
 
-Input is an MMF Spec (from `to-spec`) plus the settled skeleton prototype / architectural boundaries. Output is a set of tickets sliced along real file and Module boundaries that together implement the Spec, run concurrently by Wave, and are roughly uniform in size. Tickets are work boundaries inside the MMF's MR branch; the entire MMF preserves `1 MMF = 1 MR` (`repo://docs/adr/0015-mmf-delivery-unit.md`)—one independent verification, one merge, one release.
+Input is an MMF Spec (from `to-spec`) plus the settled skeleton prototype / architectural boundaries. Output is a set of tickets sliced along real file and Module boundaries that together implement the Spec, run concurrently by Wave, and are roughly uniform in size. Tickets are work boundaries inside the MMF's MR branch; the entire MMF preserves `1 MMF = 1 MR`—one independent verification, one merge, one release.
 
-**Just-in-time decomposition and tree-mutation authority (`repo://docs/adr/0026-control-execution-plane-and-gates.md`)**:
+**Just-in-time decomposition and tree-mutation authority**:
 - **Skeleton first, split second (Just-in-Time Decomposition)**: Once an MMF enters the execution plane, settle its shape with `architect` and a skeleton prototype first; **skip sub-ticket splitting for any MMF that a single serial lane can finish within context**, delivering directly via small verifiable commits on the MMF's MR branch.
 - **When to split**: Invoke this Skill only after the skeleton settles and you confirm multiple **Write-Set Disjoint** parallel slices or a long-horizon relay, splitting along real file/Module boundaries and writing back to Linear so pre-work guesswork never produces stale tickets.
 - **Linear tree mutation authority**: Only the **Coordinator or a human** may create, re-slice, or adjust the Epic/MMF/ticket tree in Linear. Sub-executors must never mutate the Linear tree directly; if an MMF boundary is wrong or needs re-slicing, stop and hand back to the Coordinator (reversible re-slice) or a human (scope change).

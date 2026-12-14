@@ -8,7 +8,7 @@
 
 [查看 SVG 原图](docs/assets/development-workflow.zh-CN.svg) · [下载 PNG](docs/assets/development-workflow.zh-CN.png)
 
-按范围选择 Bug、小改动或 MMF 路径。MMF 从 Elastic Spec 进入可运行骨架，再经过实现、独立验真和授权交付。人工审计读取决策和证据。具体入口见[任务分流](#任务分流)，控制面和执行面的门禁见 [ADR 0026](docs/adr/0026-control-execution-plane-and-gates.md)。
+按范围选择 Bug、小改动或 MMF 路径。MMF 从 Elastic Spec 进入可运行骨架，再经过实现、独立验真和授权交付。人工审计读取决策和证据。具体入口见[任务分流](#任务分流)，控制面和执行面的门禁见 [dimon-mode](skills/dimon-mode/SKILL.md)。
 
 运行 `python3 docs/assets/render-development-workflow.py` 从共享布局重建双语 SVG，再用 [fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) 的 `check` 和 `export-png --width 2080` 校验并导出 PNG。
 
@@ -81,7 +81,7 @@ cd "$HOME/.local/share/dimon-agent-workflow/skills"
 
 ## 原则叶子
 
-`skills/principle-*` 是 pstack 原则快照，由 `sources.json` 的 `cursor-pstack` 来源锁定。宿主 Skill 和 docs 在对应决策点指向叶子，不复制正文。见 `docs/adr/0009-principle-leaves-and-index.md`。`dimon-mode` 是只能显式调用的工作方式入口，列出全部叶子（`docs/adr/0010-dimon-mode-entry.md`）。
+`skills/principle-*` 是 pstack 原则快照，由 `sources.json` 的 `cursor-pstack` 来源锁定。宿主 Skill 和 docs 在对应决策点指向叶子，不复制正文。`dimon-mode` 是只能显式调用的工作方式入口，列出全部叶子。
 
 | 叶子 | 宿主 |
 | --- | --- |

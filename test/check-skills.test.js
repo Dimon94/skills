@@ -93,44 +93,32 @@ test("AGENTS.md 缺 CLAUDE.md 或含悬空 repo:// 指针让检查失败，补�
   assert.equal(r.status, 0, r.stdout);
 });
 
-// 期望值来源：下游仓 ADR 膨胀实证（comic-drama-studio 25 篇缺 Status、3 组重号）——Skill 无闸门引导写 ADR 与非法 ADR 文件须变红。
-test("Skill 引导写 ADR 缺 adr-gate.md、ADR 缺 Status 或重号让检查失败，修复后通过", () => {
+// 期望值来源：JB-959 仓内 docs/research 漂移与弃用独立 docs/adr 决定——Skill 引导写 ADR/docs/research 或仓内残留 docs/adr/ 须变红，明确禁止写入的 Skill 通过。
+test("Skill 引导写 ADR 或 docs/research、或仓内存在 docs/adr/ 让检查失败，合规后通过", () => {
   const root = suite({
-    bad: skill("bad", "- `docs/adr/`（架构决定）"),
-    good: skill("good", "- `docs/adr/`（先过 [adr-gate](../dimon-mode/references/adr-gate.md)）"),
+    badAdr: skill("badAdr", "- `docs/adr/` for architecture decisions"),
+    badAdrEn: skill("badAdrEn", "Write an ADR when a decision is hard to reverse."),
+    badResearch: skill("badResearch", "Save the research findings to `docs/research/` in the repo."),
+    good: skill("good", "Never write standalone `docs/adr/` files or save static notes to `docs/research/`."),
   }, []);
-  fs.mkdirSync(path.join(root, "skills/dimon-mode/references"), { recursive: true });
-  fs.writeFileSync(path.join(root, "skills/dimon-mode/references/adr-gate.md"), "# gate\n");
   const adrDir = path.join(root, "docs/adr");
   fs.mkdirSync(adrDir, { recursive: true });
-  fs.writeFileSync(path.join(adrDir, "0001-a.md"), "# A\n\nNo status here\n");
-  fs.writeFileSync(path.join(adrDir, "0001-b.md"), "# B\n\nStatus: superseded\n");
-  fs.writeFileSync(path.join(adrDir, "0002-ok.md"), "# C\n\nStatus: superseded (by ADR 0003)\n");
+  fs.writeFileSync(path.join(adrDir, "0001-a.md"), "# A\n");
 
   let r = check(root);
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /error\tskills\/bad\/SKILL\.md\t引导写入 docs\/adr\/ 但缺少 adr-gate\.md/);
+  assert.match(r.stdout, /error\tskills\/badAdr\/SKILL\.md\t禁止引导写入独立 ADR/);
+  assert.match(r.stdout, /error\tskills\/badAdrEn\/SKILL\.md\t禁止引导写入独立 ADR/);
+  assert.match(r.stdout, /error\tskills\/badResearch\/SKILL\.md\t禁止引导写入仓内 docs\/research\//);
+  assert.match(r.stdout, /error\tdocs\/adr\t已弃用独立 docs\/adr\/ 目录/);
   assert.doesNotMatch(r.stdout, /skills\/good\/SKILL\.md/);
-  assert.match(r.stdout, /error\tdocs\/adr\/0001-a\.md\t缺少合法 Status:/);
-  assert.match(r.stdout, /error\tdocs\/adr\/0001-b\.md\tADR 编号重号 0001/);
-  assert.match(r.stdout, /error\tdocs\/adr\/0001-b\.md\t缺少合法 Status:/);
-  assert.doesNotMatch(r.stdout, /docs\/adr\/0002-ok\.md/);
 
-  fs.writeFileSync(path.join(root, "skills/bad/SKILL.md"), skill("bad", "- `docs/adr/`（先过 [adr-gate](../dimon-mode/references/adr-gate.md)）"));
-  fs.writeFileSync(path.join(adrDir, "0001-a.md"), "# A\n\nStatus: accepted\n");
-  fs.unlinkSync(path.join(adrDir, "0001-b.md"));
+  fs.writeFileSync(path.join(root, "skills/badAdr/SKILL.md"), skill("badAdr", "Record Design Rationale in the commit body."));
+  fs.writeFileSync(path.join(root, "skills/badAdrEn/SKILL.md"), skill("badAdrEn", "Never create ADR files."));
+  fs.writeFileSync(path.join(root, "skills/badResearch/SKILL.md"), skill("badResearch", "Keep research findings session-only."));
+  fs.rmSync(adrDir, { recursive: true, force: true });
   r = check(root);
   assert.equal(r.status, 0, r.stdout);
-});
-
-test("ADR 状态须独占一行且唯一", () => {
-  const root = suite({ own: skill("own") }, []);
-  const dir = path.join(root, "docs/adr");
-  fs.mkdirSync(dir, { recursive: true });
-  for (const status of ["superseded by anything", "accepted extra", "accepted\nStatus: rejected", "\naccepted"]) {
-    fs.writeFileSync(path.join(dir, "0001-example.md"), `Status: ${status}\n`);
-    assert.equal(check(root).status, 1, status);
-  }
 });
 
 test("Terminology Linting 拦住目标 Skill 正文中文与禁用中译词，豁免代码块/frontmatter/快照/豁免 Skill", () => {

@@ -74,6 +74,6 @@ When triggered non-blockingly by `to-spec` after `confirm` issues a dual-lock, i
   - Reusable component or Skill body
   - `DESIGN.md` "Visual & Interaction Constraints" section (never overwrite As-Built UI Baseline sections such as source coordinates, Design Tokens, or page routes)
   - `GLOSSARY.md` (confirmed new terms and Avoid boundaries)
-  - `docs/adr/` (non-default: propose only when mechanical gates and Skill edits cannot carry it and all conditions of the [ADR pre-gate](../dimon-mode/references/adr-gate.md) are met; never log retro play-by-plays)
+  - Commit-Level Rationale (irreducible Design Rationale tied to the implementing commit; never create standalone `docs/adr/` or `docs/research/` files)
 
 Exit criteria: return a concise list with no preamble—edited files with a one-line summary each; newly created Skills; filed Backlog items; each rejected finding with its reason.

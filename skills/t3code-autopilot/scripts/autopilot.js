@@ -315,7 +315,7 @@ function collectReviews(ledger, lane) {
     if (!axis || record?.lane !== leaf.id || record.axis !== axis || !record.head ||
         threads.has(leaf.thread_id) || record.changes?.length === 0 ||
         record.base !== scope.base || record.prior !== scope.prior) {
-      invalidReviews.push({ id: leaf.id, axis, file: leaf.result_file });
+      invalidReviews.push({ id: leaf.id, axis, file: leaf.result_file, legacy: !leaf.review_scope });
       continue;
     }
     threads.add(leaf.thread_id);

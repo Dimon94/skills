@@ -225,7 +225,9 @@ function standardsExemption(reason) {
 
 function receipts(gates, head, gaps) {
   const checks = [];
-  for (const name of ['E2E', 'ablation', 'full', 'Standards', 'Spec']) {
+  const hasVerifier = list(gates).some(gate => gate?.name === 'Verifier' && gate.base === head);
+  const required = hasVerifier ? ['E2E', 'ablation', 'full', 'Verifier'] : ['E2E', 'ablation', 'full', 'Standards', 'Spec'];
+  for (const name of required) {
     const matches = list(gates).filter(gate => gate?.name === name && gate.base === head);
     const [gate] = matches;
     // Standards 免查理由沿用 detail，审查出处由调度核对独立 Review lane。

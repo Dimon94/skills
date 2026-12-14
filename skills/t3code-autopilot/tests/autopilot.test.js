@@ -26,6 +26,7 @@ const ROLES = {
     'whole-change': {
       standards: { agent: 'claude', model: 'claude-sonnet-5-5', effort: 'high' },
       spec: { agent: 'antigravity', model: 'gemini-4-neon', effort: 'medium' },
+      verifier: { agent: 'codex', model: 'gpt-6.2-sol', effort: 'high' },
     },
   },
 };
@@ -34,7 +35,7 @@ const HEAD = 'a'.repeat(40);
 const ids = ['S1', 'S2', 'S3'];
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 const read = file => JSON.parse(fs.readFileSync(file));
-function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewThreads = {} } = {}) {
+function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewThreads = {}, axes = ['standards', 'spec'] } = {}) {
   const base = path.dirname(h.ledger);
   const plan = path.join(base, 'mmf.json');
   const compare = path.join(base, 'compare', 'plan.json');
@@ -46,7 +47,7 @@ function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewT
     : { mode: 'split', briefs: tickets.map(ticket => ({ ticket })) };
   write(plan, { input: { mmf: issue, dispatch } });
   const files = {}, prompts = {};
-  for (const axis of ['standards', 'spec']) {
+  for (const axis of axes) {
     const id = 'review-' + axis;
     const args = ['--stage', 'review', '--issue', issue, '--epic', h.deps.parentOf(issue) ?? issue];
     const p = h.runAs('mmf-2', 'plan', ...args, '--label', '独立审查', '--review-scope', 'whole-change', '--axis', axis).output;
@@ -2232,4 +2233,60 @@ test('S3 同轴连续两轮 block 后拒绝直接派第 3 轮，带 --premise-re
   const third = h.runAs('mmf-2', ...args, '--premise-reviewed').output;
   assert.match(third.review_prompt, /增量复审[\s\S]*"base":"h2"/);
   assert.match(third.review_prompt, /超出边界/);
+});
+
+test('旧账本无 review_scope 的历史 spec/standards 回执：当前头单轴 verifier 通过时放行，缺 verifier 或新版坏回执仍阻断', () => {
+  const h = startMmf();
+  const e = evidence(h, { axes: [] });
+  const ledger = read(h.ledger);
+  const legacyFile = (id) => `${path.resolve(h.ledger)}.${id}.json`;
+  for (const [id, axis, head, prior] of [
+    ['legacy-spec-1', 'spec', 'old-1', undefined],
+    ['legacy-standards-1', 'standards', 'old-1', { closed: 10, scope: 'legacy object prior' }],
+  ]) {
+    const file = legacyFile(id);
+    ledger.lanes[id] = {
+      id,
+      tag: 'Review',
+      stage: 'review',
+      status: 'done',
+      group_key: 'epic-725',
+      issue: 'DD-850',
+      thread_id: `thread-${id}`,
+      owner_thread: 'mmf-2',
+      created_at: '2026-12-12T16:33:40.000Z',
+      model_route: { key: `review.whole-change.${axis}` },
+      result_file: file,
+    };
+    write(file, {
+      lane: id,
+      axis,
+      head,
+      base: '1d8560aa7e4cd0bcf61906962ff0a5c9448eaa47',
+      ...(prior ? { prior } : {}),
+      outcome: 'block',
+      openFindings: 1,
+    });
+  }
+  write(h.ledger, ledger);
+
+  blocked(e.submit, 'review', 'review', /legacy-spec-1|verifier|spec/);
+
+  reviewRound(h, 'verifier-v1', 'verifier', { head: HEAD, outcome: 'pass', openFindings: 0 });
+  assert.equal(e.submit().stage, 'awaiting_merge');
+
+  const h2 = startMmf();
+  const e2 = evidence(h2, { axes: [] });
+  reviewRound(h2, 'verifier-v1', 'verifier', { head: HEAD, outcome: 'pass', openFindings: 0 });
+  const badFinish = h2.leaf('review', 'modern-spec-bad', 'spec');
+  write(`${path.resolve(h2.ledger)}.modern-spec-bad.json`, {
+    lane: 'modern-spec-bad',
+    axis: 'spec',
+    head: 'old-head',
+    base: 'unexpected-base',
+    outcome: 'pass',
+    openFindings: 0,
+  });
+  badFinish();
+  blocked(e2.submit, 'review', 'review', /modern-spec-bad 缺可核实/);
 });

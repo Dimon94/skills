@@ -54,3 +54,43 @@ test('Standards 免查须有 code-review 理由，Spec 一律不能免查', t =>
     assert.deepEqual(result.checks.find(g => g.name === 'Standards'), { name: 'Standards', status: 'n/a', source: 'receipt' });
   }
 });
+
+test('单轴 Verifier 回执通过时不强制要求 Standards/Spec，非法或缺失 Verifier 仍阻断', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'receipt-verifier-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  fs.writeFileSync(path.join(cwd, 'check.js'), 'console.log(JSON.stringify({scenario:"S1",cases:[{input:1,seen:1,ok:true}]}))');
+  git('add', 'check.js');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit', '-qm', '冻结入口');
+  const base = git('rev-parse', 'HEAD');
+  const scenario = { id: 'S1', seam: 'CLI', then: '读到 1', covers: ['T1'] };
+  const input = {
+    mmf: 'one', base, dispatch: { mode: 'waived', decision: '整体验收' }, evidence: [],
+    frozen: { at: base, sources: { 'check.js': git('rev-parse', 'HEAD:check.js') } },
+    scenarios: [scenario], scenarioChecks: [{ ...scenario, expected: scenario.then, effect: 'local',
+      check: ['node', 'check.js'], timeoutMs: 5000, sources: ['check.js'] }],
+  };
+  const run = gates => JSON.parse(spawnSync(process.execPath, [require.resolve('../scripts/implement.js')], {
+    cwd, input: JSON.stringify({ input, record: { gates } }), encoding: 'utf8',
+  }).stdout);
+
+  const baseGates = ['E2E', 'ablation', 'full'].map(name => ({ name, base, status: 'pass', detail: '检查通过' }));
+
+  const passed = run([...baseGates, { name: 'Verifier', base, status: 'pass', detail: '独立验真通过，0 P0/P1' }]);
+  assert.equal(passed.verdict, 'pass', JSON.stringify(passed));
+  assert.deepEqual(passed.checks.find(g => g.name === 'Verifier'), { name: 'Verifier', status: 'pass', source: 'receipt' });
+
+  for (const [label, extra] of [
+    ['Verifier 不可豁免', [{ name: 'Verifier', base, status: 'n/a', detail: 'code-review: no-risk | check.js | 跳过' }]],
+    ['Verifier 空 detail', [{ name: 'Verifier', base, status: 'pass', detail: '   ' }]],
+    ['Verifier 重复回执', [
+      { name: 'Verifier', base, status: 'pass', detail: '第一条' },
+      { name: 'Verifier', base, status: 'pass', detail: '第二条' },
+    ]],
+  ]) {
+    const failed = run([...baseGates, ...extra]);
+    assert.equal(failed.verdict, 'return', label);
+    assert.ok(failed.gaps.some(g => g.kind === 'gate' && g.actual.includes('Verifier')), label);
+  }
+});

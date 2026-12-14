@@ -733,9 +733,10 @@ function reviewBlocks(facts, add, submit) {
       }
     }
   }
-  for (const { id, axis, file } of facts.invalidReviews) {
-    // 老账本的外部报告没有正式结果路径，有当前轴的正式记录后即可接续。
-    if (!file && (!axis || reviews.some(record => record.axis === axis && record.head === treeHead))) continue;
+  const hasVerifier = verifierCurrent.length > 0;
+  for (const { id, axis, file, legacy } of facts.invalidReviews) {
+    const axisCovered = axis ? reviews.some(record => record.axis === axis && record.head === treeHead) : !file;
+    if ((!file || legacy) && (hasVerifier || axisCovered)) continue;
     const fix = file ? `由当前 head 的独立审查者补正 result_file ${shellArg(file, 'RESULT_FILE')}`
       : `为当前 head 登记独立 ${axis} Review lane，填写其 result_file`;
     add('review', `Review ${id} 缺可核实的结果文件`, 'review', `${fix}，再运行 ${submit}`);

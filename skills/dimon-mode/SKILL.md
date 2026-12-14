@@ -113,7 +113,7 @@ Done criteria: all 4 items have a conclusion or `n/a: <reason>`. For read-only t
 
 In T3 Code, generate `launch_args` per [t3code-autopilot model routing](../t3code-autopilot/SKILL.md#model-routing). Lanes already managed by the delivery-pipeline transport use that transport's launch entrypoint. In other hosts, read `~/.config/delivery-pipeline/model-roles.json` (maintained by `delivery-pipeline-setup`) fresh before every dispatch. Claude's `scripts/install-hooks.cjs` only provides configuration hints; callers must still pass the model.
 
-1. Classify: map the task to `work.<type>` using the Task Binding table in `delivery-pipeline`'s `references/frontier-lanes.md`; read-only research maps to `work.research`; reviews map to `review.<implementation|whole-change>.<standards|spec>`.
+1. Classify: map the task to `work.<type>` using the Task Binding table in `delivery-pipeline`'s `references/frontier-lanes.md`; read-only research maps to `work.research`; stronger-model second opinions (`advisor`) map to `work.advice`; reviews map to `review.<implementation|whole-change>.<standards|spec>`.
 2. Launch: use that entry's `{agent, model, effort}`. When `agent` matches the current session's harness, use the native Subagent tool and pass `model`; otherwise use the host's cross-provider delegation.
 3. Fallback: if launch fails or is unavailable, step through that entry's `fallbacks` (`candidates` for reviews) in order; exhausting the list counts as one failure — report and stop.
 4. Uncovered task types (e.g., file-location lookup, mechanical summarization): pick as needed and state what you chose and why in your reply.
@@ -165,6 +165,7 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | Live-process performance or failure forensics (diagnose only, do not fix) | Follow `playbooks/runtime-forensics.md` |
 | Existing profile, heap snapshot, or trace forensics (diagnose only, do not fix) | Follow `playbooks/trace-forensics.md` |
 | Define types, signatures, and module boundaries before coding | `architect` |
+| Consult a stronger or different read-only model before major decisions, when stuck, before declaring done, or for a second opinion | `advisor` (routes via `work.advice` in `delivery-pipeline-setup`) |
 | Contested architecture/implementation needing multi-model competition and Grafting the best solution | `arena` (user-invoked) |
 | Adversarial multi-perspective review (keep only runtime-proven counterexamples) | `interrogate` (user-invoked) |
 | Large migration, complex MMF execution, or long auditable task | `figure-it-out` (user-invoked; unified local execution engine after `to-spec` or standalone) |

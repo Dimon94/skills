@@ -38,6 +38,7 @@ const requiredChecks = require('./required-checks.js');
 const { standardsExemption } = require('../../implement/scripts/implement.js');
 const { extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const lanes = require('./lanes.js');
+const { normalizeLegacyLedger } = require('./legacy-ledger-acl.js');
 const dispatch = require('./dev-dispatch.js');
 const { resolveConfiguredRole, readConfiguredCatalog, configKey, dispatchModel } = require('./model-routing.js');
 const decisionsMod = require('./decisions.js');
@@ -768,7 +769,7 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
         [__filename, 'ack-stalled', '--ledger', ledgerPath, '--thread', threadId, '--receipts', JSON.stringify(receipts)], { env }),
     }).then((output) => ({ exitCode: output.exit, output }));
   }
-  const ledger = herdrLedger.loadLedger(ledgerPath, SESSION);
+  const ledger = normalizeLegacyLedger(herdrLedger.loadLedger(ledgerPath, SESSION));
   for (const lane of Object.values(ledger.lanes)) lanes.readWake(lane);
   if (command === 'sync-issue') {
     const issue = String(flags.issue || '').trim();

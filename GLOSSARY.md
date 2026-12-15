@@ -33,8 +33,8 @@
 - **Test Spec Index**：目标项目根 AGENTS.md 中以 `测试规范：` 开头的一行，列出该项目测试规范的仓内路径。
 - **Baseline Test Spec**：项目没有测试规范时，按其语言建档生成的最小测试规范。
 - **Epic**：一个 MMF 装不下的目标，由多个 MMF 组成。
-- **MMF**：Minimal Marketable Feature，最小可上线功能；验收、合入与上线的单位，对应一份 Spec、一个 MR、零到多张 ticket。
-- **Spec**：描述一个 MMF 的合同文档，写行为、状态与验收；它不是单位。
+- **MMF**：Minimal Marketable Feature，最小可上线功能；验收、合入与上线的唯一单位，同时承载其薄合同（AEL `.ael/` 或弹性合同）、一个 MR、零到多张 ticket。
+- **Spec**：已退役的历史称谓（原指 MMF 的重散文合同文档）；新链路统一以 **MMF** 合同与 `mmf_signoff` / `mmf-align` 表达，不再作为活跃编排词。
 - **ticket**：MR 分支内的执行单位；能独立检查，不要求能单独上线。
 - **Vertical Slice**：一种切法，不是层级；MMF 是 Epic 的垂直切片，ticket 是 MMF 的垂直切片。
 - **Contract Ticket**：MMF 拆票时第 1 波唯一的票，冻结 Interface 与共享写入目标，不实现行为。
@@ -166,12 +166,12 @@
 : _Avoid_: 大 Spec、史诗、阶段。
 
 **MMF**
-: Minimal Marketable Feature，最小可上线功能。它是验收、合入与上线的单位：一个 MMF 对应一份 Spec、一个 MR、N 张 ticket；一个上下文装得下时 N 为 0，不拆票。上限只由切分测试决定：存在一种切法让每半都能单独上线且单独有人用，它就是多个 MMF，回 `to-epic` 重切，不拆 MR；切不开就是一个 MMF，不论大小。规模用 token 尺看：MMF 的票数与拆分信号合计是重切信号，不设阈值。下限：整体自己都上不了线的需求不足一个 MMF，它是某个 MMF 里的 ticket。多个 MMF 共用的使能工作（如一次数据库迁移）单独上线没人用，作为结构票放进第一个用到它的 MMF。逐票合入 main 仅在显式获批的例外条件下允许。
-: _Avoid_: Increment、Feature、Spec（指单位时）、垂直切片（指单位时）、MVP。
+: Minimal Marketable Feature，最小可上线功能。它是验收、合入与上线的唯一单位，其契约以 AEL 薄合同（`.ael/changes/<mmf>.k`）或弹性合同直接承载于对应 Issue：一个 MMF 对应一个 MR、N 张 ticket；一个上下文装得下时 N 为 0，不拆票。上限只由切分测试决定：存在一种切法让每半都能单独上线且单独有人用，它就是多个 MMF，回 `to-epic` 重切，不拆 MR；切不开就是一个 MMF，不论大小。规模用 token 尺看：MMF 的票数与拆分信号合计是重切信号，不设阈值。下限：整体自己都上不了线的需求不足一个 MMF，它是某个 MMF 里的 ticket。多个 MMF 共用的使能工作（如一次数据库迁移）单独上线没人用，作为结构票放进第一个用到它的 MMF。逐票合入 main 仅在显式获批的例外条件下允许。owner 是 repo://skills/to-mmf/SKILL.md。
+: _Avoid_: Increment、Feature、Spec（含 `spec_signoff`、`spec-align`、`spec-preview`）、垂直切片（指单位时）、MVP。
 
 **Spec**
-: 描述一个 MMF 的合同文档，写行为、状态与验收。它不是单位：计数、合入与上线都按 MMF 算。owner 是 repo://skills/to-mmf/SKILL.md。
-: _Avoid_: Spec 候选、一 Spec 一 MR（都把 Spec 当单位）。
+: 已退役的历史称谓（原指重散文 9 节合同文档及 `spec-preview` 双锁流程）。保留词条仅用于读懂历史提交与存量 Issue；活跃编排、门禁与新 Skill 统一使用 **MMF** 合同与 `mmf_signoff` / `mmf-align`。
+: _Avoid_: `spec_signoff`、`spec-align`、`spec-preview`、Spec 候选、一 Spec 一 MR。
 
 **ticket**
 : MR 分支内的执行单位。它能独立检查，不要求能单独上线，默认不单独合入 main。拆票时每票的 token 估算叫拆分信号：超过拆分线（如 100k）就去找验收边界拆票，它不约束执行。

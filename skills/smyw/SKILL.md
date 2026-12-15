@@ -7,12 +7,12 @@ metadata:
 
 # smyw — Three-Adapter Zero-Ceremony Visual & Decision Review Shell
 
-`smyw` decouples from heavy `plan.json` and dual-lock coupling (ADR 0026) to host three zero-ceremony human visual/decision review sources while preserving the legacy `plan.json` / `spec-preview` compatibility adapter. All four inputs share the same point-and-annotate UI, Markdown audit export, and confirmation workflow:
+`smyw` hosts three zero-ceremony human visual/decision review sources sharing the same point-and-annotate UI, Markdown audit export, and confirmation workflow (plus a standalone manual `plan.json` reverse-proxy mode outside MMF delivery gates):
 
 1. **UI Prototype (`prototype` adapter)**: Mounts a `prototype/UI.md` scratch directory or HTML file (including `moodboard.html`, `index.html`, and `?variant=` side-by-side variants), supports DOM point-and-annotate, auto-increments version on HTML content changes (or honors `<meta name="smyw-version" content="N">`), and automatically freezes `.live-inbox/visual-baseline-v<N>.json` upon plan confirmation.
 2. **`/statechart` Statecharts & Decision Tables (`statechart` adapter)**: Mounts a directory containing `.mmd`, `report.md`, and `decision-table.md` (or a standalone `.mmd` file), projecting Violation Overlays (`breaks` / `mayBreak` / `repeats`), Counterexample Traces, and row-level Decision Table annotations.
 3. **Morning Decision Audit (`audit` adapter)**: Mounts `decisions.tsv` (and optional `Attention.md`), rendering `Attention` exception digests and expandable per-row evidence pointers (read-only within the same directory), with row-level annotation and export.
-4. **Same-Origin Reverse Proxy + Patch Compatibility Mode (`plan` adapter)**: Given a `plan.json` or directory containing one, retains full `spec-preview` dual-lock and live-page incremental patch comparison.
+4. **Standalone Same-Origin Reverse Proxy (`plan` adapter, manual only)**: Given a `plan.json`, overlays live-page incremental patches for ad-hoc UI reviews outside the MMF delivery gate.
 
 Do not send non-visual artifacts (pure CLI tools, backend scripts, benchmarks) to `smyw`.
 

@@ -647,7 +647,7 @@ test('Mistake Class 2: UI: none 的 AEL thin MMF 支持 --no-preview 签核并�
       m1: {
         id: 'm1', issue: 'JB-960', group_key: 'epic:JB-959', stage: 'mmf', launch: 'top', tag: 'M1',
         thread_id: 'thread-m1', owner_thread: 'coord-1', status: 'active',
-        spec_signoff: { status: 'required', preview: null, decisions: [] },
+        mmf_signoff: { status: 'required', preview: null, decisions: [] },
         proxy_decisions: [], wake: { event_seq: 0, acked_seq: 0, pending_handoff: null, stalled_reported_at: null },
         updated_at: '2026-12-15T00:00:00Z',
       },
@@ -656,20 +656,20 @@ test('Mistake Class 2: UI: none 的 AEL thin MMF 支持 --no-preview 签核并�
 
   // 未传 --preview 也未传 --no-preview 必须 fail-close
   assert.throws(
-    () => lanes.escalateLanePolicy(ledger, 'm1', { kind: 'spec_signoff', 'no-proxy-decisions': true, reason: '对齐完成' }),
+    () => lanes.escalateLanePolicy(ledger, 'm1', { kind: 'mmf_signoff', 'no-proxy-decisions': true, reason: '对齐完成' }),
     /--preview|--no-preview/,
   );
 
   // 显式传 --no-preview 放行 UI: none 的 AEL thin MMF 签核
   lanes.escalateLanePolicy(ledger, 'm1', {
-    kind: 'spec_signoff', 'no-preview': true, 'no-proxy-decisions': true, reason: 'AEL thin MMF (UI: none) 已对齐 Epic',
+    kind: 'mmf_signoff', 'no-preview': true, 'no-proxy-decisions': true, reason: 'AEL thin MMF (UI: none) 已对齐 Epic',
   });
-  assert.equal(ledger.lanes.m1.spec_signoff.status, 'pending');
-  assert.equal(ledger.lanes.m1.spec_signoff.preview, null);
-  assert.equal(ledger.lanes.m1.spec_signoff.no_preview, true);
+  assert.equal(ledger.lanes.m1.mmf_signoff.status, 'pending');
+  assert.equal(ledger.lanes.m1.mmf_signoff.preview, null);
+  assert.equal(ledger.lanes.m1.mmf_signoff.no_preview, true);
 
   lanes.resolveLanePolicy(ledger, 'm1');
-  assert.equal(ledger.lanes.m1.spec_signoff.status, 'approved');
+  assert.equal(ledger.lanes.m1.mmf_signoff.status, 'approved');
   const parsed = parseDispatch(ledger, ledger.lanes.m1, { spec: 'JB-960', waves: '[["JB-960"]]' }, () => []);
   assert.equal(parsed.spec, 'JB-960');
 

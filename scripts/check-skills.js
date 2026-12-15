@@ -14,7 +14,7 @@
 //   FAIL: 自有 Skill 目录存在第二份说明 README.md → error（唯一公开合同是 SKILL.md）
 //   FAIL: 自有 Skill 引导写 ADR 或写入 docs/research/ → error（独立 ADR 与仓内静态调研已弃用）
 //   FAIL: 仓库存在已弃用的 docs/adr/ 目录 → error
-//   FAIL: 编排 Skill/脚本残留旧双轴 `--axis <standards|spec>`（缺 `verifier`）或无条件 `经 smyw 打开 Spec 预览` → error
+//   FAIL: 编排 Skill/脚本残留旧双轴 `--axis <standards|spec>`（缺 `verifier`）、无条件 `经 smyw 打开 Spec 预览`、旧 `spec_signoff`/`spec-align` 或退役的 `spec-preview` 双锁流程 → error
 //   FAIL: 非上游快照的 AGENTS.md 缺少内容为 `@AGENTS.md` 的同目录 CLAUDE.md → error
 //   FAIL: 根 AGENTS.md 的 `repo://` 指针指向不存在路径 → error
 //   FAIL: 非快照、非豁免 Skill 正文含中文叙述（frontmatter / 代码块 / inline code 外）或命中 termbase.json 无歧义 avoid 词 → error
@@ -257,6 +257,41 @@ function checkAutopilotContractAlignment(report) {
     const text = fs.readFileSync(lanesScript, "utf8");
     if (/经 smyw 打开 Spec 预览/.test(text)) {
       report("error", "skills/t3code-autopilot/scripts/lanes.js", "topCallbackPrompt 残留无条件 `经 smyw 打开 Spec 预览`；须区分 AEL/UI: none 与含 UI 变更路径");
+    }
+  }
+  const canonicalMmfTargets = [
+    "t3code-autopilot/SKILL.md",
+    "t3code-autopilot/scripts/lanes.js",
+    "t3code-autopilot/scripts/dev-dispatch.js",
+    "t3code-autopilot/scripts/autopilot.js",
+    "to-mmf/SKILL.md",
+  ];
+  for (const rel of canonicalMmfTargets) {
+    const full = path.join(skillsDir, rel);
+    if (!fs.existsSync(full)) continue;
+    const text = fs.readFileSync(full, "utf8");
+    const hit = /\b(?:spec_signoff|spec_align|spec-align)\b/.exec(text);
+    if (hit) {
+      report("error", `skills/${rel}`, `残留已退役旧词 \`${hit[0]}\`；统一改用 mmf_signoff / mmf_align / mmf-align（历史账本映射仅限 legacy-ledger-acl.js）`);
+    }
+  }
+  const retiredDualLockTargets = [
+    "to-mmf/SKILL.md",
+    "to-tickets/SKILL.md",
+    "t3code-autopilot/SKILL.md",
+    "herdr-autopilot/SKILL.md",
+    "retro/SKILL.md",
+    "correct/SKILL.md",
+    "smyw/SKILL.md",
+    "git-rebase-main/references/closeout.md",
+  ];
+  for (const rel of retiredDualLockTargets) {
+    const full = path.join(skillsDir, rel);
+    if (!fs.existsSync(full)) continue;
+    const text = fs.readFileSync(full, "utf8");
+    const hit = /(?:compatibility\s+dual-lock|spec-preview\s+(?:confirm|changes|compare|corpus|delta|rekey)|spec-preview\/(?:SKILL\.md#changes|spec-preview\.mjs))/i.exec(text);
+    if (hit) {
+      report("error", `skills/${rel}`, `残留已退役的 spec-preview 双锁引导「${hit[0]}」；交付链路统一走 AEL/Elastic MMF + smyw 零仪式人审`);
     }
   }
 }

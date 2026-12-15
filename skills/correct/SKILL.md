@@ -35,9 +35,9 @@ Fix the most frequent classes first, one isolated change per class. Prove each n
 
 Make changes in the project's Task Worktree; commit per project rules only when the user explicitly asks.
 
-### Replay Proof on Codified Rules (Test Fixtures, AEL, or Preview Corpus)
+### Replay Proof on Codified Rules (Test Fixtures or AEL)
 
-For rules approved for codification as mechanical gates (`--check`, lint, `ael check`, or test), prove both sides before declaring completion: replay the past mistake against a minimal failing test fixture or `.ael/` violation to prove non-zero exit (red), then confirm the fixed state exits 0 (green). Under legacy `spec-preview corpus` confirmation-gate codification, replay against the archived prior draft (`plan-v1.json` / `spec-draft-v1.md`) red and confirmed archive (`plan-v<N>.json` / `spec-draft-v<N>.md`) green. Do not declare codification complete if either side of the proof is missing.
+For rules approved for codification as mechanical gates (`--check`, lint, `ael check`, or test), prove both sides before declaring completion: replay the past mistake against a minimal failing test fixture or `.ael/` violation to prove non-zero exit (red), then confirm the fixed state exits 0 (green). Do not declare codification complete if either side of the proof is missing.
 
 Done criteria: every fixed class has run output proving the past mistake fails the check.
 

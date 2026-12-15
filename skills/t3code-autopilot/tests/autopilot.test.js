@@ -143,7 +143,7 @@ function subThread(parent, gid, title, extra = {}) {
 }
 
 function approveSpecSignoff(h, laneId = 'm2') {
-  h.run('escalate', '--id', laneId, '--kind', 'spec_signoff', '--preview', 'http://127.0.0.1:4321', '--no-proxy-decisions', '--reason', 'Spec 已对齐 Epic');
+  h.run('escalate', '--id', laneId, '--kind', 'mmf_signoff', '--preview', 'http://127.0.0.1:4321', '--no-proxy-decisions', '--reason', 'Spec 已对齐 Epic');
   h.run('resolve', '--id', laneId);
 }
 
@@ -1001,8 +1001,8 @@ test('S6 分诊、终审待办、重复巡检、解除与收口只有首次升�
   assert.equal(h.run('poll').output.needs_attention[0].event_seq, 1);
   h.run('record-reply', '--id', 'm2', '--note', '确认进入终审');
   assert.deepEqual(h.calls.notifications, []);
-  h.runAs('mmf-2', 'handoff', '--reason', 'spec_signoff', '--summary', '预览已就绪', '--preview', preview);
-  const escalate = () => h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--preview', preview,
+  h.runAs('mmf-2', 'handoff', '--reason', 'mmf_signoff', '--summary', '预览已就绪', '--preview', preview);
+  const escalate = () => h.run('escalate', '--id', 'm2', '--kind', 'mmf_signoff', '--preview', preview,
     '--no-proxy-decisions', '--reason', '终审');
   h.deps.notifyHuman = (message, title) => {
     const lane = h.run('list').output.lanes[0];
@@ -1017,7 +1017,7 @@ test('S6 分诊、终审待办、重复巡检、解除与收口只有首次升�
     assert.equal(out.status, 'quiet');
     assert.deepEqual(out.escalated, [{
       lane_id: 'm2', issue: 'DD-778', stage: 'mmf', launch: 'top', thread_id: 'mmf-2',
-      kind: 'spec_signoff', reason: '终审', preview, decisions: [],
+      kind: 'mmf_signoff', reason: '终审', preview, decisions: [],
     }]);
   }
   assert.equal(h.run('resolve', '--id', 'm2').output.status, 'active');
@@ -1038,13 +1038,13 @@ test('S6 分诊、终审待办、重复巡检、解除与收口只有首次升�
   assert.equal(h.calls.notifications.length, 1);
   const [[message, title]] = h.calls.notifications;
   assert.match(title, /t3code-autopilot/);
-  for (const expected of ['m2', 'spec_signoff', '终审', preview]) assert.ok(message.includes(expected));
+  for (const expected of ['m2', 'mmf_signoff', '终审', preview]) assert.ok(message.includes(expected));
 });
 
 test('S6 仅五类强制升级可通知，换类各一次，熔断后同类升级不重复', () => {
   const h = harness();
   planAndRegisterMmf(h);
-  const kinds = ['scope_drift', 'irreversible', 'merge_signoff', 'spec_signoff', 'circuit_breaker'];
+  const kinds = ['scope_drift', 'irreversible', 'merge_signoff', 'mmf_signoff', 'circuit_breaker'];
   for (const kind of kinds) {
     const args = ['escalate', '--id', 'm2', '--kind', kind, '--reason', '需要裁决',
       '--preview', 'http://127.0.0.1:4321', '--no-proxy-decisions'];
@@ -1101,7 +1101,7 @@ test('MMF 按真实子票核对开发派发，漏派、只读审查和其他 MMF
   h.deps.childIssues = () => ['DD-785', 'DD-786'];
   assert.equal(h.run('poll').output.dispatch_diagnostics[0].dispatch_needed, true);
   const wave = (...waves) => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify(waves));
-  assert.throws(() => wave(['DD-785'], ['DD-786']), /spec_signoff/);
+  assert.throws(() => wave(['DD-785'], ['DD-786']), /mmf_signoff/);
   approveSpecSignoff(h, 'm2');
   const close = (stage) => h.run('set-stage', '--id', 'm2', '--stage', stage);
   assert.throws(() => close('awaiting_merge'), /dispatch/);
@@ -1764,7 +1764,7 @@ test('S2 旧锁单跑 check-tickets 通过，开工仍拒旧锁、漏票、无�
   h.deps.childIssues = children;
   const dispatch = (waves = [['DD-851', 'DD-852']]) => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-850', '--waves', JSON.stringify(waves));
   const beforeSignoff = readText(h.ledger);
-  blocked(() => dispatch(), 'dispatch', 'mmf', /spec_signoff/);
+  blocked(() => dispatch(), 'dispatch', 'mmf', /mmf_signoff/);
   assert.equal(readText(h.ledger), beforeSignoff);
   approveSpecSignoff(h);
   const before = readText(h.ledger);
@@ -2062,7 +2062,7 @@ if (process.env.DD851_V4_ARCHIVE) test('S11 DD-851 v4 用真实免拆确认和 M
     planDigest: result.planDigest, scenarios: result.scenarios.map(s => s.id), stage: submission.stage }));
 });
 
-test('Escalation Policy 强制 --kind 分类；spec_signoff 要求预览地址与代决摘要，且阻断未放行的 dispatch', () => {
+test('Escalation Policy 强制 --kind 分类；mmf_signoff 要求预览地址与代决摘要，且阻断未放行的 dispatch', () => {
   const h = harness();
   planAndRegisterMmf(h);
 
@@ -2070,29 +2070,29 @@ test('Escalation Policy 强制 --kind 分类；spec_signoff 要求预览地址�
   assert.throws(() => h.run('escalate', '--id', 'm2', '--kind', 'reversible', '--reason', '可逆细节'), /--kind/);
 
   assert.throws(
-    () => h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--reason', '对齐完成'),
+    () => h.run('escalate', '--id', 'm2', '--kind', 'mmf_signoff', '--reason', '对齐完成'),
     /--preview/,
   );
   assert.throws(
-    () => h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--preview', 'http://127.0.0.1:4321', '--reason', '对齐完成'),
+    () => h.run('escalate', '--id', 'm2', '--kind', 'mmf_signoff', '--preview', 'http://127.0.0.1:4321', '--reason', '对齐完成'),
     /代决摘要/,
   );
 
-  const r1 = h.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v1', '--decision', '采用深 Module 收敛状态', '--note', '补齐 R1');
+  const r1 = h.run('record-reply', '--id', 'm2', '--mode', 'mmf-align', '--progress', 'v1', '--decision', '采用深 Module 收敛状态', '--note', '补齐 R1');
   assert.equal(r1.exitCode, 0);
   assert.equal(r1.output.proxy_decisions_count, 1);
 
-  const esc = h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--preview', 'http://127.0.0.1:4321', '--reason', 'Spec 已对齐 Epic');
+  const esc = h.run('escalate', '--id', 'm2', '--kind', 'mmf_signoff', '--preview', 'http://127.0.0.1:4321', '--reason', 'Spec 已对齐 Epic');
   assert.equal(esc.exitCode, 0);
-  assert.equal(esc.output.escalated_kind, 'spec_signoff');
-  assert.deepEqual(esc.output.spec_signoff.decisions, ['采用深 Module 收敛状态']);
+  assert.equal(esc.output.escalated_kind, 'mmf_signoff');
+  assert.deepEqual(esc.output.mmf_signoff.decisions, ['采用深 Module 收敛状态']);
 
   const polled = h.run('poll', '--full').output;
-  assert.equal(polled.escalated[0].kind, 'spec_signoff');
+  assert.equal(polled.escalated[0].kind, 'mmf_signoff');
   assert.equal(polled.escalated[0].preview, 'http://127.0.0.1:4321');
   assert.deepEqual(polled.escalated[0].decisions, ['采用深 Module 收敛状态']);
 
-  assert.throws(() => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']])), /spec_signoff/);
+  assert.throws(() => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']])), /mmf_signoff/);
 
   h.run('resolve', '--id', 'm2');
   const dispatched = h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']]));
@@ -2105,31 +2105,31 @@ test('Spec 对齐循环支持 6 轮有进展迭代不误熔断，第 7 轮或连
   planAndRegisterMmf(h);
 
   for (let i = 1; i <= 6; i += 1) {
-    const res = h.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', `v${i}`, '--note', `对齐第 ${i} 轮`);
+    const res = h.run('record-reply', '--id', 'm2', '--mode', 'mmf-align', '--progress', `v${i}`, '--note', `对齐第 ${i} 轮`);
     assert.equal(res.exitCode, 0);
-    assert.equal(res.output.spec_align_replies, i);
+    assert.equal(res.output.mmf_align_replies, i);
   }
-  const overLimit = h.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v7', '--note', '第 7 轮');
+  const overLimit = h.run('record-reply', '--id', 'm2', '--mode', 'mmf-align', '--progress', 'v7', '--note', '第 7 轮');
   assert.equal(overLimit.exitCode, 2);
   assert.equal(overLimit.output.reason, 'circuit_breaker');
   assert.equal(overLimit.output.escalated_kind, 'circuit_breaker');
 
   const h2 = harness();
   planAndRegisterMmf(h2);
-  assert.equal(h2.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v1', '--note', '首轮').exitCode, 0);
-  assert.equal(h2.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v1', '--note', '无变化1').exitCode, 0);
-  const stalled = h2.run('record-reply', '--id', 'm2', '--mode', 'spec-align', '--progress', 'v1', '--note', '无变化2');
+  assert.equal(h2.run('record-reply', '--id', 'm2', '--mode', 'mmf-align', '--progress', 'v1', '--note', '首轮').exitCode, 0);
+  assert.equal(h2.run('record-reply', '--id', 'm2', '--mode', 'mmf-align', '--progress', 'v1', '--note', '无变化1').exitCode, 0);
+  const stalled = h2.run('record-reply', '--id', 'm2', '--mode', 'mmf-align', '--progress', 'v1', '--note', '无变化2');
   assert.equal(stalled.exitCode, 2);
   assert.equal(stalled.output.reason, 'circuit_breaker');
   assert.equal(stalled.output.stall_count, 2);
 });
 
-test('旧格式 ledger.json（无 spec_signoff / spec_align 字段）保持向后兼容', () => {
+test('旧格式 ledger.json（无 mmf_signoff / mmf_align 字段）保持向后兼容', () => {
   const h = harness();
   planAndRegisterMmf(h);
   const raw = JSON.parse(fs.readFileSync(h.ledger, 'utf8'));
-  delete raw.lanes.m2.spec_signoff;
-  delete raw.lanes.m2.spec_align;
+  delete raw.lanes.m2.mmf_signoff;
+  delete raw.lanes.m2.mmf_align;
   delete raw.lanes.m2.proxy_decisions;
   delete raw.lanes.m2.escalated_kind;
   fs.writeFileSync(h.ledger, JSON.stringify(raw, null, 2));
@@ -2140,7 +2140,7 @@ test('旧格式 ledger.json（无 spec_signoff / spec_align 字段）保持向�
   assert.deepEqual(dispatched.output.missing_dev, ['DD-778']);
 });
 
-test('独立 MMF（--epic 与 --issue 相同）在 spec_signoff 放行后可直接 dispatch 自身 Spec 与原生子票', () => {
+test('独立 MMF（--epic 与 --issue 相同）在 mmf_signoff 放行后可直接 dispatch 自身 Spec 与原生子票', () => {
   const h = harness();
   h.deps.parentOf = () => null;
   planAndRegisterMmf(h, { id: 'm862', issue: 'DD-862', threadId: 'mmf-standalone', seq: '1' });
@@ -2349,12 +2349,12 @@ test('旧账本无 review_scope 的历史 spec/standards 回执：当前头单�
   blocked(e2.submit, 'review', 'review', /modern-spec-bad 缺可核实/);
 });
 
-test('spec_signoff 升级后子 MMF 收到人工确认可通过 handoff 唤醒总控，resolve 后消费水位且不破坏 scope_drift 禁交接', () => {
+test('mmf_signoff 升级后子 MMF 收到人工确认可通过 handoff 唤醒总控，resolve 后消费水位且不破坏 scope_drift 禁交接', () => {
   const h = harness();
   planAndRegisterMmf(h);
   const preview = 'http://127.0.0.1:4321';
-  h.runAs('mmf-2', 'handoff', '--reason', 'spec_signoff', '--summary', '预览已就绪', '--preview', preview);
-  h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--preview', preview, '--no-proxy-decisions', '--reason', '等待终审');
+  h.runAs('mmf-2', 'handoff', '--reason', 'mmf_signoff', '--summary', '预览已就绪', '--preview', preview);
+  h.run('escalate', '--id', 'm2', '--kind', 'mmf_signoff', '--preview', preview, '--no-proxy-decisions', '--reason', '等待终审');
 
   // 尚未有新交接时保持静默（仅在 escalated 卡片出现，不进 needs_attention / stalled）
   const before = h.run('poll').output;
@@ -2362,22 +2362,22 @@ test('spec_signoff 升级后子 MMF 收到人工确认可通过 handoff 唤醒�
   assert.deepEqual(before.needs_attention, []);
 
   // 用户在 MMF 线程直接确认后，MMF 必须能 handoff 唤醒总控，但账本仍保持 escalated / pending 直到总控 resolve
-  const handed = h.runAs('mmf-2', 'handoff', '--reason', 'spec_signoff', '--summary', '用户已在 MMF 线程确认 v1，请 resolve').output;
+  const handed = h.runAs('mmf-2', 'handoff', '--reason', 'mmf_signoff', '--summary', '用户已在 MMF 线程确认 v1，请 resolve').output;
   assert.equal(handed.event_seq, 2);
   const afterHandoff = h.run('poll').output;
   assert.equal(afterHandoff.needs_attention.length, 1);
   assert.equal(afterHandoff.needs_attention[0].lane_id, 'm2');
   assert.equal(afterHandoff.needs_attention[0].event_seq, 2);
   assert.equal(afterHandoff.escalated.length, 1);
-  assert.throws(() => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']])), /spec_signoff/);
+  assert.throws(() => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']])), /mmf_signoff/);
 
-  // 总控核验后执行 resolve，消费 handoff 水位并放行 spec_signoff
+  // 总控核验后执行 resolve，消费 handoff 水位并放行 mmf_signoff
   h.run('resolve', '--id', 'm2');
   const afterResolve = h.run('poll').output;
   assert.deepEqual(afterResolve.needs_attention, []);
   assert.deepEqual(afterResolve.escalated, []);
   const lane = h.run('list').output.lanes.find((l) => l.id === 'm2');
-  assert.equal(lane.spec_signoff.status, 'approved');
+  assert.equal(lane.mmf_signoff.status, 'approved');
   assert.equal(lane.wake.acked_seq, 2);
   assert.equal(lane.wake.pending_handoff, null);
 });
@@ -2431,4 +2431,34 @@ test('AEL 薄合同即使混带旧 Preview 双锁行，collectSpecChain 仍走 A
   assert.equal(out.ael, '.ael/changes/mmf-1.k');
   assert.equal(out.hasUi, true);
   assert.deepEqual(out.waves, [['JB-962'], ['JB-963']]);
+});
+
+test('ACL: 历史 ledger.json 含旧 spec_signoff / spec_align 字段时无损归一化并可正常 poll 与 resolve', () => {
+  const h = harness();
+  planAndRegisterMmf(h);
+  const raw = read(h.ledger);
+  const lane = raw.lanes.m2;
+  delete lane.mmf_signoff;
+  delete lane.mmf_align;
+  lane.status = 'escalated';
+  lane.escalated_kind = 'spec_signoff';
+  lane.escalated_reason = '历史在途账本';
+  lane.spec_signoff = { status: 'pending', preview: 'http://127.0.0.1:50254/__smyw/', decisions: ['d1'], requested_at: '2026-12-15T05:45:27.747Z' };
+  lane.spec_align = { replies: 1, max_replies: 6, stall_count: 1, max_stalls: 2, last_progress: 'v1' };
+  lane.proxy_decisions = [{ round: 1, mode: 'spec-align', decision: 'd1', note: null, at: '2026-12-15T05:41:18.240Z' }];
+  write(h.ledger, raw);
+
+  const polled = h.run('poll').output;
+  assert.equal(polled.escalated.length, 1);
+  assert.equal(polled.escalated[0].kind, 'mmf_signoff');
+  assert.equal(polled.escalated[0].preview, 'http://127.0.0.1:50254/__smyw/');
+
+  h.run('resolve', '--id', 'm2');
+  const resolved = h.run('list').output.lanes.find((l) => l.id === 'm2');
+  assert.equal(resolved.status, 'active');
+  assert.equal(resolved.mmf_signoff.status, 'approved');
+  assert.equal(resolved.mmf_align.stall_count, 0);
+  assert.equal(resolved.proxy_decisions[0].mode, 'mmf-align');
+  assert.equal('spec_signoff' in resolved, false);
+  assert.equal('spec_align' in resolved, false);
 });

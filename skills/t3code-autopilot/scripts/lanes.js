@@ -33,17 +33,17 @@ const MAX_GROUP_COLS = 24;
 const MAX_TITLE_COLS = 28;
 const DEFAULT_STALL_MINUTES = 20;
 const MAX_REPLIES = 3;
-const MAX_SPEC_ALIGN_REPLIES = 6;
-const MAX_SPEC_ALIGN_STALLS = 2;
+const MAX_MMF_ALIGN_REPLIES = 6;
+const MAX_MMF_ALIGN_STALLS = 2;
 const ESCALATION_KINDS = new Set([
   'irreversible',
   'scope_drift',
-  'spec_signoff',
+  'mmf_signoff',
   'merge_signoff',
   'circuit_breaker',
 ]);
 const PREVIEW_URL_RE = /^https?:\/\/\S+$/;
-const HANDOFF_REASONS = new Set(['coordinator-review', 'spec_signoff', 'awaiting_merge', 'done', 'blocked']);
+const HANDOFF_REASONS = new Set(['coordinator-review', 'mmf_signoff', 'awaiting_merge', 'done', 'blocked']);
 const IDLE = new Set(['idle', 'waiting', 'completed', 'failed', 'interrupted', 'cancelled', 'rolled_back']);
 const TERMINAL_STAGES = new Set(['awaiting_merge', 'merge_confirmed', 'done']);
 const GROUP_PREFIX = { map: 'Map', epic: 'Epic', fix: 'Fix' };
@@ -182,7 +182,7 @@ function topCallbackPrompt(owner, stage) {
   const base = `需要父总控 "${owner}" 裁决、终审或收口时，在本线程执行 ${HANDOFF_COMMAND} <${[...HANDOFF_REASONS].join('|')}> --summary "<一句话>" [--preview <smyw URL>]，由哨兵送达。等待自己的下级时保持静默。仅通过账本交接向父总控回报。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 spec_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后跑独立 verifier 验真（Verifiable Attestation）并按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），用 awaiting_merge 交接。总控送审并经 smyw 人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
+    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 mmf_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后跑独立 verifier 验真（Verifiable Attestation）并按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），用 awaiting_merge 交接。总控送审并经 smyw 人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
   }
   return base + routing;
 }
@@ -294,10 +294,10 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
     status: 'active',
     consecutive_replies: 0,
     max_consecutive_replies: MAX_REPLIES,
-    spec_align: isMmf({ tag })
-      ? { replies: 0, max_replies: MAX_SPEC_ALIGN_REPLIES, stall_count: 0, max_stalls: MAX_SPEC_ALIGN_STALLS, last_progress: null }
+    mmf_align: isMmf({ tag })
+      ? { replies: 0, max_replies: MAX_MMF_ALIGN_REPLIES, stall_count: 0, max_stalls: MAX_MMF_ALIGN_STALLS, last_progress: null }
       : null,
-    spec_signoff: isMmf({ tag }) ? { status: 'required', preview: null, decisions: [] } : null,
+    mmf_signoff: isMmf({ tag }) ? { status: 'required', preview: null, decisions: [] } : null,
     proxy_decisions: [],
     escalated_kind: null,
     escalated_reason: null,
@@ -338,7 +338,7 @@ function readWake(lane) {
   return wake;
 }
 
-const SIGNOFF_ESCALATIONS = new Set(['spec_signoff', 'merge_signoff']);
+const SIGNOFF_ESCALATIONS = new Set(['mmf_signoff', 'merge_signoff']);
 
 function isSignoffEscalated(lane) {
   return lane.status === 'escalated' && isMmf(lane) && SIGNOFF_ESCALATIONS.has(lane.escalated_kind);
@@ -412,8 +412,8 @@ function appendProxyDecision(lane, { mode, round, decision, note, now }) {
 function recordLaneReply(ledger, id, flags = {}) {
   const lane = herdrLedger.requireLane(ledger, id);
   const mode = String(flags.mode || 'ops').trim();
-  if (mode !== 'ops' && mode !== 'spec-align') {
-    throw new Error(`无效 --mode "${mode}"；允许值：<ops|spec-align>`);
+  if (mode !== 'ops' && mode !== 'mmf-align') {
+    throw new Error(`无效 --mode "${mode}"；允许值：<ops|mmf-align>`);
   }
   if (lane.status === 'done') throw new Error(`lane "${id}" 已收口，无法继续分诊`);
   ackHandoff(ledger, id);
@@ -428,14 +428,14 @@ function recordLaneReply(ledger, id, flags = {}) {
   if (lane.status === 'escalated') {
     return { allowed: false, reason: 'already_escalated', lane_id: id, escalated_kind: lane.escalated_kind || null, escalated_reason: lane.escalated_reason };
   }
-  const align = lane.spec_align || {
+  const align = lane.mmf_align || {
     replies: 0,
-    max_replies: MAX_SPEC_ALIGN_REPLIES,
+    max_replies: MAX_MMF_ALIGN_REPLIES,
     stall_count: 0,
-    max_stalls: MAX_SPEC_ALIGN_STALLS,
+    max_stalls: MAX_MMF_ALIGN_STALLS,
     last_progress: null,
   };
-  lane.spec_align = align;
+  lane.mmf_align = align;
   const nextReplies = align.replies + 1;
   const progress = flags.progress !== undefined && flags.progress !== true ? String(flags.progress).trim() : null;
   const stalled = flags.stalled === true || (progress !== null && align.last_progress !== null && progress === align.last_progress);
@@ -443,14 +443,14 @@ function recordLaneReply(ledger, id, flags = {}) {
   if (nextStalls >= align.max_stalls) {
     lane.status = 'escalated';
     lane.escalated_kind = 'circuit_breaker';
-    lane.escalated_reason = `spec_align_stalled: ${nextStalls} consecutive rounds without progress`;
+    lane.escalated_reason = `mmf_align_stalled: ${nextStalls} consecutive rounds without progress`;
     lane.updated_at = now;
     return {
       allowed: false,
       reason: 'circuit_breaker',
       lane_id: id,
       mode,
-      spec_align_replies: align.replies,
+      mmf_align_replies: align.replies,
       stall_count: nextStalls,
       escalated_kind: lane.escalated_kind,
       escalated_reason: lane.escalated_reason,
@@ -459,15 +459,15 @@ function recordLaneReply(ledger, id, flags = {}) {
   if (nextReplies > align.max_replies) {
     lane.status = 'escalated';
     lane.escalated_kind = 'circuit_breaker';
-    lane.escalated_reason = `spec_align_limit: exceeded ${align.max_replies} spec alignment rounds`;
+    lane.escalated_reason = `mmf_align_limit: exceeded ${align.max_replies} spec alignment rounds`;
     lane.updated_at = now;
     return {
       allowed: false,
       reason: 'circuit_breaker',
       lane_id: id,
       mode,
-      spec_align_replies: align.replies,
-      max_spec_align_replies: align.max_replies,
+      mmf_align_replies: align.replies,
+      max_mmf_align_replies: align.max_replies,
       escalated_kind: lane.escalated_kind,
       escalated_reason: lane.escalated_reason,
     };
@@ -482,7 +482,7 @@ function recordLaneReply(ledger, id, flags = {}) {
     allowed: true,
     lane_id: id,
     mode,
-    spec_align_replies: align.replies,
+    mmf_align_replies: align.replies,
     remaining: align.max_replies - align.replies,
     stall_count: align.stall_count,
     proxy_decisions_count: (lane.proxy_decisions || []).length,
@@ -503,21 +503,21 @@ function escalateLanePolicy(ledger, id, flags = {}) {
     throw new Error(`--preview 需要有效的 http(s) URL，收到 "${preview}"`);
   }
   const now = new Date().toISOString();
-  if (kind === 'spec_signoff') {
+  if (kind === 'mmf_signoff') {
     const noPreview = flags['no-preview'] === true;
     if (!preview && !noPreview) {
-      throw new Error('spec_signoff 升级必须提供已探活的 --preview <smyw URL>（无 UI 变更的 AEL/弹性 MMF 显式传 --no-preview）');
+      throw new Error('mmf_signoff 升级必须提供已探活的 --preview <smyw URL>（无 UI 变更的 AEL/弹性 MMF 显式传 --no-preview）');
     }
     const recorded = Array.isArray(lane.proxy_decisions) ? lane.proxy_decisions.map((d) => d.decision) : [];
     const inline = flags.decisions && flags.decisions !== true ? String(flags.decisions).trim() : '';
     const decisions = inline ? [...recorded, inline] : recorded;
     const noProxy = flags['no-proxy-decisions'] === true;
     if (!decisions.length && !noProxy) {
-      throw new Error('spec_signoff 升级必须附 Coordinator 代决摘要（经 record-reply --decision 记账或传 --decisions "<摘要>"；零代决传 --no-proxy-decisions）');
+      throw new Error('mmf_signoff 升级必须附 Coordinator 代决摘要（经 record-reply --decision 记账或传 --decisions "<摘要>"；零代决传 --no-proxy-decisions）');
     }
-    lane.spec_signoff = { status: 'pending', preview: preview || null, ...(noPreview && { no_preview: true }), decisions, requested_at: now };
+    lane.mmf_signoff = { status: 'pending', preview: preview || null, ...(noPreview && { no_preview: true }), decisions, requested_at: now };
   }
-  if (kind !== 'spec_signoff' && preview) lane.escalated_preview = preview;
+  if (kind !== 'mmf_signoff' && preview) lane.escalated_preview = preview;
   else delete lane.escalated_preview;
   lane.status = 'escalated';
   lane.escalated_kind = kind;
@@ -532,13 +532,13 @@ function resolveLanePolicy(ledger, id) {
   if (lane.status !== 'escalated') return lane;
   const previousKind = lane.escalated_kind || null;
   herdrLedger.resolveLane(ledger, id);
-  if (previousKind === 'spec_signoff' && lane.spec_signoff) {
-    lane.spec_signoff = { ...lane.spec_signoff, status: 'approved', approved_at: lane.updated_at };
+  if (previousKind === 'mmf_signoff' && lane.mmf_signoff) {
+    lane.mmf_signoff = { ...lane.mmf_signoff, status: 'approved', approved_at: lane.updated_at };
   }
   if (previousKind === 'merge_signoff') {
     lane.merge_signoff = { status: 'approved', approved_at: lane.updated_at };
   }
-  if (lane.spec_align) lane.spec_align.stall_count = 0;
+  if (lane.mmf_align) lane.mmf_align.stall_count = 0;
   lane.escalated_kind = null;
   delete lane.escalated_preview;
   return ackHandoff(ledger, id);
@@ -557,8 +557,8 @@ function adoptLaneWithGroup(ledger, id, from, caller) {
 function escalationCard(lane) {
   if (lane?.status !== 'escalated') return null;
   const card = { ...brief(lane), kind: lane.escalated_kind || null, reason: lane.escalated_reason };
-  if (card.kind === 'spec_signoff' && lane.spec_signoff) {
-    return { ...card, preview: lane.spec_signoff.preview, decisions: lane.spec_signoff.decisions };
+  if (card.kind === 'mmf_signoff' && lane.mmf_signoff) {
+    return { ...card, preview: lane.mmf_signoff.preview, decisions: lane.mmf_signoff.decisions };
   }
   return lane.escalated_preview ? { ...card, preview: lane.escalated_preview } : card;
 }
@@ -920,7 +920,7 @@ function decide(lane, target, facts) {
 
 module.exports = {
   axisRounds, validateAttestationShape,
-  decide, digest, evidenceKey, sameKey, STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_SPEC_ALIGN_REPLIES, MAX_SPEC_ALIGN_STALLS, ESCALATION_KINDS,
+  decide, digest, evidenceKey, sameKey, STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_MMF_ALIGN_REPLIES, MAX_MMF_ALIGN_STALLS, ESCALATION_KINDS,
   isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
   recordHandoff, ackHandoff, readWake, validTimestamp, recordStalledDelivery, topCallbackPrompt, canHandoff,
   pollLanes, activeOwned, escalationCard, isThreadIdle,

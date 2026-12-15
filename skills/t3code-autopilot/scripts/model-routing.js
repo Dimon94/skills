@@ -1,7 +1,7 @@
 'use strict';
 
-// L3-L6: Model Config 解析 work（含模型组）并校验 review 矩阵；本 Adapter 只生成 T3 参数。
-// model/plan 每次现读配置。缺项或缺少 T3 provider 映射时失败，不能生成继承父模型的调用。
+// L3-L6: Model Config 解析 work（含模型组与 fallbacks）、catalog 并校验 review 矩阵；本 Adapter 只生成 T3 参数。
+// model/catalog/plan 每次现读配置。缺项或缺少 T3 provider 映射时失败，不能生成继承父模型的调用。
 // TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
 
 const os = require('node:os');
@@ -15,6 +15,10 @@ const PROVIDERS = {
   pi: { instance: 'pi', effortKey: 'thinking', prefix: '/' },
 };
 
+function configPath(env = process.env) {
+  return env.T3CODE_AUTOPILOT_MODEL_ROLES || path.join(os.homedir(), '.config', 'delivery-pipeline', 'model-roles.json');
+}
+
 function runSetup(args) {
   const script = path.join(os.homedir(), '.agents', 'skills', 'delivery-pipeline-setup', 'scripts', 'model_config.py');
   const result = spawnSync('python3', [script, ...args], { encoding: 'utf8' });
@@ -26,7 +30,7 @@ function runSetup(args) {
 }
 
 function resolveConfiguredRole(key, env) {
-  const config = env.T3CODE_AUTOPILOT_MODEL_ROLES || path.join(os.homedir(), '.config', 'delivery-pipeline', 'model-roles.json');
+  const config = configPath(env);
   const [kind, task, axis] = key.split('.');
   if (kind === 'work') {
     return runSetup(['resolve', config, task]);
@@ -36,6 +40,15 @@ function resolveConfiguredRole(key, env) {
     throw new Error(`模型配置 ${config}：${snapshot.file_state} ${snapshot.validation.errors.join('；')}；请运行 delivery-pipeline-setup 核对`);
   }
   return snapshot.config.review[task][axis] || (axis === 'verifier' ? snapshot.config.review[task].spec : undefined);
+}
+
+function readConfiguredCatalog(env) {
+  const config = configPath(env);
+  const items = runSetup(['catalog', config]);
+  if (!Array.isArray(items) || items.some(item => !item || typeof item.id !== 'string' || !item.id)) {
+    throw new Error(`模型配置 ${config} catalog 格式无效；请运行 delivery-pipeline-setup 核对`);
+  }
+  return items;
 }
 
 function configKey(flags, taskDefault, reviewRequired = false) {
@@ -53,16 +66,25 @@ function configKey(flags, taskDefault, reviewRequired = false) {
   return `work.${chosen}`;
 }
 
-function dispatchModel(key, role, launch) {
-  if (!role) throw new Error(`模型配置缺少 ${key}`);
-  const { agent, model, effort } = role;
+function buildLaunchTarget(key, triple, launch, label = key) {
+  const { agent, model, effort } = triple;
   const provider = Object.hasOwn(PROVIDERS, agent) && PROVIDERS[agent];
-  if (!provider) throw new Error(`模型配置 ${key} 的 agent "${agent}" 没有 T3 provider 映射`);
+  if (!provider) throw new Error(`模型配置 ${label} 的 agent "${agent}" 没有 T3 provider 映射`);
   const options = { [provider.effortKey]: effort };
   const launch_args = launch === 'top'
     ? { modelSelection: { provider: provider.instance, instanceId: provider.instance, model, options } }
     : { target: { providerInstanceId: provider.instance, model, options } };
   return { model_route: { key, agent, model, effort }, skill_prefix: provider.prefix, launch_args };
+}
+
+function dispatchModel(key, role, launch) {
+  if (!role) throw new Error(`模型配置缺少 ${key}`);
+  const primary = buildLaunchTarget(key, role, launch);
+  const rawFallbacks = Array.isArray(role.recovery_plan?.fallbacks)
+    ? role.recovery_plan.fallbacks
+    : (Array.isArray(role.fallbacks) ? role.fallbacks : []);
+  const fallbacks = rawFallbacks.map((fb, idx) => buildLaunchTarget(key, fb, launch, `${key}.fallbacks[${idx}]`));
+  return { ...primary, fallbacks };
 }
 
 function assertDispatchedModel(route, child) {
@@ -71,4 +93,4 @@ function assertDispatchedModel(route, child) {
   if (actual !== expected) throw new Error(`${route.key} 预期 ${expected}，线程读回 ${actual}；请用计划的 launch_args 启动`);
 }
 
-module.exports = { resolveConfiguredRole, configKey, dispatchModel, assertDispatchedModel };
+module.exports = { resolveConfiguredRole, readConfiguredCatalog, configKey, dispatchModel, assertDispatchedModel };

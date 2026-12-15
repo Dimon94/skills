@@ -667,6 +667,30 @@
       "provenance": "local",
       "avoid": ["契约结晶"],
       "disambiguate": false
+    },
+    {
+      "id": "architect-editor-split",
+      "canonical": "Architect / Editor Split",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["大小模型拆分"],
+      "disambiguate": false
+    },
+    {
+      "id": "low-freedom-brief",
+      "canonical": "Low-Freedom Brief",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["弱模型 brief"],
+      "disambiguate": false
+    },
+    {
+      "id": "llm-cascade",
+      "canonical": "LLM Cascade",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["模型降级"],
+      "disambiguate": false
     }
   ]
 }

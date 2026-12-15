@@ -20,6 +20,23 @@ const ROLES = {
     testing: { agent: 'codex', model: 'gpt-6.2-sol', effort: 'low' },
     research: { agent: 'codex', model: 'gpt-6.2-astra', effort: 'high' },
     design: { agent: 'claude', model: 'claude-sonnet-5-5', effort: 'medium' },
+    implement: {
+      agent: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      effort: 'high',
+      recovery_plan: {
+        fallbacks: [
+          { agent: 'codex', model: 'gpt-6.2-sol', effort: 'low' },
+          { agent: 'claude', model: 'claude-sonnet-5-5', effort: 'medium' },
+        ],
+      },
+    },
+    'bad-fallback': {
+      agent: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      effort: 'high',
+      fallbacks: [{ agent: 'mystery', model: 'x', effort: 'low' }],
+    },
     odd: { agent: 'mystery', model: 'x' },
   },
   review: {
@@ -96,6 +113,10 @@ function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
       scenarios: ids.map(id => ({ id })), checks: ['Standards', 'Spec'].map(name => ({ name, status: 'pass', source: 'receipt' })) }),
     mapFrontier: () => ({ frontier: [] }),
     resolveRole: (key) => key.split('.').reduce((object, part) => object?.[part], ROLES),
+    readCatalog: () => [
+      { id: 'implement', label: '纯粹执行-修改代码', hint: '按计划执行修改代码' },
+      { id: 'text', label: '纯文本类工作', hint: '文档与文案' },
+    ],
     ownedTree: (repo, worktree, base) => ({ repo, path: worktree, ref: 'refs/heads/feat/delivery', target: `refs/heads/${base}` }),
     retireTree: (tree) => { calls.retire.push(tree.path); },
     ensureSentinel: (opts) => { sentinelAlive = true; calls.sentinelEnsure.push(opts); return { label: `com.dverity.t3code-autopilot.t3code.${opts.threadId}`, log: '/tmp/s.log', already_running: false, pid: 42 }; },
@@ -445,6 +466,31 @@ test('同票审查双轴各自冻结模型；临时跨 Harness task 使用同一
   const args = ['register', '--id', 'standards', '--task-id', 't2', '--child', 'review', '--issue', 'DD-785', '--epic', 'DD-725', '--stage', 'review', '--read-only'];
   assert.throws(() => h.runAs('mmf-2', ...args), /缺少.*模型计划/);
   assert.equal(h.runAs('mmf-2', ...args, '--plan-id', standards.plan_id).output.model_route.key, 'review.whole-change.standards');
+});
+
+test('ap catalog 与 ap model 返回工作目录与映射后的 fallbacks，非法 fallback agent fail-close', () => {
+  const h = harness();
+  const cat = h.run('catalog').output;
+  assert.deepEqual(cat.catalog.map(item => item.id), ['implement', 'text']);
+
+  const sel = h.run('model', '--launch', 'subagent', '--task', 'implement').output;
+  assert.deepEqual(sel.launch_args, {
+    target: { providerInstanceId: 'antigravity', model: 'gemini-4-hydrogen', options: { thought_level: 'high' } },
+  });
+  assert.deepEqual(sel.fallbacks, [
+    {
+      model_route: { key: 'work.implement', agent: 'codex', model: 'gpt-6.2-sol', effort: 'low' },
+      skill_prefix: '$',
+      launch_args: { target: { providerInstanceId: 'codex', model: 'gpt-6.2-sol', options: { reasoningEffort: 'low' } } },
+    },
+    {
+      model_route: { key: 'work.implement', agent: 'claude', model: 'claude-sonnet-5-5', effort: 'medium' },
+      skill_prefix: '/',
+      launch_args: { target: { providerInstanceId: 'claudeAgent', model: 'claude-sonnet-5-5', options: { effort: 'medium' } } },
+    },
+  ]);
+
+  assert.throws(() => h.run('model', '--launch', 'subagent', '--task', 'bad-fallback'), /work\.bad-fallback\.fallbacks\[0\].*没有 T3 provider/);
 });
 
 test('[反例1] 拒绝 SubAgent 再派生 SubAgent（最大深度 1）', () => {

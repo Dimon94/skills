@@ -1,0 +1,521 @@
+#!/usr/bin/env node
+'use strict';
+
+// ==========================================================================
+// L3
+//   COORD: skills/worker-dispatch/scripts/gate.js
+//   INPUT: Low-Freedom Brief / wave plan JSON + target/source git worktrees
+//   OUTPUT: JSON verdict on stdout; exit 0 on pass, exit 1 on fail-close violation/error
+//   POS: Deterministic fail-close contract script for Architect / Editor Split
+//   TEST: node --test skills/worker-dispatch/tests/gate.test.js
+// L4
+//   IN: validate-plan (--plan <path|-> [--repo <dir>]),
+//       verify-slice (--repo <dir> --base <sha> --brief <path|-> [--timeout-ms <ms>]),
+//       merge-slice (--target <dir> --source <dir> --base <sha> --brief <path|-> [--timeout-ms <ms>])
+//   OUT: { ok, ... } JSON; merge-slice leaves target untouched on verify failure or conflict
+//   INVARIANT: Same-wave writable sets are disjoint; any file outside writable fails close
+//   FAIL: invalid_brief, dirty_worktree, base_mismatch, no_commit, empty_diff, scope_drift,
+//         check_failed, dirty_target, target_base_mismatch, fetch_failed, merge_conflict, invalid_repo -> exit 1
+//   TEST: node --test skills/worker-dispatch/tests/gate.test.js
+// L5
+//   PARAM: --timeout-ms positive integer milliseconds (default 120000); git/check buffers capped at 1 MiB; stdout_tail/stderr_tail/conflict detail capped at 1200 chars
+// ==========================================================================
+
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+
+const SLUG_RE = /^[a-z0-9][a-z0-9._-]*$/;
+const TASK_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const GLOB_RE = /[*?[\]{}]/;
+const DEFAULT_TIMEOUT_MS = 120_000;
+const MAX_OUTPUT_BYTES = 1024 * 1024;
+const TAIL_CHARS = 1200;
+
+function normalizeRepoPath(raw, field) {
+  if (typeof raw !== 'string' || !raw.trim() || raw !== raw.trim()) {
+    return { error: `${field}: path must be a trimmed non-empty string` };
+  }
+  if (raw.includes('\0') || raw.includes('\\')) {
+    return { error: `${field}: path "${raw}" must use POSIX forward slashes without NUL` };
+  }
+  if (raw.startsWith('/') || /^[A-Za-z]:/.test(raw)) {
+    return { error: `${field}: path "${raw}" must be repo-relative, not absolute` };
+  }
+  if (raw.endsWith('/')) {
+    return { error: `${field}: path "${raw}" must be an exact file path, not a directory prefix` };
+  }
+  if (GLOB_RE.test(raw)) {
+    return { error: `${field}: path "${raw}" must not contain glob wildcards` };
+  }
+  const segments = raw.split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) {
+    return { error: `${field}: path "${raw}" must not contain empty, "." or ".." segments` };
+  }
+  return { path: raw };
+}
+
+function validateStringList(list, field, { allowEmpty = false } = {}) {
+  if (!Array.isArray(list) || (!allowEmpty && list.length === 0)) {
+    return { errors: [`${field}: must be a${allowEmpty ? 'n' : ' non-empty'} array of strings`], values: [] };
+  }
+  const errors = [];
+  const values = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    if (typeof item !== 'string' || !item.trim()) {
+      errors.push(`${field}[${i}]: must be a non-empty string`);
+    } else {
+      values.push(item);
+    }
+  }
+  return { errors, values };
+}
+
+function validatePathList(list, field, { allowEmpty = false, unique = false } = {}) {
+  if (!Array.isArray(list) || (!allowEmpty && list.length === 0)) {
+    return { errors: [`${field}: must be a${allowEmpty ? 'n' : ' non-empty'} array of repo-relative file paths`], paths: [] };
+  }
+  const errors = [];
+  const paths = [];
+  const seen = new Set();
+  for (let i = 0; i < list.length; i += 1) {
+    const res = normalizeRepoPath(list[i], `${field}[${i}]`);
+    if (res.error) {
+      errors.push(res.error);
+      continue;
+    }
+    if (unique && seen.has(res.path)) {
+      errors.push(`${field}[${i}]: duplicate path "${res.path}"`);
+      continue;
+    }
+    seen.add(res.path);
+    paths.push(res.path);
+  }
+  return { errors, paths };
+}
+
+function validateBrief(brief) {
+  const errors = [];
+  if (!brief || typeof brief !== 'object' || Array.isArray(brief)) {
+    return { ok: false, errors: ['brief: must be a JSON object'] };
+  }
+  if (typeof brief.slice_id !== 'string' || !SLUG_RE.test(brief.slice_id)) {
+    errors.push('slice_id: must match /^[a-z0-9][a-z0-9._-]*$/');
+  }
+  if (typeof brief.task_type !== 'string' || !TASK_RE.test(brief.task_type)) {
+    errors.push('task_type: must be a lowercase ASCII slug (e.g. "implement", "text")');
+  }
+  if (typeof brief.goal !== 'string' || !brief.goal.trim()) {
+    errors.push('goal: must be a non-empty string');
+  }
+  if (typeof brief.expected !== 'string' || !brief.expected.trim()) {
+    errors.push('expected: must be a non-empty string');
+  }
+
+  const writable = validatePathList(brief.writable, 'writable', { allowEmpty: false, unique: true });
+  const readFirst = validatePathList(brief.read_first, 'read_first', { allowEmpty: true, unique: true });
+  const steps = validateStringList(brief.steps, 'steps', { allowEmpty: false });
+  const forbidden = validateStringList(brief.forbidden, 'forbidden', { allowEmpty: false });
+  const check = validateStringList(brief.check, 'check', { allowEmpty: false });
+
+  errors.push(...writable.errors, ...readFirst.errors, ...steps.errors, ...forbidden.errors, ...check.errors);
+  return {
+    ok: errors.length === 0,
+    errors,
+    normalized: errors.length === 0
+      ? {
+        slice_id: brief.slice_id,
+        task_type: brief.task_type,
+        goal: brief.goal.trim(),
+        writable: writable.paths,
+        read_first: readFirst.paths,
+        steps: steps.values,
+        forbidden: forbidden.values,
+        check: check.values,
+        expected: brief.expected.trim(),
+      }
+      : null,
+  };
+}
+
+function runGit(repo, args) {
+  return spawnSync('git', ['-C', repo, ...args], {
+    encoding: 'utf8',
+    maxBuffer: MAX_OUTPUT_BYTES,
+  });
+}
+
+function resolveCommit(repo, ref) {
+  const res = runGit(repo, ['rev-parse', '--verify', `${ref}^{commit}`]);
+  if (res.status !== 0) return null;
+  return res.stdout.trim();
+}
+
+function validateWave(wave, waveIndex, seenSlices, repo, resolvedBase) {
+  const errors = [];
+  if (!wave || typeof wave !== 'object' || !Array.isArray(wave.slices) || wave.slices.length === 0) {
+    return { errors: [`waves[${waveIndex}]: must contain a non-empty slices array`], wave: null };
+  }
+  const owners = new Map();
+  const waveSlices = [];
+  for (let s = 0; s < wave.slices.length; s += 1) {
+    const res = validateBrief(wave.slices[s]);
+    if (!res.ok) {
+      errors.push(...res.errors.map((err) => `waves[${waveIndex}].slices[${s}].${err}`));
+      continue;
+    }
+    const slice = res.normalized;
+    if (seenSlices.has(slice.slice_id)) {
+      errors.push(`waves[${waveIndex}].slices[${s}].slice_id: duplicate slice_id "${slice.slice_id}"`);
+    } else {
+      seenSlices.add(slice.slice_id);
+    }
+    for (const file of slice.writable) {
+      if (owners.has(file)) {
+        errors.push(`waves[${waveIndex}]: write-set conflict on "${file}" between "${owners.get(file)}" and "${slice.slice_id}"`);
+      } else {
+        owners.set(file, slice.slice_id);
+      }
+    }
+    if (repo && resolvedBase) {
+      for (const rf of slice.read_first) {
+        if (runGit(repo, ['cat-file', '-e', `${resolvedBase}:${rf}`]).status !== 0) {
+          errors.push(`waves[${waveIndex}].slices[${s}].read_first: "${rf}" does not exist at ${resolvedBase}`);
+        }
+      }
+    }
+    waveSlices.push(slice);
+  }
+  return { errors, wave: { wave: wave.wave ?? waveIndex + 1, slices: waveSlices } };
+}
+
+function validatePlan(plan, { repo } = {}) {
+  const errors = [];
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
+    return { ok: false, errors: ['plan: must be a JSON object'] };
+  }
+  if (typeof plan.base !== 'string' || !plan.base.trim() || /\s/.test(plan.base)) {
+    errors.push('base: must be a non-empty git commit SHA or ref without whitespace');
+  }
+  if (!Array.isArray(plan.waves) || plan.waves.length === 0) {
+    errors.push('waves: must be a non-empty array');
+  }
+
+  let resolvedBase = null;
+  if (repo && errors.length === 0) {
+    resolvedBase = resolveCommit(repo, plan.base);
+    if (!resolvedBase) errors.push(`base: cannot resolve commit "${plan.base}" in ${repo}`);
+  }
+
+  const seenSlices = new Set();
+  const normalizedWaves = [];
+  if (Array.isArray(plan.waves)) {
+    for (let w = 0; w < plan.waves.length; w += 1) {
+      const res = validateWave(plan.waves[w], w, seenSlices, repo, resolvedBase);
+      errors.push(...res.errors);
+      if (res.wave) normalizedWaves.push(res.wave);
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    base: resolvedBase || plan.base || null,
+    wave_count: normalizedWaves.length,
+    slice_count: seenSlices.size,
+    errors,
+  };
+}
+
+function parseNameStatusZ(raw) {
+  const tokens = raw.split('\0').filter((t) => t.length > 0);
+  const files = new Set();
+  for (let i = 0; i < tokens.length; i += 1) {
+    const status = tokens[i];
+    const code = status[0];
+    if (code === 'R' || code === 'C') {
+      if (i + 2 < tokens.length) {
+        files.add(tokens[i + 1]);
+        files.add(tokens[i + 2]);
+      }
+      i += 2;
+    } else if (i + 1 < tokens.length) {
+      files.add(tokens[i + 1]);
+      i += 1;
+    }
+  }
+  return [...files].sort();
+}
+
+function tailText(text) {
+  if (!text) return '';
+  return text.length > TAIL_CHARS ? text.slice(-TAIL_CHARS) : text;
+}
+
+function verifySlice({ repo, base, brief, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  const checked = validateBrief(brief);
+  if (!checked.ok) {
+    return {
+      ok: false,
+      slice_id: brief?.slice_id || null,
+      violations: [{ kind: 'invalid_brief', errors: checked.errors }],
+    };
+  }
+  const spec = checked.normalized;
+  const violations = [];
+
+  const baseSha = resolveCommit(repo, base);
+  if (!baseSha) {
+    return {
+      ok: false,
+      slice_id: spec.slice_id,
+      violations: [{ kind: 'base_mismatch', detail: `cannot resolve base commit "${base}" in ${repo}` }],
+    };
+  }
+  const headSha = resolveCommit(repo, 'HEAD');
+  if (!headSha) {
+    return {
+      ok: false,
+      slice_id: spec.slice_id,
+      violations: [{ kind: 'invalid_repo', detail: `cannot resolve HEAD in ${repo}` }],
+    };
+  }
+
+  const statusRes = runGit(repo, ['status', '--porcelain=v1']);
+  if (statusRes.status !== 0) {
+    return {
+      ok: false,
+      slice_id: spec.slice_id,
+      violations: [{ kind: 'invalid_repo', detail: statusRes.stderr.trim() || 'git status failed' }],
+    };
+  }
+  const dirty = statusRes.stdout.split(/\r?\n/).filter(Boolean);
+  if (dirty.length > 0) {
+    violations.push({ kind: 'dirty_worktree', dirty });
+  }
+
+  const ancestorRes = runGit(repo, ['merge-base', '--is-ancestor', baseSha, headSha]);
+  if (ancestorRes.status !== 0) {
+    violations.push({ kind: 'base_mismatch', detail: `HEAD ${headSha} is not descended from base ${baseSha}` });
+  } else if (headSha === baseSha) {
+    violations.push({ kind: 'no_commit', detail: `HEAD matches base ${baseSha}; worker produced no commit` });
+  }
+
+  let changedFiles = [];
+  if (violations.length === 0) {
+    const diffRes = runGit(repo, ['diff', '--name-status', '-z', `${baseSha}..${headSha}`]);
+    if (diffRes.status !== 0) {
+      violations.push({ kind: 'invalid_repo', detail: diffRes.stderr.trim() || 'git diff failed' });
+    } else {
+      changedFiles = parseNameStatusZ(diffRes.stdout);
+      if (changedFiles.length === 0) {
+        violations.push({ kind: 'empty_diff', detail: `commits ${baseSha}..${headSha} produced zero net file changes` });
+      } else {
+        const allow = new Set(spec.writable);
+        const outOfScope = changedFiles.filter((file) => !allow.has(file));
+        if (outOfScope.length > 0) {
+          violations.push({ kind: 'scope_drift', out_of_scope: outOfScope, writable: spec.writable });
+        }
+      }
+    }
+  }
+
+  let checkReport = null;
+  if (violations.length === 0) {
+    const [cmd, ...args] = spec.check;
+    const run = spawnSync(cmd, args, {
+      cwd: repo,
+      encoding: 'utf8',
+      timeout: timeoutMs,
+      maxBuffer: MAX_OUTPUT_BYTES,
+    });
+    checkReport = {
+      command: spec.check,
+      exit_code: run.status,
+      signal: run.signal || null,
+      error: run.error ? run.error.message : null,
+      stdout_tail: tailText(run.stdout),
+      stderr_tail: tailText(run.stderr),
+    };
+    if (run.error || run.status !== 0) {
+      violations.push({ kind: 'check_failed', check: checkReport });
+    }
+  }
+
+  return {
+    ok: violations.length === 0,
+    slice_id: spec.slice_id,
+    base: baseSha,
+    head: headSha,
+    changed_files: changedFiles,
+    check: checkReport,
+    violations,
+  };
+}
+
+function mergeSlice({ targetRepo, sourceRepo, base, brief, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  const verification = verifySlice({ repo: sourceRepo, base, brief, timeoutMs });
+  if (!verification.ok) {
+    return {
+      ok: false,
+      stage: 'verify',
+      slice_id: verification.slice_id,
+      violations: verification.violations,
+      verification,
+    };
+  }
+
+  const targetStatus = runGit(targetRepo, ['status', '--porcelain=v1']);
+  if (targetStatus.status !== 0 || targetStatus.stdout.trim()) {
+    return {
+      ok: false,
+      stage: 'merge',
+      slice_id: verification.slice_id,
+      violations: [{
+        kind: 'dirty_target',
+        dirty: targetStatus.stdout.split(/\r?\n/).filter(Boolean),
+      }],
+    };
+  }
+
+  const targetHeadBefore = resolveCommit(targetRepo, 'HEAD');
+  if (!targetHeadBefore || runGit(targetRepo, ['merge-base', '--is-ancestor', verification.base, targetHeadBefore]).status !== 0) {
+    return {
+      ok: false,
+      stage: 'merge',
+      slice_id: verification.slice_id,
+      violations: [{ kind: 'target_base_mismatch', detail: `target HEAD ${targetHeadBefore || 'Unknown'} does not contain base ${verification.base}` }],
+    };
+  }
+
+  // Linked worktrees share objects; fetch only when sourceRepo is a separate clone.
+  if (runGit(targetRepo, ['cat-file', '-e', `${verification.head}^{commit}`]).status !== 0) {
+    const fetchRes = runGit(targetRepo, ['fetch', '--no-tags', sourceRepo, verification.head]);
+    if (fetchRes.status !== 0) {
+      return {
+        ok: false,
+        stage: 'merge',
+        slice_id: verification.slice_id,
+        violations: [{ kind: 'fetch_failed', detail: fetchRes.stderr.trim() || 'failed to fetch source commit' }],
+      };
+    }
+  }
+
+  const revList = runGit(targetRepo, ['rev-list', '--reverse', `${verification.base}..${verification.head}`]);
+  const commits = revList.stdout.split(/\r?\n/).filter(Boolean);
+  if (revList.status !== 0 || commits.length === 0) {
+    return {
+      ok: false,
+      stage: 'merge',
+      slice_id: verification.slice_id,
+      violations: [{ kind: 'no_commit', detail: `no commits found in ${verification.base}..${verification.head}` }],
+    };
+  }
+
+  const pick = runGit(targetRepo, ['cherry-pick', ...commits]);
+  if (pick.status !== 0) {
+    runGit(targetRepo, ['cherry-pick', '--abort']);
+    return {
+      ok: false,
+      stage: 'merge',
+      slice_id: verification.slice_id,
+      violations: [{
+        kind: 'merge_conflict',
+        detail: tailText(pick.stderr || pick.stdout),
+      }],
+    };
+  }
+
+  const targetHeadAfter = resolveCommit(targetRepo, 'HEAD');
+  return {
+    ok: true,
+    stage: 'merged',
+    slice_id: verification.slice_id,
+    base: verification.base,
+    source_head: verification.head,
+    target_head: targetHeadAfter,
+    merged_commits: commits,
+    changed_files: verification.changed_files,
+    check: verification.check,
+  };
+}
+
+function parseFlags(argv) {
+  const command = argv[0];
+  const flags = {};
+  for (let i = 1; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (!arg.startsWith('--')) throw new Error(`unexpected argument "${arg}"`);
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith('--')) {
+      flags[arg.slice(2)] = true;
+    } else {
+      flags[arg.slice(2)] = next;
+      i += 1;
+    }
+  }
+  return { command, flags };
+}
+
+function readJsonInput(sourcePath) {
+  if (!sourcePath) throw new Error('missing JSON input path (or "-" for stdin)');
+  const raw = sourcePath === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(sourcePath, 'utf8');
+  return JSON.parse(raw);
+}
+
+function parseTimeout(raw) {
+  if (raw === undefined) return DEFAULT_TIMEOUT_MS;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) throw new Error(`--timeout-ms must be a positive integer, got "${raw}"`);
+  return value;
+}
+
+function runCli(argv) {
+  const { command, flags } = parseFlags(argv);
+  if (!command || command === '--help' || command === '-h') {
+    return {
+      exitCode: 0,
+      output: { commands: ['validate-plan', 'verify-slice', 'merge-slice'] },
+    };
+  }
+  if (command === 'validate-plan') {
+    const plan = readJsonInput(flags.plan);
+    const out = validatePlan(plan, { repo: typeof flags.repo === 'string' ? flags.repo : undefined });
+    return { exitCode: out.ok ? 0 : 1, output: out };
+  }
+  if (command === 'verify-slice') {
+    if (typeof flags.repo !== 'string' || typeof flags.base !== 'string') {
+      throw new Error('verify-slice requires --repo <dir> --base <sha> --brief <path|->');
+    }
+    const brief = readJsonInput(flags.brief);
+    const out = verifySlice({ repo: flags.repo, base: flags.base, brief, timeoutMs: parseTimeout(flags['timeout-ms']) });
+    return { exitCode: out.ok ? 0 : 1, output: out };
+  }
+  if (command === 'merge-slice') {
+    if (typeof flags.target !== 'string' || typeof flags.source !== 'string' || typeof flags.base !== 'string') {
+      throw new Error('merge-slice requires --target <dir> --source <dir> --base <sha> --brief <path|->');
+    }
+    const brief = readJsonInput(flags.brief);
+    const out = mergeSlice({
+      targetRepo: flags.target,
+      sourceRepo: flags.source,
+      base: flags.base,
+      brief,
+      timeoutMs: parseTimeout(flags['timeout-ms']),
+    });
+    return { exitCode: out.ok ? 0 : 1, output: out };
+  }
+  throw new Error(`unknown command "${command}"`);
+}
+
+if (require.main === module) {
+  try {
+    const { exitCode, output } = runCli(process.argv.slice(2));
+    process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
+    process.exit(exitCode);
+  } catch (err) {
+    process.stderr.write(`${JSON.stringify({ ok: false, error: err.message })}\n`);
+    process.exit(1);
+  }
+}
+
+module.exports = { normalizeRepoPath, validateBrief, validatePlan, verifySlice, mergeSlice, runCli };

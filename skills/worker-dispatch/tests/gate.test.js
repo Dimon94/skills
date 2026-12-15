@@ -1,0 +1,223 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { validateBrief, validatePlan, verifySlice, mergeSlice, runCli } = require('../scripts/gate.js');
+
+function git(cwd, ...args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+}
+
+function initRepo(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-gate-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  git(dir, 'init', '-b', 'main');
+  git(dir, 'config', 'user.email', 'test@example.com');
+  git(dir, 'config', 'user.name', 'Test');
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src/precedent.js'), 'exports.ok = true;\n');
+  fs.writeFileSync(path.join(dir, 'src/shared.js'), 'exports.version = 1;\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-m', 'init');
+  return { dir, base: git(dir, 'rev-parse', 'HEAD') };
+}
+
+function addWorktree(t, repo, branch, base) {
+  const wt = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-wt-'));
+  fs.rmSync(wt, { recursive: true, force: true });
+  git(repo, 'worktree', 'add', '-b', branch, wt, base);
+  t.after(() => {
+    spawnSync('git', ['-C', repo, 'worktree', 'remove', '--force', wt]);
+    fs.rmSync(wt, { recursive: true, force: true });
+  });
+  return wt;
+}
+
+function makeBrief(overrides = {}) {
+  return {
+    slice_id: 'add-alpha',
+    task_type: 'implement',
+    goal: 'Create src/alpha.js exporting value 42',
+    writable: ['src/alpha.js'],
+    read_first: ['src/precedent.js'],
+    steps: ['Create src/alpha.js exporting value = 42.'],
+    forbidden: ['Do not modify files outside writable.'],
+    check: [process.execPath, '-e', "const m = require('./src/alpha.js'); if (m.value !== 42) process.exit(1);"],
+    expected: 'Exits 0 with value === 42',
+    ...overrides,
+  };
+}
+
+test('validatePlan enforces Low-Freedom Brief fields, exact paths, Write-Set Disjointness, and read_first existence', (t) => {
+  const { dir, base } = initRepo(t);
+  const okPlan = {
+    base,
+    waves: [
+      {
+        wave: 1,
+        slices: [
+          makeBrief({ slice_id: 'slice-a', writable: ['src/a.js'] }),
+          makeBrief({ slice_id: 'slice-b', writable: ['src/b.js'] }),
+        ],
+      },
+    ],
+  };
+  const valid = validatePlan(okPlan, { repo: dir });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.slice_count, 2);
+
+  const conflict = validatePlan({
+    base,
+    waves: [{
+      wave: 1,
+      slices: [
+        makeBrief({ slice_id: 'slice-a', writable: ['src/a.js', 'src/shared.js'] }),
+        makeBrief({ slice_id: 'slice-b', writable: ['src/shared.js'] }),
+      ],
+    }],
+  }, { repo: dir });
+  assert.equal(conflict.ok, false);
+  assert.match(conflict.errors.join('\n'), /write-set conflict.*src\/shared\.js/);
+
+  const badWritable = validateBrief(makeBrief({ writable: ['src/', 'src/*.js', '../escape.js'] }));
+  assert.equal(badWritable.ok, false);
+  assert.equal(badWritable.errors.length, 3);
+
+  const missingReadFirst = validatePlan({
+    base,
+    waves: [{ wave: 1, slices: [makeBrief({ read_first: ['src/does-not-exist.js'] })] }],
+  }, { repo: dir });
+  assert.equal(missingReadFirst.ok, false);
+  assert.match(missingReadFirst.errors.join('\n'), /does not exist/);
+});
+
+test('verifySlice passes on clean, in-scope commit with green check and rejects dirty, empty, failing, and scope-drift slices', (t) => {
+  const { dir, base } = initRepo(t);
+  const wt = addWorktree(t, dir, 'worker/alpha', base);
+  const brief = makeBrief();
+
+  const noCommit = verifySlice({ repo: wt, base, brief });
+  assert.equal(noCommit.ok, false);
+  assert.equal(noCommit.violations[0].kind, 'no_commit');
+
+  fs.writeFileSync(path.join(wt, 'src/alpha.js'), 'exports.value = 42;\n');
+  const dirty = verifySlice({ repo: wt, base, brief });
+  assert.equal(dirty.ok, false);
+  assert.equal(dirty.violations[0].kind, 'dirty_worktree');
+
+  git(wt, 'add', 'src/alpha.js');
+  git(wt, 'commit', '-m', 'feat(alpha): add alpha');
+  const passed = verifySlice({ repo: wt, base, brief });
+  assert.equal(passed.ok, true);
+  assert.deepEqual(passed.changed_files, ['src/alpha.js']);
+  assert.equal(passed.check.exit_code, 0);
+
+  fs.writeFileSync(path.join(wt, 'src/shared.js'), 'exports.version = 2;\n');
+  git(wt, 'add', 'src/shared.js');
+  git(wt, 'commit', '-m', 'oops: touched outside writable');
+  const drifted = verifySlice({ repo: wt, base, brief });
+  assert.equal(drifted.ok, false);
+  assert.equal(drifted.violations[0].kind, 'scope_drift');
+  assert.deepEqual(drifted.violations[0].out_of_scope, ['src/shared.js']);
+  assert.equal(drifted.check, null);
+
+  const wtFail = addWorktree(t, dir, 'worker/bad-check', base);
+  fs.writeFileSync(path.join(wtFail, 'src/alpha.js'), 'exports.value = 99;\n');
+  git(wtFail, 'add', 'src/alpha.js');
+  git(wtFail, 'commit', '-m', 'feat(alpha): wrong value');
+  const failedCheck = verifySlice({ repo: wtFail, base, brief });
+  assert.equal(failedCheck.ok, false);
+  assert.equal(failedCheck.violations[0].kind, 'check_failed');
+  assert.equal(failedCheck.check.exit_code, 1);
+});
+
+test('verifySlice catches renames outside writable as scope_drift', (t) => {
+  const { dir, base } = initRepo(t);
+  const wt = addWorktree(t, dir, 'worker/rename', base);
+  const brief = makeBrief({ writable: ['src/renamed.js'], check: [process.execPath, '-e', 'process.exit(0)'] });
+  git(wt, 'mv', 'src/shared.js', 'src/renamed.js');
+  git(wt, 'commit', '-m', 'sneaky rename from outside writable');
+  const res = verifySlice({ repo: wt, base, brief });
+  assert.equal(res.ok, false);
+  assert.equal(res.violations[0].kind, 'scope_drift');
+  assert.deepEqual(res.violations[0].out_of_scope, ['src/shared.js']);
+});
+
+test('mergeSlice serially integrates disjoint parallel worker trees and aborts cleanly on conflict', (t) => {
+  const { dir, base } = initRepo(t);
+  const wtA = addWorktree(t, dir, 'worker/a', base);
+  const wtB = addWorktree(t, dir, 'worker/b', base);
+
+  const briefA = makeBrief({
+    slice_id: 'slice-a',
+    writable: ['src/a.js'],
+    check: [process.execPath, '-e', "if (require('./src/a.js').a !== 1) process.exit(1)"],
+  });
+  const briefB = makeBrief({
+    slice_id: 'slice-b',
+    writable: ['src/b.js'],
+    check: [process.execPath, '-e', "if (require('./src/b.js').b !== 2) process.exit(1)"],
+  });
+
+  fs.writeFileSync(path.join(wtA, 'src/a.js'), 'exports.a = 1;\n');
+  git(wtA, 'add', 'src/a.js');
+  git(wtA, 'commit', '-m', 'feat(a): add a');
+
+  fs.writeFileSync(path.join(wtB, 'src/b.js'), 'exports.b = 2;\n');
+  git(wtB, 'add', 'src/b.js');
+  git(wtB, 'commit', '-m', 'feat(b): add b');
+
+  const mergedA = mergeSlice({ targetRepo: dir, sourceRepo: wtA, base, brief: briefA });
+  assert.equal(mergedA.ok, true);
+  assert.equal(mergedA.stage, 'merged');
+
+  const mergedB = mergeSlice({ targetRepo: dir, sourceRepo: wtB, base, brief: briefB });
+  assert.equal(mergedB.ok, true);
+  assert.equal(fs.existsSync(path.join(dir, 'src/a.js')), true);
+  assert.equal(fs.existsSync(path.join(dir, 'src/b.js')), true);
+
+  const wtConflict = addWorktree(t, dir, 'worker/conflict', base);
+  const briefC = makeBrief({
+    slice_id: 'slice-c',
+    writable: ['src/shared.js'],
+    check: [process.execPath, '-e', 'process.exit(0)'],
+  });
+  fs.writeFileSync(path.join(dir, 'src/shared.js'), 'exports.version = 2;\n');
+  git(dir, 'add', 'src/shared.js');
+  git(dir, 'commit', '-m', 'mainline advance');
+
+  fs.writeFileSync(path.join(wtConflict, 'src/shared.js'), 'exports.version = 999;\n');
+  git(wtConflict, 'add', 'src/shared.js');
+  git(wtConflict, 'commit', '-m', 'conflicting edit');
+
+  const conflictRes = mergeSlice({ targetRepo: dir, sourceRepo: wtConflict, base, brief: briefC });
+  assert.equal(conflictRes.ok, false);
+  assert.equal(conflictRes.stage, 'merge');
+  assert.equal(conflictRes.violations[0].kind, 'merge_conflict');
+  assert.equal(git(dir, 'status', '--porcelain=v1'), '');
+});
+
+test('CLI validate-plan and verify-slice exit 0 on pass and 1 on fail-close violation', (t) => {
+  const { dir, base } = initRepo(t);
+  const planFile = path.join(dir, '.tmp-plan.json');
+  t.after(() => fs.rmSync(planFile, { force: true }));
+  fs.writeFileSync(planFile, JSON.stringify({
+    base,
+    waves: [{ wave: 1, slices: [makeBrief()] }],
+  }));
+  const passRes = runCli(['validate-plan', '--plan', planFile, '--repo', dir]);
+  assert.equal(passRes.exitCode, 0);
+  assert.equal(passRes.output.ok, true);
+
+  fs.writeFileSync(planFile, JSON.stringify({
+    base,
+    waves: [{ wave: 1, slices: [makeBrief({ writable: ['src/*'] })] }],
+  }));
+  const failRes = runCli(['validate-plan', '--plan', planFile, '--repo', dir]);
+  assert.equal(failRes.exitCode, 1);
+  assert.equal(failRes.output.ok, false);
+});

@@ -99,6 +99,9 @@
 - **Evergreen Note**：以单一概念为单位、去项目语境且跨项目持续演进的永久原子笔记，是统一 Obsidian 知识库的唯一准入形态。
 - **Proof-Carrying Change**：仅存活于分支/PR 变更期的临时可执行契约，通过静态锚定与动态验收绑定校验改动，合入后溶解，主干只留代码与测试。
 - **Contract Crystallization**：变更期临时契约溶解前的必经门禁，将跨 PR 长期生效的不变量与行为验收 100% 下沉为代码内类型、BDD 测试或 Architectural Fitness Function。
+- **Architect / Editor Split**：单会话内由强模型完成上下文阅读、架构判断与计划编排，将零自由度机械落盘交给低成本执行模型并经确定性门禁验收的双角色分工模式。
+- **Low-Freedom Brief**：面向弱执行模型的零自由度切片合同，锁定基线、最小 Working Set、精确 `writable` 文件白名单、逐文件步骤、显式禁止项与确定性 `check` 命令，越界文件按 fail-close 硬拦截。
+- **LLM Cascade**：按成本与能力阶梯调度模型的策略；满足盈亏平衡门槛时优先派低成本执行模型，有界重试或切换 `fallbacks` 仍失败时熔断升级回强模型接管。
 
 ## 词条详情
 
@@ -421,6 +424,18 @@
 **Contract Crystallization**
 : **Proof-Carrying Change** 溶解前的确定性门禁动作：将变更中所有需要跨 PR 长期生效的约束（依赖禁忌、状态不变量、业务验收场景）100% 下沉为代码内的类型、BDD 自动化测试或 **Architectural Fitness Function**，并经变异体校验有效后，才允许移除变更期临时规格文件。
 : _Avoid_: 契约结晶、裸溶解、直接删规格。
+
+**Architect / Editor Split**
+: 单会话内将“代码推理与规划（Architect）”与“按计划机械落盘（Editor）”拆分给不同能力/成本模型执行的双角色模式：强模型负责读上下文、判定盈亏平衡门槛、编写切片计划与合入验真，低成本执行模型只按计划落盘。与 **Tech Lead** / **Developer** 区分：后者默认双方均为全能开发模型并按完整 Ticket 流程协作，前者服务于单会话降本增效。
+: _Avoid_: 大小模型拆分、主副模型分工（泛指）。
+
+**Low-Freedom Brief**
+: 面向低自由度弱执行模型的精确切片执行合同：锁定 `base` 提交、最小 **Working Set**、精确文件级 `writable` 白名单（禁止通配符与目录模糊匹配）、先例锚点、逐文件修改步骤、显式禁止项与单条确定性 `check` 命令；合入前由脚本对越界修改执行 fail-close 硬拦截。与 **Dispatch Contract** 区分：后者面向全能 Developer 且允许中等自由度实现落地。
+: _Avoid_: 超细提示词、弱模型 brief、执行说明书（泛指）。
+
+**LLM Cascade**
+: 按模型成本与能力阶梯逐级调度的机制：满足盈亏平衡门槛时优先派低成本执行模型，单切片校验失败后最多允许 1 次定向重派或沿 `fallbacks` 切换，再次失败立即熔断丢弃并升级回强模型接管。与 **Escalation Policy** 区分：后者裁决人机与总控决策权限，不负责模型成本阶梯。
+: _Avoid_: 模型降级、便宜模型兜底（泛指）。
 
 ## 待确认词汇
 

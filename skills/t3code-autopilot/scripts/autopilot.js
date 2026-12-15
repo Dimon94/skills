@@ -9,7 +9,7 @@
 // - 不调用 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_update、t3_thread_send、t3_thread_organize、
 //   schedule_task 由总控 agent 调用；本 CLI 给参数（plan，含调度者 owner_title 与顶层 callback_prompt）、事后核验
 //   （register 回读分组、拓扑、命名及顶层首轮交接合同，并为顶层 lane 自动拉起哨兵）。
-// - 命令：model | plan | register | handoff | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
+// - 命令：catalog | model | plan | register | handoff | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
 //   heartbeat | frontier | dispatch | sync-issue | list。
 // - dispatch --spec <Spec> --waves <二维 JSON> 由 MMF 自身登记；派发及收口均核对 tracker 原生子票。
 // - 账本：~/.config/t3code-autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
@@ -39,7 +39,7 @@ const { standardsExemption } = require('../../implement/scripts/implement.js');
 const { extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const lanes = require('./lanes.js');
 const dispatch = require('./dev-dispatch.js');
-const { resolveConfiguredRole, configKey, dispatchModel } = require('./model-routing.js');
+const { resolveConfiguredRole, readConfiguredCatalog, configKey, dispatchModel } = require('./model-routing.js');
 const decisionsMod = require('./decisions.js');
 const topologyMod = require('./topology.js');
 
@@ -47,7 +47,7 @@ const SESSION = 't3code';
 const NAMESPACE = 't3code-autopilot';
 const WAKE_HINT = '按 t3code-autopilot 主循环第 3 步分诊处理。';
 const TAIL_CHARS = 600;
-const UNLOCKED = new Set(['--help', '-h', 'list', 'frontier', 'sentinel', 'model', 'decisions', 'topology']);
+const UNLOCKED = new Set(['--help', '-h', 'list', 'frontier', 'sentinel', 'model', 'catalog', 'decisions', 'topology']);
 const runFile = promisify(execFile);
 
 function parseArgs(argv) {
@@ -154,7 +154,7 @@ function defaultActiveChildOwners(parentIds, env) {
 function defaultDeps() {
   return {
     showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues,
-    resolveRole: resolveConfiguredRole, ownedTree, retireTree,
+    resolveRole: resolveConfiguredRole, readCatalog: readConfiguredCatalog, ownedTree, retireTree,
     verdict: collectVerdict, specChain: dispatch.collectSpecChain, gitHead, landed, requiredChecks: collectRequiredChecks,
     readIssue: dispatch.readIssue, parentOf: issue => dispatch.readIssue(issue).parent,
     issueState: dispatch.issueState, waiver: dispatch.waiver,
@@ -742,7 +742,10 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
     throw new Error('topology 仅支持 plan | merge-prefix | patch-id');
   }
   const { command, flags } = parseArgs(argv);
-  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: { commands: [...Object.keys(COMMANDS), 'model', 'sentinel', 'frontier', 'sync-issue', 'list', 'decisions', 'topology'] } };
+  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: { commands: [...Object.keys(COMMANDS), 'model', 'catalog', 'sentinel', 'frontier', 'sync-issue', 'list', 'decisions', 'topology'] } };
+  if (command === 'catalog') {
+    return { exitCode: 0, output: { catalog: deps.readCatalog(env) } };
+  }
   if (command === 'model') {
     const launch = flags.launch;
     if (!['top', 'subagent'].includes(launch)) throw new Error('model 需要 --launch <top|subagent>');

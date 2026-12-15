@@ -163,8 +163,22 @@ function readScenarios(sections, required = false) {
 
 // ---- 规则 ---------------------------------------------------------------
 const isElasticSpec = (sections) => sections.has("Done Means");
-const hasAelContract = (sections) =>
-  (sections.get("Dependencies") || "").split("\n").some((line) => AEL_LINE.test(line));
+const readAelPath = (sections) =>
+  (sections.get("Dependencies") || "")
+    .split("\n")
+    .map((line) => AEL_LINE.exec(line)?.[1]?.trim())
+    .find(Boolean) || null;
+const hasAelContract = (sections) => Boolean(readAelPath(sections));
+const readUiGate = (sections) => {
+  const uiValue = (sections.get("Dependencies") || "")
+    .split("\n")
+    .map((line) => UI_LINE.exec(line)?.[1]?.trim())
+    .find(Boolean);
+  if (!uiValue) return null;
+  if (UI_NONE.test(uiValue)) return { hasUi: false, uiBaselineSha: null, raw: uiValue };
+  const sha = UI_CONFIRMED.test(uiValue) ? uiValue.match(/sha256:([0-9a-f]{64})\b/i)?.[1] || null : null;
+  return { hasUi: true, uiBaselineSha: sha, raw: uiValue };
+};
 
 function checkSections(sections) {
   const elastic = isElasticSpec(sections);
@@ -336,4 +350,4 @@ if (require.main === module) {
   process.exitCode = errors.length ? 1 : 0;
 }
 
-module.exports = { checkSpec, checkMmf: checkSpec, splitSections, ids, readScenarios, readPreviewLock, hasAelContract };
+module.exports = { checkSpec, checkMmf: checkSpec, splitSections, ids, readScenarios, readPreviewLock, isElasticSpec, readAelPath, hasAelContract, readUiGate };

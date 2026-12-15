@@ -66,7 +66,10 @@ function evidenceKey(binding, identity, plan) {
   const names = list => Array.isArray(list) && list.every(s => typeof s === 'string' && s.trim() && !s.includes('\0'));
   const { spec } = plan;
   const lock = typeof spec === 'string' && require('../../spec-preview/lib/confirmed-body.cjs').inspectPreviewLock(spec)?.lock;
-  if (!lock?.specSha256 || spec !== `Preview: v${lock.version} sha256:${lock.sha256} spec-sha256:${lock.specSha256}`
+  const validPreview = Boolean(lock?.specSha256 && spec === `Preview: v${lock.version} sha256:${lock.sha256} spec-sha256:${lock.specSha256}`);
+  const validThinLock = typeof spec === 'string' && (/^elastic:[0-9a-f]{64}(?::ui:[0-9a-f]{64})?$/i.test(spec)
+    || /^UI:\s*confirmed\s+\S+\s+sha256:[0-9a-f]{64}$/i.test(spec));
+  if ((!validPreview && !validThinLock)
       || !names(files) || !files.every(path.isAbsolute) || !names(tools) || !process.env.PATH) return unknown;
   const { id, check } = binding;
   const scenario = plan.scenarios.find(s => s.id === id);

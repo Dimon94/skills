@@ -83,7 +83,7 @@ type Observation = {
   | { source: 'readback'; locator: string; observed: string }
 );
 type Gate = {
-  name: 'E2E' | 'ablation' | 'full' | 'Standards' | 'Spec';
+  name: 'E2E' | 'ablation' | 'full' | 'Standards' | 'Spec' | 'verifier';
   base: Revision; status: string; detail: string;
 };
 type Claim = (Run & { id: string }) | { id: string; head: Revision; locator: string; observed: string };
@@ -140,7 +140,7 @@ By default, each check extracts an isolated copy via `git archive` and `tar` and
 
 ### Reuse and Re-Verification on the Same Commit
 
-Default `off` neither reads nor writes the evidence store and omits `reuse` from the verdict. Enable reuse only for local checks with all inputs declared and no external side effects. When freezing the plan, copy the published Spec's `Preview: v<N> sha256:<plan-hex> spec-sha256:<spec-hex>` dual-lock line verbatim into `spec`. List absolute paths of out-of-repo files in `reuse.files` and dependent tools in `reuse.tools` (the first command executable is included automatically). Explicit empty lists must still be written as `{"files":[],"tools":[]}`. The approver is responsible for confirming that undeclared inputs (network, clock, RNG, `HOME`, etc.) do not affect the result. The verifier checks lock-line syntax only and makes no network calls.
+Default `off` neither reads nor writes the evidence store and omits `reuse` from the verdict. Enable reuse only for local checks with all inputs declared and no external side effects. When freezing the plan, copy the published `Preview: v<N> sha256:<plan-hex> spec-sha256:<spec-hex>` dual-lock line (or `elastic:<sha256>` / `UI: confirmed <ref> sha256:<64-hex>` for AEL thin MMFs and Elastic Specs) verbatim into `spec`. List absolute paths of out-of-repo files in `reuse.files` and dependent tools in `reuse.tools` (the first command executable is included automatically). Explicit empty lists must still be written as `{"files":[],"tools":[]}`. The approver is responsible for confirming that undeclared inputs (network, clock, RNG, `HOME`, etc.) do not affect the result. The verifier checks lock-line syntax only and makes no network calls.
 
 - `--reuse` clears the standard gates first, then verifies the evidence key, execution identity, and cases parsed from stdout item by item. Only a matching-key, complete, unquarantined, unpoisoned local passing entry hits. Misses execute normally; missing declarations or lock lines, unresolvable dependencies, failures, not-run outcomes, and external readbacks are never stored. Claims remain comparison-only, and HEAD plus receipts are still re-read after execution.
 - On a hit, `source=reused`, `entry` is the original entry digest, `executedAt` is the original storage timestamp, and `durationMs` is this run's key-computation and verification time. `estimatedSavedMs` equals the sum of hit entries' original runtimes minus verification time (may be negative). Measure full-round wall-clock time separately.

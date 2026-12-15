@@ -743,8 +743,12 @@ function reviewBlocks(facts, add, submit) {
   if (spec && facts.manifest && (!sameSet(facts.manifest.tickets, spec.tickets) || facts.manifest.mode !== spec.mode)) {
     add('dispatch', `M1 已派清单与原生票 ${spec.tickets} 不一致`, 'mmf');
   }
-  if (spec && (!Array.isArray(verdict?.scenarios) || !sameSet(verdict.scenarios.map(s => s?.id), spec.scenarios))) {
+  const aelThinNoScenarios = isElasticSpec(spec) && Boolean(spec.ael) && Array.isArray(spec.scenarios) && spec.scenarios.length === 0;
+  if (spec && !aelThinNoScenarios && (!Array.isArray(verdict?.scenarios) || !sameSet(verdict.scenarios.map(s => s?.id), spec.scenarios))) {
     add('scenarios', `裁决须逐项覆盖确认版场景 ${spec.scenarios}`, 'implement');
+  }
+  if (facts.aelCloseout && !facts.aelCloseout.ok) {
+    add('ael-closeout', `AEL Contract Crystallization 门禁未通过：${facts.aelCloseout.reason || '需确认 ael check 通过且 .ael/changes/<mmf>.k 已溶解'}`, 'implement');
   }
   for (const check of facts.requiredChecks ?? []) {
     if (check.status === 'pass') continue;
@@ -880,7 +884,12 @@ function decide(lane, target, facts) {
     return advance({ key, reviewedAt: facts.now, compare: compareSummary });
   }
   if (!reviewed) add('verdict', '缺本 MMF 的送审记录', 'mmf', submit);
-  else if (!compare || !nonempty(compare.sha256) || compare.sha256 !== previous.compare.sha256 || compare.version !== previous.compare.version ||
+  else if (elasticNoCompare && previous.compare.file === 'elastic-no-preview') {
+    if (!(Date.parse(approval?.at) > Date.parse(previous.reviewedAt))) {
+      add('merge-confirmed', '缺晚于送审的合入确认时间戳', 'human',
+        `ap set-stage --id ${lane.id} --stage merge_confirmed`);
+    }
+  } else if (!compare || !nonempty(compare.sha256) || compare.sha256 !== previous.compare.sha256 || compare.version !== previous.compare.version ||
            compare.file !== previous.compare.file || compare.head !== previous.key.head ||
            compare.planDigest !== previous.key.planDigest || compare.specLock !== previous.key.specLock ||
            !(Date.parse(approval?.at) > Date.parse(previous.reviewedAt))) {

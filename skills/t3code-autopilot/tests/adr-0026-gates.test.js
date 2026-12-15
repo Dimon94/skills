@@ -532,3 +532,93 @@ test('E2E: 双槽 Ephemeral Environment 差分验真 → Verifiable Attestation 
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test('AEL 薄 MMF 经 dev-dispatch.collectSpecChain 与 lanes.decide 全程无 Preview 双锁走通 awaiting_merge 与 merge_confirmed', () => {
+  const lanes = require('../scripts/lanes.js');
+  const { collectSpecChain } = require('../scripts/dev-dispatch.js');
+  const aelBody = [
+    '## Problem Statement',
+    '提供 CLI 校验能力。',
+    '',
+    '## Done Means',
+    '- `done means npm test 退出 0`',
+    '',
+    '## Dependencies',
+    '- Repo: my-skills',
+    '- AEL: .ael/changes/mmf-1.k',
+    '- UI: none (纯 CLI)',
+    '- Blocked by: None',
+    '- Blocks: None',
+  ].join('\n');
+
+  const chain = collectSpecChain('DD-901', { repo: '/tmp/my-skills' }, {}, {
+    readIssue: () => ({ description: aelBody }),
+    childIssues: () => [],
+  });
+  assert.equal(chain.elastic, true);
+  assert.equal(chain.ael, '.ael/changes/mmf-1.k');
+  assert.equal(chain.hasUi, false);
+  assert.deepEqual(chain.scenarios, []);
+  assert.equal(chain.mode, 'waived');
+  assert.deepEqual(chain.waves, [['DD-901']]);
+
+  assert.throws(
+    () => collectSpecChain('DD-902', { repo: '/tmp/my-skills' }, {}, {
+      readIssue: () => ({ description: aelBody.replace('- UI: none (纯 CLI)\n', '') }),
+      childIssues: () => [],
+    }),
+    (err) => err.evidenceRejected === true && err.gate === 'ui-gate'
+  );
+
+  const head = 'a'.repeat(40);
+  const parent = 'b'.repeat(40);
+  const lane = { id: 'mmf-ael', stage: 'dev', tree: { target: 'main' } };
+  const baseFacts = {
+    now: '2026-12-14T12:00:00Z',
+    treeHead: head,
+    branch: 'feat/dd-901-ael',
+    branchSuffix: 'dd-901-ael',
+    epicKey: null,
+    dispatchPending: [],
+    openLeaves: [],
+    invalidReviews: [],
+    requiredChecks: [],
+    waves: [['DD-901']],
+    spec: chain,
+    verdict: { verdict: 'pass', head, planDigest: 'd'.repeat(64), gaps: [], scenarios: [], checks: [] },
+    reviews: [{
+      axis: 'verifier',
+      lane: 'rev-v1',
+      head,
+      outcome: 'pass',
+      openFindings: 0,
+      attestation: {
+        parent,
+        head,
+        charter: { paths: ['CLI check'], uncovered: [] },
+        artifacts: [{ path: 'trace.json', sha256: 'c'.repeat(64) }],
+        assertions: { visible: ['exit 0'], sideEffects: ['none: read-only'] },
+        verified: true,
+      },
+      created_at: '2026-12-14T11:59:00Z',
+    }],
+  };
+
+  const blockedAel = lanes.decide(lane, 'awaiting_merge', {
+    ...baseFacts,
+    aelCloseout: { ok: false, reason: '.ael/changes/mmf-1.k 未溶解' },
+  });
+  assert.equal(blockedAel.kind, 'blocked');
+  assert.ok(blockedAel.blocks.some((b) => b.gate === 'ael-closeout'));
+
+  const awaiting = lanes.decide(lane, 'awaiting_merge', { ...baseFacts, aelCloseout: { ok: true } });
+  assert.equal(awaiting.kind, 'advance', JSON.stringify(awaiting));
+  assert.equal(awaiting.delivery.compare.file, 'elastic-no-preview');
+
+  const confirmed = lanes.decide({ ...lane, delivery: awaiting.delivery }, 'merge_confirmed', {
+    ...baseFacts,
+    aelCloseout: { ok: true },
+    approval: { at: '2026-12-14T12:05:00Z', sha256: awaiting.delivery.compare.sha256 },
+  });
+  assert.equal(confirmed.kind, 'advance', JSON.stringify(confirmed));
+});

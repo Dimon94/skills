@@ -10,7 +10,7 @@ Orchestrate multi-PR and stacked-PR landing via [`shipping.md`](../dimon-mode/pl
 
 ## 1. Bind the Review Packet
 
-Read the PR identity, target branch, head SHA, commits, diff, body, linked Spec, repository standards, checks, review status, and unresolved discussions:
+Read the PR identity, target branch, head SHA, commits, diff, body, linked MMF Issue (`Done Means`, `AEL:`, `UI:`), `.ael/` boundaries (if present), repository standards, checks, review status, and unresolved discussions:
 
 ```bash
 gh pr view <n> --json number,title,body,url,headRefOid,headRefName,headRepository,headRepositoryOwner,isCrossRepository,baseRefName,state,isDraft,mergeable,reviewDecision,statusCheckRollup,closingIssuesReferences
@@ -19,7 +19,7 @@ gh pr view <n> --json number,title,body,url,headRefOid,headRefName,headRepositor
 Fetch base and PR head, then record the fixed three-dot diff command and commit list in an isolated checkout.
 Every Review Subagent must receive the exact same Review Packet; block immediately on missing PR identity, unresolvable base/head, or an empty diff. Rebuild the Packet by default when the head SHA changes; for verdict carryover rules under rebase-only or test/doc/lint-only changes using `patch-id` and build equivalence, follow step 3 of [`shipping.md`](../dimon-mode/playbooks/shipping.md). Record the Main Worktree, source branch and remote, any Review worktree created for this run, and the Task Worktree so closeout can locate them.
 
-Done when: the Packet uniquely identifies the repo, PR, base, head, diff, Spec, and standards sources, and all closeout targets are locatable.
+Done when: the Packet uniquely identifies the repo, PR, base, head, diff, MMF/contract inputs (`Done Means`, `.ael/`, `UI:` if any), and standards sources, and all closeout targets are locatable.
 
 ## Review Rounds
 
@@ -29,15 +29,15 @@ Fix commits do not open a re-review: once the counterexample for each P0/P1 turn
 
 ## 2. Fixed Primary Review
 
-Launch a Read-Only Subagent to run `code-review` against the Review Packet. `code-review` owns both the Standards and Spec axes and its internal Subagent orchestration; this skill supplies only the fixed point, full diff, commit list, Spec, and standards sources without duplicating its review rules.
+Launch a Read-Only Subagent to run `code-review` against the Review Packet. `code-review` owns the single-backbone **Independent Verifier** pass (mechanical + `.ael/` **Contract Crystallization** gates, real-environment `parent vs head` **Differential Verification**, inline high-risk surface probes, and P0/P1 counterexamples); this skill supplies only the fixed point, full diff, commit list, MMF/contract inputs, and standards sources without duplicating its review rules.
 
-Standards sources must cover the repository's Coding and Architecture rules. When the Spec is missing, follow `code-review`'s missing-spec handling; never fabricate requirements. Wait for the primary review to finish before deciding on specialist reviews so later steps do not dilute the fixed primary review.
+When `.ael/` exists in the target repo, `code-review` verifies `ael check --no-daemon` passes and no ephemeral `.ael/changes/<mmf>.k` remains. When no remote MMF Issue is linked, verify directly against executable tests, `.ael/` (if present), and the PR diff; never fabricate requirements. Wait for the primary review to finish before deciding on specialist reviews so later steps do not dilute the fixed primary review.
 
-Done when: both Standards and Spec have results, or Spec explicitly reports `no spec available`.
+Done when: the Independent Verifier emits a current-head `PASS` or `BLOCK` verdict (with **Verifiable Attestation** when required by MMF closeout/orchestrator gates).
 
 ## 3. Evidence-Based Specialist Reviews
 
-Select specialist reviews strictly from user requests, the Spec, changed paths, and primary review findings.
+Select specialist reviews strictly from user requests, the MMF contract, changed paths, and primary review findings.
 Bind each triggered skill to the same Review Packet; except for those marked `(user-invoked)`, run each in an independent Read-Only Subagent:
 
 | Skill | Trigger Evidence |
@@ -58,7 +58,7 @@ Done when: every piece of trigger evidence maps to a selected skill or an explic
 
 ## 4. Aggregate Current-Head Verdict
 
-Preserve the primary review's separate Standards and Spec results, and place each specialist report in its own section. Never let specialist conclusions override the primary review, and never collapse separate axes into a single score.
+Preserve the primary Independent Verifier verdict and findings (plus any compatibility `ItemVerdict` output), and place each specialist report in its own section. Never let specialist conclusions override the primary review, and never collapse separate findings into a single score.
 
 Treat provider state strictly as evidence: read `reviewDecision`, checks, mergeability, and unresolved discussions separately. Green CI and automated bot approvals do not replace an independently verified Verdict (see step 1 of [`shipping.md`](../dimon-mode/playbooks/shipping.md)).
 Return `REVIEWED` only when all of the following hold:

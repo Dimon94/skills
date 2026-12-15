@@ -327,3 +327,33 @@ test('CLI 两种选项顺序都执行场景与预览检查，S9 缺任一选项�
   assert.match(result.stdout, /^error\tpreview-uncovered\tpage /m);
   assert.doesNotMatch(result.stdout, /^ok$/m);
 });
+
+test('AEL 薄 MMF 允许无 Business Flow / Testing Decisions 拆票并通过 --require-scenarios', () => {
+  const aelSpec = [
+    '## Problem Statement',
+    '提供 CLI 校验能力。',
+    '',
+    '## Done Means',
+    '- `done means npm test 退出 0`',
+    '',
+    '## Dependencies',
+    '- Repo: my-skills',
+    '- AEL: .ael/changes/mmf-1.k',
+    '- UI: none',
+    '- Blocked by: None',
+    '- Blocks: None',
+  ].join('\n');
+  const aelTickets = [
+    '## DD-1: 实现校验入口',
+    'Kind: behavior',
+    'Modules: checker',
+    'Blocked by: None',
+    '### What to build',
+    '按 .ael/ 边界实现 CLI 校验。',
+    '### Acceptance criteria',
+    '- [ ] npm test 退出 0',
+  ].join('\n');
+  const lines = checkTickets(aelSpec, aelTickets, true);
+  assert.deepEqual(lines.filter(([level]) => level === 'error'), [], JSON.stringify(lines));
+  assert.ok(lines.some(([level, rule, msg]) => level === 'info' && rule === 'waves' && msg === '1:DD-1'));
+});

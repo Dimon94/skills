@@ -6,11 +6,12 @@
 // 开工、送审和合入确认按原文、当前双锁、原生票顺序取证。
 // 免拆时直接 Spec 独占全部场景与改动项。确认依据与票面分别核验，不从无子票推断豁免。
 // TEST: node --test skills/t3code-autopilot/tests/
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { splitSections, readPreviewLock, readScenarios, ids } = require('../../to-mmf/scripts/check-mmf.js');
+const { checkSpec, splitSections, readPreviewLock, readScenarios, ids, isElasticSpec, readAelPath, readUiGate } = require('../../to-mmf/scripts/check-mmf.js');
 const { assertFeedbackConfirmed } = require('../../spec-preview/feedback.mjs');
 const { extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const { parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
@@ -26,7 +27,7 @@ function issueKey(issue) {
 }
 
 function parseDispatch(ledger, lane, flags, childIssues) {
-  if (lane.spec_signoff && lane.spec_signoff.status !== 'approved') {
+  if (lane.spec_signoff && lane.spec_signoff.status !== 'approved' && lane.spec_signoff.status !== 'waived') {
     throw new Error(`MMF ${lane.id} 尚未通过人类 spec_signoff 终审放行（当前：${lane.spec_signoff.status}）；先由父总控 escalate --kind spec_signoff 并 resolve 后再执行 ap dispatch`);
   }
   const spec = issueKey(flags.spec);
@@ -135,16 +136,20 @@ function rejectedEvidence(message, gate = 'spec-lock') {
   return Object.assign(new Error(message), { gate, evidenceRejected: true });
 }
 
-function checkedWaves(directory, version, description, tickets) {
+function checkedWaves(directory, version, description, tickets, { elastic = false } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-tickets-'));
   try {
     const body = path.join(tmp, 'spec.md');
     const draft = path.join(tmp, 'tickets.md');
     fs.writeFileSync(body, description);
     fs.writeFileSync(draft, tickets);
-    const check = spawnSync(process.execPath, [require.resolve('../../to-tickets/scripts/check-tickets.js'),
-      '--require-scenarios', '--preview', path.join(directory, `plan-v${version}.json`),
-      '--confirmed', path.join(directory, `spec-draft-v${version}.md`), body, draft], { encoding: 'utf8' });
+    const args = [require.resolve('../../to-tickets/scripts/check-tickets.js'), '--require-scenarios'];
+    if (!elastic) {
+      args.push('--preview', path.join(directory, `plan-v${version}.json`),
+        '--confirmed', path.join(directory, `spec-draft-v${version}.md`));
+    }
+    args.push(body, draft);
+    const check = spawnSync(process.execPath, args, { encoding: 'utf8' });
     const lines = check.stdout?.trimEnd().split('\n') || [];
     const waves = lines.find(line => line.startsWith('info\twaves\t'))?.split('\t')[2];
     const diagnostic = lines.find(line => line.startsWith('error\t'));
@@ -163,6 +168,43 @@ function collectSpecChain(spec, tree, env, deps) {
   if (!description) throw new Error(`GraphQL 未读到 ${spec} 原文`);
   const sections = splitSections(description);
   const lock = readPreviewLock(sections);
+  if (!lock?.specSha256 && isElasticSpec(sections)) {
+    const errors = checkSpec(description, true);
+    if (errors.length) {
+      const gate = errors[0][0] === 'ui-gate' ? 'ui-gate' : 'spec-lock';
+      throw rejectedEvidence(errors.map(([rule, message]) => `${rule}: ${message}`).join('; '), gate);
+    }
+    const ael = readAelPath(sections);
+    const uiGate = readUiGate(sections);
+    const scenarios = ael ? new Map() : readScenarios(sections, true).scenarios;
+    const specDigest = crypto.createHash('sha256').update(description).digest('hex');
+    try {
+      const children = deps.childIssues(spec).map(issueKey);
+      const mode = children.length ? 'sliced' : 'waived';
+      const tickets = children.length ? children : [spec];
+      let waves = [[spec]];
+      if (children.length) {
+        const text = children.map(id => ticketBody(id, deps.readIssue(id))).join('\n\n');
+        const byKey = new Map(tickets.map(id => [extractIssueKey(id), id]));
+        if (byKey.size !== tickets.length) throw rejectedEvidence('原生票短键冲突，无法唯一核对波次', 'tickets');
+        waves = checkedWaves(null, null, description, text, { elastic: true }).map(wave => wave.map(id => byKey.get(id)));
+      }
+      return {
+        elastic: true,
+        ael,
+        hasUi: uiGate ? uiGate.hasUi : false,
+        uiBaselineSha: uiGate?.uiBaselineSha || null,
+        specDigest,
+        scenarios: [...scenarios.keys()],
+        tickets,
+        mode,
+        waves,
+      };
+    } catch (error) {
+      error.gate = 'tickets';
+      throw error;
+    }
+  }
   if (!lock?.specSha256) throw rejectedEvidence('PreviewLockMismatch 缺少确认版双锁');
   const { version, sha256: planSha, specSha256: specSha } = lock;
   const repo = path.basename(tree.repo);

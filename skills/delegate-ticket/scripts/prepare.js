@@ -28,7 +28,10 @@ function prepare(ticket, scenarios, base, site = {}) {
   const body = ticket?.body || '';
   const parsed = parseTicket(ticket?.id, '', body);
   const { kind, owns, blockedBy } = parsed;
-  for (const { field, reason } of ticketFindings(parsed)) lack(field, reason, '拆票者');
+  const known = new Map((scenarios || []).map(s => [s.id, s]));
+  const coverage = new Map([...known].map(([id, s]) => [id, Array.isArray(s.covers) ? s.covers : []]));
+  const aelThin = Boolean(site.ael) && known.size === 0;
+  for (const { field, reason } of ticketFindings(parsed, { allowEmptyOwns: aelThin })) lack(field, reason, '拆票者');
   if (blockedBy === null) lack('Blocked by', '请在原票确认唯一的依赖字段；无依赖写 None', '拆票者');
   for (const dep of blockedBy || []) {
     if (isUnknownDependency(dep)) lack('Blocked by', `请先在原票确定 ${dep} 的票号`, '拆票者');
@@ -37,9 +40,9 @@ function prepare(ticket, scenarios, base, site = {}) {
       lack('Blocked by', `${dep} 缺派发基线已包含其交付的提交证据`);
     }
   }
-  const known = new Map((scenarios || []).map(s => [s.id, s]));
-  const coverage = new Map([...known].map(([id, s]) => [id, Array.isArray(s.covers) ? s.covers : []]));
-  const { references, missing: contractGaps } = readScenarioContract(parsed, coverage, true);
+  const { references, missing: contractGaps } = aelThin
+    ? { references: new Set(), missing: [] }
+    : readScenarioContract(parsed, coverage, true);
   for (const item of contractGaps) lack(item.field, item.reason, '拆票者');
   const noFlow = ['contract', 'structure', 'spike'].includes(kind) && !owns.size && !parsed.respects.size
     && [...coverage.values()].every(refs => !refs.length);

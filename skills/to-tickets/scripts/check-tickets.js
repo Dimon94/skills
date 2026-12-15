@@ -39,7 +39,7 @@
 //   CHAIN: 带锁 Spec 先核验锁定方案、确认版原文与已发布正文，失败只报首错。通过后再检查票面与归属。
 // ==========================================================================
 const fs = require("node:fs");
-const { splitSections, ids, readScenarios, readPreviewLock } = require("../../to-mmf/scripts/check-mmf.js");
+const { splitSections, ids, readScenarios, readPreviewLock, isElasticSpec, hasAelContract } = require("../../to-mmf/scripts/check-mmf.js");
 const { changeItems } = require("../../spec-preview/lib/change-items.cjs");
 const { inspectPreviewLock, sha256Hex, verifyConfirmedBody } = require("../../spec-preview/lib/confirmed-body.cjs");
 const { PreviewError } = require("../../spec-preview/lib/preview-error.cjs");
@@ -216,13 +216,13 @@ function checkScenarioContracts(spec, tickets, required) {
 }
 
 // L4：规划与派发共用单票判定。跨票的归属数量和依赖图留在规划侧。
-function ticketFindings(ticket) {
+function ticketFindings(ticket, { allowEmptyOwns = false } = {}) {
   const { kind, owns, repeated, blockedBy } = ticket;
   const findings = [];
   const issue = (rule, field, reason) => findings.push({ rule, field, reason });
   for (const field of new Set(repeated)) issue('field', field, `${field} 行出现多次；票面每个字段只写一行`);
   if (!KINDS.has(kind)) issue('kind', 'Kind', `Kind「${kind}」不在 contract|behavior|structure|spike 内`);
-  else if (kind === 'behavior' && !owns.size) issue('empty', 'owns', '行为票缺少 Owns；请分配本票实现的 T/R');
+  else if (kind === 'behavior' && !owns.size && !allowEmptyOwns) issue('empty', 'owns', '行为票缺少 Owns；请分配本票实现的 T/R');
   else if (kind !== 'behavior' && owns.size) {
     issue(kind === 'contract' ? 'contract' : 'owner', 'owns', `请把 ${kind} 票的 ${[...owns].join(', ')} 分给实现它的行为票，遵守的规则写 Respects`);
   }
@@ -230,8 +230,8 @@ function ticketFindings(ticket) {
   return findings;
 }
 
-function checkKinds(tickets) {
-  const errors = tickets.flatMap(t => ticketFindings(t).map(({ rule, reason }) => ['error', rule, `${t.id}：${reason}`]));
+function checkKinds(tickets, options) {
+  const errors = tickets.flatMap(t => ticketFindings(t, options).map(({ rule, reason }) => ['error', rule, `${t.id}：${reason}`]));
   const contracts = tickets.filter((t) => t.kind === "contract");
   if (contracts.length > 1) errors.push(["error", "contract", `合同票只能有一张，实际 ${contracts.map((t) => t.id).join(", ")}`]);
   return errors;
@@ -326,10 +326,19 @@ function checkTickets(specText, ticketText, requireScenarios = false, confirmed)
     }
     if (!readPreviewLock(sections)) return [['error', 'preview-lock', '请把 confirm 签发的 Preview 锁行放在 Dependencies 章节。']];
   }
-  const spec = specItems(sections, requireScenarios);
+  const aelThin = isElasticSpec(sections) && hasAelContract(sections);
+  const needScenarios = requireScenarios && !aelThin;
+  const spec = specItems(sections, needScenarios);
   const tickets = parseTickets(ticketText, Boolean(preview));
   if (tickets.length === 0) return [["error", "edges", "票草稿里没有 \"## <id>: <标题>\" 块"]];
-  const errors = [...checkCoverage(spec, tickets), ...checkScenarioContracts(spec, tickets, requireScenarios), ...checkKinds(tickets), ...checkTokens(tickets), ...checkEdges(tickets)];
+  const allowEmptyOwns = aelThin && spec.flow.size === 0;
+  const errors = [
+    ...checkCoverage(spec, tickets),
+    ...checkScenarioContracts(spec, tickets, needScenarios),
+    ...checkKinds(tickets, { allowEmptyOwns }),
+    ...checkTokens(tickets),
+    ...checkEdges(tickets),
+  ];
   if (preview) errors.push(...checkPreviewCoverage(preview, tickets));
   return [...errors, ...report(tickets)];
 }

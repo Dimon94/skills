@@ -604,7 +604,8 @@ function setStage(ledger, flags, env, deps, checkpoint) {
   if (stage === 'done' && lane.launch === 'subagent' && lane.status === 'done') return { ...lane, noop: true };
   const borrowed = directMmf(ledger, lane.issue);
   const groupIssue = ledger.groups?.[lane.group_key]?.key;
-  const ownIssue = !borrowed && (lane.launch !== 'subagent' || !lane.group_key.startsWith('epic:') || extractIssueKey(lane.issue) !== groupIssue);
+  const openSiblingDev = stage === 'done' && hasOpenSiblingDev(ledger, lane);
+  const ownIssue = !borrowed && !openSiblingDev && (lane.launch !== 'subagent' || !lane.group_key.startsWith('epic:') || extractIssueKey(lane.issue) !== groupIssue);
   const keepTree = stage === 'done' ? keepReason(flags, 'keep-tree') : null;
   const keepIssue = stage === 'done' ? keepReason(flags, 'keep-issue-open') : null;
   try {
@@ -616,6 +617,18 @@ function setStage(ledger, flags, env, deps, checkpoint) {
     throw err;
   }
   return lanes.setLaneStage(ledger, lane.id, stage);
+}
+
+function hasOpenSiblingDev(ledger, lane) {
+  if (lane.tag !== 'Dev') return false;
+  const key = dispatch.issueKey(lane.issue);
+  return Object.values(ledger.lanes).some(other => (
+    other.id !== lane.id
+    && other.tag === 'Dev'
+    && other.owner_thread === lane.owner_thread
+    && other.status !== 'done'
+    && dispatch.issueKey(other.issue) === key
+  ));
 }
 
 function keepReason(flags, key) {

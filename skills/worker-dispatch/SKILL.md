@@ -50,8 +50,9 @@ Done when: `gate validate-plan` exits `0` (including `architect_budget.ok === tr
 1. Call `orchestrator_capabilities` once per thread before the first `delegate_task`.
 2. Generate exact worker prompts directly from `plan.json` via `gate render-prompt --plan /path/to/plan.json --wave <n>` (includes the Mandatory Handback Contract; never manually re-type slice briefs or forward main-thread chat history).
 3. Launch all slices in the wave concurrently via `delegate_task`:
-   - Spread primary `...launch_args` (`target`) verbatim.
-   - Set `isolation: "worktree"`, `role: "implementation"`, `mode: "async"`, and `title: "[Worker] <slice_id>"`.
+   - **Standalone mode**: spread primary `...launch_args` (`target`) verbatim and set `title: "[Worker] <slice_id>"` (or `rendered.title`).
+   - **Inside a `t3code-autopilot` MMF thread**: for each slice, obtain `plan.title` (`[Dev] <Key> <short>`) and `plan.launch_args` from `ap plan --stage dev --epic <Epic> --issue <ticket> --task <slice.task_type> --label "<short-slice>"`, launch `delegate_task` with `title: plan.title` and `...plan.launch_args`, register via `ap register --id <slice_id> --plan-id <plan.plan_id> ...`, and transition each merged slice to `done` via `ap set-stage --id <slice_id> --stage done` after `gate merge-wave` succeeds (`autopilot` defers syncing the parent ticket to `done` until all sibling `Dev` slices for that ticket finish).
+   - Set `isolation: "worktree"`, `role: "implementation"`, `mode: "async"`.
    - If launch fails due to provider/model unavailability, step through `fallbacks[]` in order; exhausting all candidates fails that slice without silently switching models.
 4. End your turn and wait for native completion notifications. Do not poll running delegates (`task_status`, sleep, or timers).
    - **Worktree Cold-Start Tip**: if the target repo needs `node_modules` or build artifacts per worktree, configure a T3 project `runOnWorktreeCreate` script so workers reuse cached deps instead of re-running `pnpm install` in every slice.

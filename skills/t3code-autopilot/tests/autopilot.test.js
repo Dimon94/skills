@@ -2462,3 +2462,30 @@ test('ACL: 历史 ledger.json 含旧 spec_signoff / spec_align 字段时无损�
   assert.equal('spec_signoff' in resolved, false);
   assert.equal('spec_align' in resolved, false);
 });
+
+test('worker-dispatch bridge: 单张子票拆为多个并行 Dev 切片时，先完工切片不提前关闭父子票，全部完工后才置 done', () => {
+  const h = harness();
+  const mmfPlan = planAndRegisterMmf(h, { issue: 'DD-850' });
+  assert.match(mmfPlan.callback_prompt, /worker-dispatch/);
+  assert.match(mmfPlan.callback_prompt, /Local Action Check/);
+
+  const p1 = h.runAs('mmf-2', 'plan', '--stage', 'dev', '--issue', 'DD-965', '--epic', 'DD-725',
+    '--task', 'implement', '--label', '样式令牌').output;
+  const p2 = h.runAs('mmf-2', 'plan', '--stage', 'dev', '--issue', 'DD-965', '--epic', 'DD-725',
+    '--task', 'implement', '--label', '主体交互').output;
+  h.threads['dev-s1'] = subThread('mmf-2', p1.group.id, p1.title, p1.launch_args.target, { worktreePath: '/wt/s1' });
+  h.threads['dev-s2'] = subThread('mmf-2', p2.group.id, p2.title, p2.launch_args.target, { worktreePath: '/wt/s2' });
+
+  h.runAs('mmf-2', 'register', '--id', 'dd965-s1', '--plan-id', p1.plan_id, '--task-id', 'task-s1', '--child', 'dev-s1',
+    '--issue', 'DD-965', '--epic', 'DD-725', '--stage', 'dev', '--repo', '/repo', '--base', 'feat/m2');
+  h.runAs('mmf-2', 'register', '--id', 'dd965-s2', '--plan-id', p2.plan_id, '--task-id', 'task-s2', '--child', 'dev-s2',
+    '--issue', 'DD-965', '--epic', 'DD-725', '--stage', 'dev', '--repo', '/repo', '--base', 'feat/m2');
+
+  const doneCount = () => h.calls.sync.filter(([issue, target]) => issue === 'DD-965' && target === 'done').length;
+  const beforeDone = doneCount();
+  h.runAs('mmf-2', 'set-stage', '--id', 'dd965-s1', '--stage', 'done');
+  assert.equal(doneCount(), beforeDone);
+
+  h.runAs('mmf-2', 'set-stage', '--id', 'dd965-s2', '--stage', 'done');
+  assert.equal(doneCount(), beforeDone + 1);
+});

@@ -357,7 +357,12 @@ test('CLI render-prompt and --plan --slice eliminate duplicate per-slice JSON fi
   const renderedOne = runCli(['render-prompt', '--plan', planFile, '--slice', 'slice-b']);
   assert.equal(renderedOne.exitCode, 0);
   assert.equal(renderedOne.output.task_type, 'testing');
+  assert.equal(renderedOne.output.title, '[Worker] slice-b');
   assert.equal(renderWorkerPrompt(plan.waves[0].slices[1], base), renderedOne.output.prompt);
+
+  const renderedAutopilotTitle = runCli(['render-prompt', '--plan', planFile, '--slice', 'slice-b', '--title', '[Dev] JB-965 tests']);
+  assert.equal(renderedAutopilotTitle.exitCode, 0);
+  assert.equal(renderedAutopilotTitle.output.title, '[Dev] JB-965 tests');
 
   fs.writeFileSync(path.join(wt, 'src/a.js'), 'exports.a = 1;\n');
   git(wt, 'add', 'src/a.js');

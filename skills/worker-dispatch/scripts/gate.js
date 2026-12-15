@@ -10,7 +10,7 @@
 //   TEST: node --test skills/worker-dispatch/tests/gate.test.js
 // L4
 //   IN: validate-plan (--plan <path|-> [--repo <dir>] [--start-base <sha>] [--max-direct-files <n>] [--max-direct-lines <n>] [--max-slice-files <n>] [--max-slice-lines <n>] [--strict-balance]),
-//       render-prompt (--plan <path|-> (--slice <id> | --wave <n>)),
+//       render-prompt (--plan <path|-> (--slice <id> [--title <title>] | --wave <n>)),
 //       verify-slice (--repo <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>) [--timeout-ms <ms>]),
 //       merge-slice (--target <dir> --source <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>) [--timeout-ms <ms>]),
 //       merge-wave (--target <dir> --plan <path|-> --wave <n> --results <path|-> [--base <sha>] [--decisions <tsv>] [--timeout-ms <ms>])
@@ -143,6 +143,15 @@ function validateBrief(brief) {
     }
   }
 
+  let sliceTitle = null;
+  if (brief.title !== undefined && brief.title !== null) {
+    if (typeof brief.title !== 'string' || !brief.title.trim()) {
+      errors.push('title: must be a non-empty string when provided');
+    } else {
+      sliceTitle = brief.title.trim();
+    }
+  }
+
   errors.push(...writable.errors, ...readFirst.errors, ...steps.errors, ...forbidden.errors, ...check.errors);
   return {
     ok: errors.length === 0,
@@ -159,6 +168,7 @@ function validateBrief(brief) {
         check: check.values,
         expected: brief.expected.trim(),
         ...(estimatedLines !== null ? { estimated_lines: estimatedLines } : {}),
+        ...(sliceTitle !== null ? { title: sliceTitle } : {}),
       }
       : null,
   };
@@ -886,9 +896,12 @@ function runCli(argv) {
     const plan = readJsonInput(flags.plan);
     if (typeof flags.slice === 'string') {
       const { slice, wave } = findSliceInPlan(plan, flags.slice);
+      const title = typeof flags.title === 'string' && flags.title.trim()
+        ? flags.title.trim()
+        : (slice.title || `[Worker] ${slice.slice_id}`);
       return {
         exitCode: 0,
-        output: { ok: true, wave, slice_id: slice.slice_id, task_type: slice.task_type, base: plan.base, prompt: renderWorkerPrompt(slice, plan.base) },
+        output: { ok: true, wave, slice_id: slice.slice_id, task_type: slice.task_type, title, base: plan.base, prompt: renderWorkerPrompt(slice, plan.base) },
       };
     }
     if (flags.wave !== undefined) {
@@ -903,6 +916,7 @@ function runCli(argv) {
           slices: wave.slices.map((s) => ({
             slice_id: s.slice_id,
             task_type: s.task_type,
+            title: s.title || `[Worker] ${s.slice_id}`,
             prompt: renderWorkerPrompt(s, plan.base),
           })),
         },

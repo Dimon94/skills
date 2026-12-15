@@ -4,7 +4,7 @@ Load this reference when authoring `plan.json` and assembling each `delegate_tas
 
 ## Plan and Brief JSON Schema
 
-Store `plan.json` and per-slice `<slice_id>.json` in a scratch directory outside the target repository.
+Store a single `plan.json` in a scratch directory outside the target repository. Do not write duplicate per-slice `<slice_id>.json` files; `gate.js` reads slices directly from `plan.json` via `--plan <plan.json> --slice <slice_id>` or `--wave <n>`.
 
 ```json
 {
@@ -46,14 +46,15 @@ Store `plan.json` and per-slice `<slice_id>.json` in a scratch directory outside
 ## Brief Authoring Rules (Architect)
 
 - Treat prerequisite, contract, schema, and scaffolding tickets (>2 files) as **Wave 1 worker slices** (for example: migration + core types, module stubs, test fixtures + smoke test, site config + static assets as disjoint parallel slices)—do not write them directly in the Architect thread.
+- **Compact Contract Rule**: specify exact exported signatures, error codes, edge cases, and precedent file paths/line ranges; never translate whole source files into multi-kilobyte prose (target ≤ 10 KB per wave in `plan.json`).
+- **Flatten Waves**: place implementation and test slices in the same wave whenever their `writable` files are disjoint and they share a frozen contract; avoid trailing single-slice waves.
 - Specify exact repo-relative file paths in `writable` (no `*` globs, no trailing `/`, no `..`).
 - Name concrete existing precedents in `read_first` (with symbol names or line ranges in `steps`) so the worker copies repo conventions instead of inventing new patterns. Wave 2+ `read_first` entries may reference files created in earlier waves' `writable` lists.
-- State exact exported signatures, error codes, and edge cases inside `steps`; leave zero design choices to the worker.
 - Keep `check` fast and slice-scoped; heavy whole-repo builds run centrally in the Architect thread after the wave merges.
 
-## Worker Prompt Template (`delegate_task.task`)
+## Worker Prompt Template (`gate.js render-prompt`)
 
-Paste this template into `delegate_task({ task })`, filling each placeholder from the validated slice brief:
+Generate prompts mechanically with `gate render-prompt --plan /path/to/plan.json --wave <n>` instead of hand-copying briefs into `delegate_task`. Every rendered prompt follows this exact template and enforces the **Mandatory Handback Contract** (workers must reply with structured JSON even when blocked or failed):
 
 ```markdown
 You are a leaf executor in an Architect / Editor Split workflow. Follow the Low-Freedom Brief below literally with zero improvisation.
@@ -84,12 +85,11 @@ Run this exact command before committing:
 `<check joined>`
 Expected: `<expected>`
 
-## Handback
-1. Ensure `git status --short` has no untracked junk or edits outside `Writable Files`.
-2. Commit your authorized changes on this worktree branch (`git add <writable files> && git commit -m "feat(<slice_id>): ..."`).
-3. Reply with:
-   - worktree absolute path (`pwd`)
-   - commit SHA (`git rev-parse HEAD`)
-   - exact check command, exit code, and observed output
-   - if blocked by a missing decision or unmet prerequisite in the brief, stop without guessing and report the exact blocker instead of editing outside scope.
+## Mandatory Handback Contract
+1. If blocked by a missing decision, missing dependency, or unmet prerequisite, STOP without guessing or editing outside `Writable Files`, and return `status: blocked` with the exact blocker.
+2. On success, ensure `git status --short` has no untracked junk or edits outside `Writable Files`, then commit authorized changes (`git add <writable files> && git commit -m "feat(<slice_id>): ..."`).
+3. Always end your reply with this exact fenced JSON block (even when blocked or failed):
+```json
+{"slice_id":"<slice_id>","status":"done|blocked|failed","worktree":"<pwd>","commit":"<git rev-parse HEAD or null>","check_exit_code":0,"blocker":null}
+```
 ```

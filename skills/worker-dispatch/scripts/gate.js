@@ -10,12 +10,15 @@
 //   TEST: node --test skills/worker-dispatch/tests/gate.test.js
 // L4
 //   IN: validate-plan (--plan <path|-> [--repo <dir>] [--start-base <sha>] [--max-direct-files <n>] [--max-direct-lines <n>]),
-//       verify-slice (--repo <dir> --base <sha> --brief <path|-> [--timeout-ms <ms>]),
-//       merge-slice (--target <dir> --source <dir> --base <sha> --brief <path|-> [--timeout-ms <ms>])
-//   OUT: { ok, ... } JSON; merge-slice leaves target untouched on verify failure or conflict
+//       render-prompt (--plan <path|-> (--slice <id> | --wave <n>)),
+//       verify-slice (--repo <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>) [--timeout-ms <ms>]),
+//       merge-slice (--target <dir> --source <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>) [--timeout-ms <ms>]),
+//       merge-wave (--target <dir> --plan <path|-> --wave <n> --results <path|-> [--base <sha>] [--decisions <tsv>] [--timeout-ms <ms>])
+//   OUT: { ok, ... } JSON; merge-slice/merge-wave leave target untouched on verify failure or conflict
 //   INVARIANT: Same-wave writable sets are disjoint; Architect direct edits stay within budget; any file outside writable fails close
 //   FAIL: invalid_brief, architect_over_scaffolding, dirty_worktree, base_mismatch, no_commit, empty_diff, scope_drift,
-//         check_failed, dirty_target, target_base_mismatch, fetch_failed, merge_conflict, invalid_repo -> exit 1
+//         check_failed, dirty_target, target_base_mismatch, fetch_failed, merge_conflict, missing_result,
+//         worker_blocked, worker_failed, invalid_repo -> exit 1
 //   TEST: node --test skills/worker-dispatch/tests/gate.test.js
 // L5
 //   PARAM: --timeout-ms positive integer ms (default 120000); --max-direct-files non-negative int (default 3);
@@ -23,6 +26,7 @@
 // ==========================================================================
 
 const fs = require('node:fs');
+const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const SLUG_RE = /^[a-z0-9][a-z0-9._-]*$/;
@@ -575,12 +579,230 @@ function parseNonNegativeInt(raw, flagName, fallback) {
   return value;
 }
 
+function findWaveInPlan(plan, waveNumber) {
+  if (!plan || !Array.isArray(plan.waves)) throw new Error('plan.waves must be an array');
+  const idx = plan.waves.findIndex((w, i) => Number(w?.wave ?? i + 1) === waveNumber);
+  if (idx === -1) throw new Error(`wave ${waveNumber} not found in plan`);
+  return { wave: plan.waves[idx], index: idx };
+}
+
+function findSliceInPlan(plan, sliceId) {
+  if (!plan || !Array.isArray(plan.waves)) throw new Error('plan.waves must be an array');
+  for (let w = 0; w < plan.waves.length; w += 1) {
+    const slices = plan.waves[w]?.slices;
+    if (!Array.isArray(slices)) continue;
+    const match = slices.find((s) => s && s.slice_id === sliceId);
+    if (match) return { slice: match, wave: Number(plan.waves[w].wave ?? w + 1) };
+  }
+  throw new Error(`slice "${sliceId}" not found in plan`);
+}
+
+function renderWorkerPrompt(brief, base) {
+  const checked = validateBrief(brief);
+  if (!checked.ok) {
+    throw new Error(`invalid brief "${brief?.slice_id || 'unknown'}": ${checked.errors.join('; ')}`);
+  }
+  const s = checked.normalized;
+  const readFirstBlock = s.read_first.length > 0
+    ? s.read_first.map((f) => `- \`${f}\``).join('\n')
+    : '- (none)';
+  const writableBlock = s.writable.map((f) => `- \`${f}\``).join('\n');
+  const stepsBlock = s.steps.map((step, i) => `${i + 1}. ${step}`).join('\n');
+  const forbiddenBlock = s.forbidden.map((item) => `- ${item}`).join('\n');
+  const checkCmd = s.check.join(' ');
+  return [
+    'You are a leaf executor in an Architect / Editor Split workflow. Follow the Low-Freedom Brief below literally with zero improvisation.',
+    '',
+    '## Environment Rules',
+    `- You are already in an isolated worktree branched from \`${base}\`. Work in place; do not create another worktree or branch.`,
+    '- You are a leaf executor; complete this slice independently without spawning subagents.',
+    '- Edit ONLY files listed under `Writable Files`. Touching any other file fails the automated merge gate.',
+    '',
+    `## Slice: \`${s.slice_id}\``,
+    `- Base commit: \`${base}\``,
+    `- Goal: ${s.goal}`,
+    '',
+    '## Read First (Precedents)',
+    readFirstBlock,
+    '',
+    '## Writable Files (Strict Allowlist)',
+    writableBlock,
+    '',
+    '## Exact Steps',
+    stepsBlock,
+    '',
+    '## Forbidden',
+    forbiddenBlock,
+    '',
+    '## Acceptance Check',
+    'Run this exact command before committing:',
+    `\`${checkCmd}\``,
+    `Expected: ${s.expected}`,
+    '',
+    '## Mandatory Handback Contract',
+    '1. If blocked by a missing decision, missing dependency, or unmet prerequisite, STOP without guessing or editing outside `Writable Files`, and return `status: blocked` with the exact blocker.',
+    '2. On success, ensure `git status --short` has no untracked junk or edits outside `Writable Files`, then commit authorized changes (`git add <writable files> && git commit -m "feat(<slice_id>): ..."`).',
+    '3. Always end your reply with this exact fenced JSON block (even when blocked or failed):',
+    '```json',
+    `{"slice_id":"${s.slice_id}","status":"done|blocked|failed","worktree":"<pwd>","commit":"<git rev-parse HEAD or null>","check_exit_code":0,"blocker":null}`,
+    '```',
+  ].join('\n');
+}
+
+function appendDecisionRow(decisionsPath, { slice, decision, status, reason, evidence }) {
+  const dir = path.dirname(decisionsPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const sanitize = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+  if (!fs.existsSync(decisionsPath)) {
+    fs.writeFileSync(decisionsPath, 'timestamp\tslice\tdecision\tstatus\treason\tevidence\n', 'utf8');
+  }
+  const line = [
+    new Date().toISOString(),
+    sanitize(slice),
+    sanitize(decision),
+    sanitize(status),
+    sanitize(reason),
+    sanitize(evidence),
+  ].join('\t');
+  fs.appendFileSync(decisionsPath, `${line}\n`, 'utf8');
+}
+
+function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_TIMEOUT_MS, decisionsPath }) {
+  const planCheck = validatePlan(plan);
+  if (!planCheck.ok) {
+    return { ok: false, wave, errors: planCheck.errors, merged: [], failed: [] };
+  }
+  const waveEntry = findWaveInPlan(plan, wave).wave;
+  if (!Array.isArray(results)) {
+    throw new Error('results must be a JSON array of worker outcome objects');
+  }
+  const bySlice = new Map();
+  for (const item of results) {
+    if (item && typeof item.slice_id === 'string') bySlice.set(item.slice_id, item);
+  }
+  const effectiveBase = base || plan.base;
+  const merged = [];
+  const failed = [];
+  let firstPassCount = 0;
+
+  for (const slice of waveEntry.slices) {
+    const res = bySlice.get(slice.slice_id);
+    const attempt = Number.isInteger(res?.attempt) && res.attempt > 0 ? res.attempt : 1;
+    const modelTag = res?.model || 'Unknown';
+    const taskTag = res?.task_type || slice.task_type;
+    const durTag = Number.isFinite(res?.duration_ms) ? `${Math.round(res.duration_ms)}ms` : 'Unknown';
+    const tokTag = res?.tokens !== undefined && res?.tokens !== null ? String(res.tokens) : 'Unknown';
+
+    if (!res) {
+      const failItem = { slice_id: slice.slice_id, attempt, violations: [{ kind: 'missing_result', detail: 'no worker result provided for slice' }] };
+      failed.push(failItem);
+      if (decisionsPath) {
+        appendDecisionRow(decisionsPath, {
+          slice: slice.slice_id,
+          decision: `work.${taskTag} ${modelTag} attempt=${attempt} missing`,
+          status: 'fail',
+          reason: `missing_result duration=${durTag} tokens=${tokTag}`,
+          evidence: 'none',
+        });
+      }
+      continue;
+    }
+
+    if (res.status === 'blocked' || res.status === 'failed') {
+      const kind = res.status === 'blocked' ? 'worker_blocked' : 'worker_failed';
+      const failItem = { slice_id: slice.slice_id, attempt, violations: [{ kind, detail: res.blocker || `worker reported ${res.status}` }] };
+      failed.push(failItem);
+      if (decisionsPath) {
+        appendDecisionRow(decisionsPath, {
+          slice: slice.slice_id,
+          decision: `work.${taskTag} ${modelTag} attempt=${attempt} ${res.status}`,
+          status: 'fail',
+          reason: `${kind}: ${res.blocker || res.status} duration=${durTag} tokens=${tokTag}`,
+          evidence: res.repo || 'none',
+        });
+      }
+      continue;
+    }
+
+    if (typeof res.repo !== 'string' || !res.repo.trim()) {
+      const failItem = { slice_id: slice.slice_id, attempt, violations: [{ kind: 'invalid_repo', detail: 'worker result missing repo worktree path' }] };
+      failed.push(failItem);
+      if (decisionsPath) {
+        appendDecisionRow(decisionsPath, {
+          slice: slice.slice_id,
+          decision: `work.${taskTag} ${modelTag} attempt=${attempt} invalid_repo`,
+          status: 'fail',
+          reason: `missing repo path duration=${durTag} tokens=${tokTag}`,
+          evidence: 'none',
+        });
+      }
+      continue;
+    }
+
+    const outcome = mergeSlice({ targetRepo, sourceRepo: res.repo, base: effectiveBase, brief: slice, timeoutMs });
+    if (outcome.ok) {
+      merged.push({ ...outcome, attempt });
+      if (attempt === 1) firstPassCount += 1;
+      if (decisionsPath) {
+        appendDecisionRow(decisionsPath, {
+          slice: slice.slice_id,
+          decision: `work.${taskTag} ${modelTag} attempt=${attempt} merged`,
+          status: 'pass',
+          reason: `gate.js merge-wave passed duration=${durTag} tokens=${tokTag}`,
+          evidence: outcome.target_head,
+        });
+      }
+    } else {
+      failed.push({ ...outcome, attempt });
+      const kinds = (outcome.violations || []).map((v) => v.kind).join(',');
+      if (decisionsPath) {
+        appendDecisionRow(decisionsPath, {
+          slice: slice.slice_id,
+          decision: `work.${taskTag} ${modelTag} attempt=${attempt} rejected`,
+          status: 'fail',
+          reason: `${kinds || outcome.stage} duration=${durTag} tokens=${tokTag}`,
+          evidence: res.repo,
+        });
+      }
+    }
+  }
+
+  const total = waveEntry.slices.length;
+  return {
+    ok: failed.length === 0,
+    wave,
+    base: effectiveBase,
+    total_slices: total,
+    merged_count: merged.length,
+    failed_count: failed.length,
+    first_pass_count: firstPassCount,
+    first_pass_rate: total > 0 ? Number((firstPassCount / total).toFixed(4)) : 0,
+    merged,
+    failed,
+  };
+}
+
+function resolveBriefFromFlags(flags) {
+  if (flags.brief) return readJsonInput(flags.brief);
+  if (flags.plan && typeof flags.slice === 'string') {
+    const plan = readJsonInput(flags.plan);
+    return findSliceInPlan(plan, flags.slice).slice;
+  }
+  throw new Error('provide --brief <path|-> or --plan <path|-> --slice <slice_id>');
+}
+
+function parsePositiveInt(raw, flagName) {
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) throw new Error(`${flagName} must be a positive integer, got "${raw}"`);
+  return value;
+}
+
 function runCli(argv) {
   const { command, flags } = parseFlags(argv);
   if (!command || command === '--help' || command === '-h') {
     return {
       exitCode: 0,
-      output: { commands: ['validate-plan', 'verify-slice', 'merge-slice'] },
+      output: { commands: ['validate-plan', 'render-prompt', 'verify-slice', 'merge-slice', 'merge-wave'] },
     };
   }
   if (command === 'validate-plan') {
@@ -593,25 +815,71 @@ function runCli(argv) {
     });
     return { exitCode: out.ok ? 0 : 1, output: out };
   }
+  if (command === 'render-prompt') {
+    const plan = readJsonInput(flags.plan);
+    if (typeof flags.slice === 'string') {
+      const { slice, wave } = findSliceInPlan(plan, flags.slice);
+      return {
+        exitCode: 0,
+        output: { ok: true, wave, slice_id: slice.slice_id, task_type: slice.task_type, base: plan.base, prompt: renderWorkerPrompt(slice, plan.base) },
+      };
+    }
+    if (flags.wave !== undefined) {
+      const waveNum = parsePositiveInt(flags.wave, '--wave');
+      const { wave } = findWaveInPlan(plan, waveNum);
+      return {
+        exitCode: 0,
+        output: {
+          ok: true,
+          wave: waveNum,
+          base: plan.base,
+          slices: wave.slices.map((s) => ({
+            slice_id: s.slice_id,
+            task_type: s.task_type,
+            prompt: renderWorkerPrompt(s, plan.base),
+          })),
+        },
+      };
+    }
+    throw new Error('render-prompt requires --plan <path|-> and either --slice <slice_id> or --wave <n>');
+  }
   if (command === 'verify-slice') {
     if (typeof flags.repo !== 'string' || typeof flags.base !== 'string') {
-      throw new Error('verify-slice requires --repo <dir> --base <sha> --brief <path|->');
+      throw new Error('verify-slice requires --repo <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>)');
     }
-    const brief = readJsonInput(flags.brief);
+    const brief = resolveBriefFromFlags(flags);
     const out = verifySlice({ repo: flags.repo, base: flags.base, brief, timeoutMs: parseTimeout(flags['timeout-ms']) });
     return { exitCode: out.ok ? 0 : 1, output: out };
   }
   if (command === 'merge-slice') {
     if (typeof flags.target !== 'string' || typeof flags.source !== 'string' || typeof flags.base !== 'string') {
-      throw new Error('merge-slice requires --target <dir> --source <dir> --base <sha> --brief <path|->');
+      throw new Error('merge-slice requires --target <dir> --source <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>)');
     }
-    const brief = readJsonInput(flags.brief);
+    const brief = resolveBriefFromFlags(flags);
     const out = mergeSlice({
       targetRepo: flags.target,
       sourceRepo: flags.source,
       base: flags.base,
       brief,
       timeoutMs: parseTimeout(flags['timeout-ms']),
+    });
+    return { exitCode: out.ok ? 0 : 1, output: out };
+  }
+  if (command === 'merge-wave') {
+    if (typeof flags.target !== 'string' || !flags.plan || flags.wave === undefined || !flags.results) {
+      throw new Error('merge-wave requires --target <dir> --plan <path|-> --wave <n> --results <path|-> [--base <sha>] [--decisions <tsv>]');
+    }
+    const plan = readJsonInput(flags.plan);
+    const results = readJsonInput(flags.results);
+    const waveNum = parsePositiveInt(flags.wave, '--wave');
+    const out = mergeWave({
+      targetRepo: flags.target,
+      plan,
+      wave: waveNum,
+      results,
+      base: typeof flags.base === 'string' ? flags.base : undefined,
+      timeoutMs: parseTimeout(flags['timeout-ms']),
+      decisionsPath: typeof flags.decisions === 'string' ? flags.decisions : undefined,
     });
     return { exitCode: out.ok ? 0 : 1, output: out };
   }
@@ -629,4 +897,15 @@ if (require.main === module) {
   }
 }
 
-module.exports = { normalizeRepoPath, validateBrief, validatePlan, verifySlice, mergeSlice, runCli };
+module.exports = {
+  normalizeRepoPath,
+  validateBrief,
+  validatePlan,
+  findSliceInPlan,
+  findWaveInPlan,
+  renderWorkerPrompt,
+  verifySlice,
+  mergeSlice,
+  mergeWave,
+  runCli,
+};

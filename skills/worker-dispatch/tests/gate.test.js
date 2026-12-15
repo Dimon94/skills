@@ -6,7 +6,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { validateBrief, validatePlan, verifySlice, mergeSlice, runCli } = require('../scripts/gate.js');
+const {
+  validateBrief,
+  validatePlan,
+  renderWorkerPrompt,
+  verifySlice,
+  mergeSlice,
+  mergeWave,
+  runCli,
+} = require('../scripts/gate.js');
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -320,4 +328,95 @@ test('validatePlan allows Wave 2 read_first to reference files created in Wave 1
   }, { repo: dir });
   assert.equal(missingInWave2.ok, false);
   assert.match(missingInWave2.errors.join('\n'), /does not exist/);
+});
+
+test('CLI render-prompt and --plan --slice eliminate duplicate per-slice JSON files', (t) => {
+  const { dir, base } = initRepo(t);
+  const wt = addWorktree(t, dir, 'worker/plan-slice', base);
+  const planFile = path.join(dir, '.tmp-render-plan.json');
+  t.after(() => fs.rmSync(planFile, { force: true }));
+
+  const plan = {
+    base,
+    waves: [{
+      wave: 1,
+      slices: [
+        makeBrief({ slice_id: 'slice-a', writable: ['src/a.js'], check: [process.execPath, '-e', "if (require('./src/a.js').a !== 1) process.exit(1)"] }),
+        makeBrief({ slice_id: 'slice-b', task_type: 'testing', writable: ['src/b.js'], check: [process.execPath, '-e', 'process.exit(0)'] }),
+      ],
+    }],
+  };
+  fs.writeFileSync(planFile, JSON.stringify(plan));
+
+  const renderedWave = runCli(['render-prompt', '--plan', planFile, '--wave', '1']);
+  assert.equal(renderedWave.exitCode, 0);
+  assert.equal(renderedWave.output.slices.length, 2);
+  assert.match(renderedWave.output.slices[0].prompt, /Mandatory Handback Contract/);
+  assert.match(renderedWave.output.slices[0].prompt, /"slice_id":"slice-a"/);
+
+  const renderedOne = runCli(['render-prompt', '--plan', planFile, '--slice', 'slice-b']);
+  assert.equal(renderedOne.exitCode, 0);
+  assert.equal(renderedOne.output.task_type, 'testing');
+  assert.equal(renderWorkerPrompt(plan.waves[0].slices[1], base), renderedOne.output.prompt);
+
+  fs.writeFileSync(path.join(wt, 'src/a.js'), 'exports.a = 1;\n');
+  git(wt, 'add', 'src/a.js');
+  git(wt, 'commit', '-m', 'feat(a): add a');
+
+  const verified = runCli(['verify-slice', '--repo', wt, '--base', base, '--plan', planFile, '--slice', 'slice-a']);
+  assert.equal(verified.exitCode, 0);
+  assert.equal(verified.output.ok, true);
+});
+
+test('mergeWave batch-merges disjoint slices, isolates blocked workers, and logs decisions.tsv', (t) => {
+  const { dir, base } = initRepo(t);
+  const wtA = addWorktree(t, dir, 'worker/wave-a', base);
+  const wtB = addWorktree(t, dir, 'worker/wave-b', base);
+  const decisionsFile = path.join(os.tmpdir(), `wd-decisions-${Date.now()}-${Math.random().toString(16).slice(2)}.tsv`);
+  t.after(() => fs.rmSync(decisionsFile, { force: true }));
+
+  const plan = {
+    base,
+    waves: [{
+      wave: 1,
+      slices: [
+        makeBrief({ slice_id: 'slice-a', writable: ['src/a.js'], check: [process.execPath, '-e', "if (require('./src/a.js').a !== 1) process.exit(1)"] }),
+        makeBrief({ slice_id: 'slice-b', writable: ['src/b.js'], check: [process.execPath, '-e', "if (require('./src/b.js').b !== 2) process.exit(1)"] }),
+        makeBrief({ slice_id: 'slice-blocked', writable: ['src/c.js'], check: [process.execPath, '-e', 'process.exit(0)'] }),
+      ],
+    }],
+  };
+
+  fs.writeFileSync(path.join(wtA, 'src/a.js'), 'exports.a = 1;\n');
+  git(wtA, 'add', 'src/a.js');
+  git(wtA, 'commit', '-m', 'feat(a): add a');
+
+  fs.writeFileSync(path.join(wtB, 'src/b.js'), 'exports.b = 2;\n');
+  git(wtB, 'add', 'src/b.js');
+  git(wtB, 'commit', '-m', 'feat(b): add b');
+
+  const res = mergeWave({
+    targetRepo: dir,
+    plan,
+    wave: 1,
+    results: [
+      { slice_id: 'slice-a', repo: wtA, model: 'antigravity/gemini-4-hydrogen/high', attempt: 1, status: 'done', duration_ms: 1200, tokens: 4200 },
+      { slice_id: 'slice-b', repo: wtB, model: 'codex/gpt-6.2-sol/low', attempt: 1, status: 'done', duration_ms: 900 },
+      { slice_id: 'slice-blocked', repo: null, model: 'antigravity/gemini-4-hydrogen/high', attempt: 1, status: 'blocked', blocker: 'missing env var' },
+    ],
+    decisionsPath: decisionsFile,
+  });
+
+  assert.equal(res.ok, false);
+  assert.equal(res.merged_count, 2);
+  assert.equal(res.failed_count, 1);
+  assert.equal(res.first_pass_count, 2);
+  assert.equal(res.failed[0].violations[0].kind, 'worker_blocked');
+  assert.equal(fs.existsSync(path.join(dir, 'src/a.js')), true);
+  assert.equal(fs.existsSync(path.join(dir, 'src/b.js')), true);
+
+  const tsv = fs.readFileSync(decisionsFile, 'utf8');
+  assert.match(tsv, /slice-a.*tokens=4200/);
+  assert.match(tsv, /slice-b.*tokens=Unknown/);
+  assert.match(tsv, /slice-blocked.*worker_blocked: missing env var/);
 });

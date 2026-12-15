@@ -651,6 +651,22 @@
       "provenance": "local",
       "avoid": ["常青笔记", "永久原子笔记"],
       "disambiguate": false
+    },
+    {
+      "id": "proof-carrying-change",
+      "canonical": "Proof-Carrying Change",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["携证明变更"],
+      "disambiguate": false
+    },
+    {
+      "id": "contract-crystallization",
+      "canonical": "Contract Crystallization",
+      "glossarySource": "GLOSSARY.md",
+      "provenance": "local",
+      "avoid": ["契约结晶"],
+      "disambiguate": false
     }
   ]
 }

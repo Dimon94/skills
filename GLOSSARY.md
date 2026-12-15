@@ -97,6 +97,8 @@
 - **Architectural Fitness Function**：把架构与边界约束编码为 CI 或检查脚本中的确定性客观校验，以代码门禁替代散文规范。
 - **Design Rationale**：记录为什么选当前方案、否决了哪些替代方案以及受制于何种外部硬约束的元信息，随变更存于 commit 正文或远端 Issue。
 - **Evergreen Note**：以单一概念为单位、去项目语境且跨项目持续演进的永久原子笔记，是统一 Obsidian 知识库的唯一准入形态。
+- **Proof-Carrying Change**：仅存活于分支/PR 变更期的临时可执行契约，通过静态锚定与动态验收绑定校验改动，合入后溶解，主干只留代码与测试。
+- **Contract Crystallization**：变更期临时契约溶解前的必经门禁，将跨 PR 长期生效的不变量与行为验收 100% 下沉为代码内类型、BDD 测试或 Architectural Fitness Function。
 
 ## 词条详情
 
@@ -411,6 +413,14 @@
 **Evergreen Note**
 : 以单一概念为单位、去项目语境、跨项目持续演进并密集互联的永久原子笔记（Permanent Note）。它是统一 Obsidian 知识库的唯一准入形态；绑定单一项目的调研摘录、排期、决策和易过期的外部报价/API 快照不得写入 Obsidian。
 : _Avoid_: 常青笔记、永久原子笔记、项目调研日志、会议纪要副本。
+
+**Proof-Carrying Change**
+: 仅存活于单次变更（分支 / PR / MMF）生命周期内的机器可校验契约，同时承载 **Static Anchor**（绑定改动符号、原型入口与真实 BDD 测试函数）与 **Dynamic Execution Binding**（可执行 `Done Means` 命令）。变更合入主干前必须先通过 **Contract Crystallization** 再溶解该临时契约，使长期主干只保留可执行代码与测试，避免常驻平行规格的双写税。
+: _Avoid_: 携证明变更、常驻规格副本、临时草稿文档（泛指）。
+
+**Contract Crystallization**
+: **Proof-Carrying Change** 溶解前的确定性门禁动作：将变更中所有需要跨 PR 长期生效的约束（依赖禁忌、状态不变量、业务验收场景）100% 下沉为代码内的类型、BDD 自动化测试或 **Architectural Fitness Function**，并经变异体校验有效后，才允许移除变更期临时规格文件。
+: _Avoid_: 契约结晶、裸溶解、直接删规格。
 
 ## 待确认词汇
 

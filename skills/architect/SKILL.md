@@ -1,11 +1,11 @@
 ---
 name: architect
-description: 写代码前画出两种形状并按状态归属选定。用于改动跨过函数边界、MMF 进入执行面做骨架定形（早于 to-tickets 即时拆票）、要新建或改 Module 与 Interface、to-mmf 按需写 Implementation Decisions，或同一处的绕行补丁第二次出现。
+description: 写代码前画出两种形状并按状态归属选定。用于改动跨过函数边界、MMF 进入执行面做骨架定形（早于 to-tickets 即时拆票）、要新建或改 Module 与 Interface、编写 `.ael/system.k` 边界，或同一处的绕行补丁第二次出现。
 ---
 
 # Architect
 
-Shape means types, signatures, and Module boundaries. Use this skill to lock down the shape before writing code (in the ADR 0026 chain, once an MMF enters execution, run this skill and a skeleton prototype to lock its shape before deciding whether to execute in a single lane or have the Coordinator/human run `to-tickets` to split tickets along real boundaries); return here whenever implementation falsifies the shape.
+Shape means types, signatures, and Module boundaries (encoded in code types and `.ael/system.k` when present). Use this skill to lock down the shape before writing code (once an MMF enters execution, run this skill and a skeleton prototype to lock its shape before deciding whether to execute in a single lane or have the Coordinator/human run `to-tickets` to split tickets along real boundaries); return here whenever implementation falsifies the shape.
 
 ## Steps
 

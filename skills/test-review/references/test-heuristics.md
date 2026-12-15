@@ -1,6 +1,6 @@
 # Test Heuristics
 
-Role: help `test-review` locate test-value defects. Project standards and accepted requirements set the contract; the questions below are review heuristics derived from testing literature. See [research notes](../../../docs/research/2026-10-09-test-value-principles.md) for sources and access constraints.
+Role: help `test-review` locate test-value defects. Project standards and accepted Executable Contracts (`Done Means`, `.ael/` invariants, and MMF acceptance criteria) set the contract; the questions below are review heuristics derived from testing literature.
 
 ## Reconstruct User Outcomes First
 

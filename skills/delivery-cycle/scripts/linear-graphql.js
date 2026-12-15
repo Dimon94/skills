@@ -15,9 +15,9 @@
 //          cycleDurationWeeks、cooldownWeeks；cycleStartDay 与 JS getDay 同编号（1 = 周一）；
 //          另带 cycleLockToActive、cycleIssueAutoAssignStarted、cycleIssueAutoAssignCompleted 原值；缺字段 = null
 //   PARAM: listIssues 过滤 team.id eq 且 project.id eq；每页 50；标签超过一页 = capability_unavailable
-//   PARAM: specRef 来源 = to-mmf 模板结构（owner：repo://skills/to-mmf/SKILL.md）：description 按行含全部
-//          `## Problem Statement`、`## Solution`、`## User Stories`、`## Implementation Decisions`、
-//          `## Testing Decisions`、`## Out of Scope`（行首匹配，标题后允许空白）= 自身 identifier；
+//   PARAM: specRef 来源 = to-mmf 模板结构（owner：repo://skills/to-mmf/SKILL.md）：description 匹配
+//          AEL 薄 MMF（Problem Statement / Done Means / Dependencies + AEL:）、弹性 Spec（含 Testing Decisions）
+//          或旧 6 节模板（行首匹配，标题后允许空白）= 自身 identifier；
 //          与 parentId、子项数量、标题都无关。缺描述或模板不全 = null，由核心按既有规则报 identity_unverifiable
 //   PARAM: patchIssue 只发 cycleId／addedLabelIds／removedLabelIds 中出现的字段；永不发 labelIds
 //   FAIL: HTTP 401／403，或 errors 含 AUTHENTICATION_ERROR、FORBIDDEN、Invalid scope = permission_denied（读写一致）

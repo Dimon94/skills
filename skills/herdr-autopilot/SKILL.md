@@ -10,7 +10,7 @@ Drive the default Herdr session (or `--session <name>`) from an external host su
 
 ## Herdr Runtime Boundaries
 
-- **Coordinator writes only ledger and dispatch**: Never edit product code, resolve conflicts, or enter confirmation gates (including `spec-preview confirm`) on the user's behalf; open a `bugfix` lane to fix toolchain bugs. Follow steps 1, 5, and 6 of [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) for all other multi-PR gates and re-signing rules.
+- **Coordinator writes only ledger and dispatch**: Never edit product code, resolve conflicts, or enter human confirmation gates (including `smyw` UI/audit approvals or legacy `spec-preview confirm`) on the user's behalf; open a `bugfix` lane to fix toolchain bugs. Follow steps 1, 5, and 6 of [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) for all other multi-PR gates and re-signing rules.
 - **Dual-backend runtime (TUI and Core)**: Supports both legacy TUI (`herdr`) and Mac App / `herdr-core` (`hc`). On `place`, resolve the backend in fixed order: `--backend tui|core` → env `HERDR_AUTOPILOT_BACKEND` → backend of active lanes in the same Epic (cross-backend conflict fails) → per-repo override and global default in `~/.config/herdr-autopilot/config.json` (set via `node scripts/autopilot.js config --backend <tui|core> [--repo <repo_path>]`) → auto-select when exactly one backend is running; if both or neither are running, fail-close. `register` freezes `lane.backend`; all subsequent polling, sending, watching, and reclamation route through the ledger's recorded backend.
 - **Single default window**: TUI defaults to the `default` Herdr session; do not split separate sessions per task unless the user passes `--session`. The Core backend groups by `herdr.space` / `herdr.tab` tags; it can be driven purely via `hc` while the Mac App is closed and seamlessly hands over when reopened.
 - **Ledger allowlist isolation**: Read, reply to, and operate strictly on `agent` / `pane_id` entries registered in the ledger; ignore all unregistered panes/agents opened manually by the user.
@@ -60,8 +60,8 @@ Select the entrypoint by task type:
 | Task Type | Initial Stage | First Dispatch Command |
 | --- | --- | --- |
 | Large requirement / Epic | `epic` | `/to-epic <goal & context>` |
-| Well-defined single MMF | `spec` | `/to-mmf <MMF & context>` |
-| Existing Spec ready to split | `tickets` | `/to-tickets <Spec ref>` |
+| Well-defined single MMF (AEL thin or Elastic) | `spec` | `/to-mmf <MMF & context>` |
+| Existing MMF needing parallel child tickets (skip when single-lane suffices) | `tickets` | `/to-tickets <MMF ref>` |
 | Existing tickets or delivery map | `pipeline` | `/delivery-pipeline-herdr <map or Epic ref>` |
 | Wayfinder map (`wayfinder:map`) | `wayfinder`, one lane per frontier ticket | `/wayfinder <map URL> <ticket URL>` |
 | Bug fix | `bugfix` | `/dimon-mode reproduce and fix per playbooks/bug-fix.md: <symptom & ref>` |

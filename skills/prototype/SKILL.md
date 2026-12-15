@@ -20,7 +20,7 @@ A prototype is throwaway code that answers a single question. The question decid
 4. **Build side-by-side variants.** When comparing options, put all variants behind a single entry point (flag, switch, or keybind) and label each clearly. Variants must differ structurally; renaming, recoloring, or copy tweaks do not count.
 5. **Observe every variant.** Inspect on the matching surface: log output or timing for RUN, complete every walkthrough for LOGIC, capture screenshots and drive interactions for UI. Observation is the test—do not write assertions. Explain numbers per `principle-explain-the-number` before acting on them. Exit criteria: observation evidence recorded for every variant.
 6. **Decide.** When observations settle the fork, decide directly from evidence. For experience or preference tradeoffs, present the variants to the user with a recommendation and rationale.
-7. **Archive.** Record the fork, decision, and evidence in the originating Issue, the Spec's Implementation Decisions, or the Epic's affected decisions. Inline any snippet that expresses the decision more precisely than a signature (state machine, reducer, schema) into that same decision. Hand the real build to `architect` for shape, then follow the original task's implementation path.
+7. **Archive.** Record the fork, decision, and evidence in the originating Issue, `.ael/` `Decision.rationale` / Commit-Level Rationale, or the Epic's affected decisions. Inline any snippet that expresses the decision more precisely than a signature (state machine, reducer, schema) into that same decision. Hand the real build to `architect` for shape, then follow the original task's implementation path.
 
 ## General Rules
 

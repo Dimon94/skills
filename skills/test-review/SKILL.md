@@ -25,7 +25,7 @@ Read the target repository's root and nearest `AGENTS.md` first, following their
 
 Read actual discovery commands, selection rules, and failure propagation from manifests, test configs, pre-commit hooks, and CI, especially CI-only commands not covered by root scripts. Distinguish "documented requirement", "wired in CI", and "actually run this time"; when an existing check is unwired or broken, report a wiring defect rather than inventing duplicate rules.
 
-For `Spec`, use user-specified issue/spec/acceptance criteria first, then trace originating specs from commits or PR/MR references following the target project's issue-tracker guide. If missing, ask for the source while proceeding with `Standards`; if the user confirms no Spec exists or the source is unreadable, mark `Spec` as `Unknown` / unreviewed—never treat the current implementation or test expectations as requirements.
+For `Spec` (Executable Contract), use user-specified issue / `Done Means` / `.ael/` (`Invariant`, `impl.Bind.verified_by`, `Decision.rationale`) / acceptance criteria first, then trace originating MMF Issues from commits or PR/MR references following the target project's issue-tracker guide. When `.ael/` exists, also check **Contract Crystallization**: verify cross-PR invariants introduced by the change are encoded in tests and `.ael/` public boundaries rather than left inside ephemeral `.ael/changes/<mmf>.k`. If no contract source exists or is unreadable, mark `Spec` as `Unknown` / unreviewed—never treat the current implementation or test expectations as requirements.
 
 Project standards override the generic review questions below. When no project standards exist, mark "no project testing standards" and make only behavior-evidenced judgments—never present this skill's heuristics as hard project rules.
 
@@ -64,7 +64,7 @@ For delete or merge recommendations, list the replaced Scenario's entry point an
 
 Verify unique protection statically first for added tests and deletion candidates; run a minimal Ablation test only when high-value protection or substitute coverage is disputed. Write `Unknown` when protection changes cannot be proved—do not run Ablation on every test. Low AI generation cost does not override business value, CI cost, or maintenance cost.
 
-### Spec: Business Proof Validity
+### Spec (Executable Contract): Business Proof Validity
 
 Map each affected high-value requirement and explicit acceptance criterion to beneficiary role and business outcome, Given preconditions, When real action/entry point, Then observable assertions, and existing coverage. Document why remaining requirements receive minimal or zero coverage; use GWT to clarify key Scenarios without rewriting all test syntax:
 

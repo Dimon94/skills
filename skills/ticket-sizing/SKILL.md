@@ -11,7 +11,7 @@ Execution consumes whatever tokens the task requires; actual execution usage exc
 
 ## Procedure
 
-1. Read the Spec, candidate tickets, dependencies, and relevant code. For each ticket, define the acceptance goal, single Execution Worktree delivery Boundary, required code and tests to load, verification path, and primary unknowns. Done when every ticket has a concrete scope and evidence coordinates.
+1. Read the MMF contract (`.ael/` boundaries when present), candidate tickets, dependencies, and relevant code. For each ticket, define the acceptance goal, single Execution Worktree delivery Boundary, required code and tests to load, verification path, and primary unknowns. Done when every ticket has a concrete scope and evidence coordinates.
 2. Proactively produce a token forecast for every candidate ticket using the next section and fill the per-ticket table without waiting for user prompts. Done when every ticket has a numeric range, component breakdown, assumptions, and confidence level—including tickets without historical run data.
 3. Keep, split, or merge using the criteria below. Re-estimate final tickets after scope changes, deduplicating shared context on merged tickets, then fill the MMF summary row. Done when every final ticket has a forecast, decision rationale, independent acceptance, and explicit dependencies; tickets above the split line have a split proposal or state the Boundaries tried and why they cannot be split; each MMF summary row includes a recommendation and rationale.
 4. Save the per-ticket table and return it to the caller `to-tickets`. Presentation, three-way selection, and publishing follow `../to-tickets/SKILL.md` (slicing step); this skill does not publish.
@@ -38,14 +38,14 @@ Include one summary row per MMF (see the MMF entry in `../../GLOSSARY.md`). The 
 
 ## Delegated Assessment
 
-`to-tickets` may delegate per-ticket assessment to a Read-Only Subagent by passing this skill's absolute path, the Spec, candidate tickets and dependencies, and relevant code evidence. The Subagent returns the complete assessment in the per-ticket format above; the caller verifies and saves the artifact.
+`to-tickets` may delegate per-ticket assessment to a Read-Only Subagent by passing this skill's absolute path, the MMF contract, candidate tickets and dependencies, and relevant code evidence. The Subagent returns the complete assessment in the per-ticket format above; the caller verifies and saves the artifact.
 Publishing remains with `to-tickets`. Assessment is mandatory; delegation is optional. Verify model and concurrency against host contracts.
 
 ## Criteria
 
 Each ticket must have one checkable delivery goal that can be implemented, verified, and returned within a single Execution Worktree.
 Express required upstream artifacts as explicit dependencies rather than implicit cross-ticket coordination. Ordinary file path overlap alone is not a reason to split.
-When depending on an upstream **capability** (interface, service, configuration) rather than just an artifact, declare an executable prereq check in the ticket (command/probe + expected evidence, ADR-0011) so readiness is verified at runtime rather than guaranteed by prose.
+When depending on an upstream **capability** (interface, service, configuration) rather than just an artifact, declare an executable prereq check in the ticket (command/probe + expected evidence) so readiness is verified at runtime rather than guaranteed by prose.
 
 - **Split:** When a ticket contains multiple independently acceptable goals, or when the simultaneous context required to read, implement, and verify cannot be reliably held, split along deliverable or dependency Boundaries while preserving clear acceptance and integration order.
 - **Merge:** Merge adjacent fine-grained tickets that lack independent acceptance value, share the Working Set of the same deep module, offer no critical-path speedup, and can be verified in one Execution Worktree. Preserve real dependencies; never automatically rewrite tickets that are already dispatched or claimed.

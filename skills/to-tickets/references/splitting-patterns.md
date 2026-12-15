@@ -1,6 +1,6 @@
 # Splitting Patterns
 
-Purpose: provide slicing patterns for behavior and structure tickets in `to-tickets` Step 3, and hiding techniques for [Exception Mode](release-per-ticket.md). Source summaries and links: [research notes](../../../docs/research/2026-10-20-vertical-slicing-heuristics.md).
+Purpose: provide slicing patterns for behavior and structure tickets in `to-tickets` Step 3, and hiding techniques for [Exception Mode](release-per-ticket.md).
 
 ## Meta-Pattern
 

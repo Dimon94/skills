@@ -6,11 +6,11 @@ disable-model-invocation: true
 
 # Figure It Out
 
-Unified local execution engine for complex or long-running tasks—whether continuing from a remote Linear Spec (`to-epic` → `to-mmf`) or running a standalone engineering migration. Remote tracker Issues hold human-facing goals and `Done Means`; inside the repository, **actual code and executable tests are the sole Spec**. The first deliverable before product code is the execution workflow itself: scale rigor to risk, advance via a scientific hypothesis loop, and keep an out-of-repo **Decision Ledger** (`decisions.tsv`) a human can audit at a glance.
+Unified local execution engine for complex or long-running tasks—whether continuing from a remote Linear MMF (`to-epic` → `to-mmf`) or running a standalone engineering migration. Remote tracker Issues hold human-facing goals and `Done Means`; inside the repository, **actual code, executable tests, and `.ael/` bindings (when present) are the sole local contract**. The first deliverable before product code is the execution workflow itself: scale rigor to risk, advance via a scientific hypothesis loop, and keep an out-of-repo **Decision Ledger** (`decisions.tsv`) a human can audit at a glance.
 
 ## Phase A: Frame (Sync with Remote Ledger)
 
-When a remote tracker (Linear) is configured, read the parent Epic/Spec Issue as the canonical Frame input instead of duplicating static plan files in the target repo; fall back to chat only when no tracker exists. Do not start until you can state all three:
+When a remote tracker (Linear) is configured, read the parent Epic/MMF Issue as the canonical Frame input instead of duplicating static plan files in the target repo; fall back to chat only when no tracker exists. Do not start until you can state all three:
 
 - **Falsifiable done predicate** (`Done Means`, per `principle-prove-it-works`).
 - **Quantified scope and known blockers**: rough unit count, effort, and upfront blockers surfaced by grounding.
@@ -23,7 +23,8 @@ Present one Frame checkpoint before committing to a long-running task; reversibl
 Decompose into independently verifiable atomic units per `principle-foundational-thinking` and `principle-sequence-verifiable-units`. Sequence riskiest unknowns first, and build the verification harness and baseline (`parent vs head`) before features:
 
 - Before editing any repo file, create the Task Worktree via [git-worktree](../git-worktree/SKILL.md) (`bash ~/.agents/skills/git-worktree/scripts/worktree.sh new <type>/<scope>`); never run bare `git worktree add`.
-- **UI prototype gate**: when the task adds or modifies UI (views, pages, console panels, layouts, or styles) and the Spec lacks a confirmed visual baseline (`Preview:` lock or `UI: confirmed ... sha256:...`), stop before writing production UI code—read or initialize `DESIGN.md` via [atelier](../atelier/SKILL.md), build real-context variants per [prototype/UI.md](../prototype/UI.md), and confirm the chosen layout in `smyw` first.
+- **UI prototype gate**: when the task adds or modifies UI (views, pages, console panels, layouts, or styles) and the MMF Issue lacks a confirmed visual baseline (`UI: confirmed ... sha256:...` or compatibility `Preview:` lock), stop before writing production UI code—read or initialize `DESIGN.md` via [atelier](../atelier/SKILL.md), build real-context variants per [prototype/UI.md](../prototype/UI.md), and confirm the chosen layout in `smyw` first.
+- When `.ael/` exists in the target repo, run `ael contract <file> --no-daemon` before editing core files and complete **Contract Crystallization** (dissolve `.ael/changes/<mmf>.k` + green `ael check --no-daemon`) in Phase E.
 - Run `architect` for One-Way Door architecture decisions (and `arena` only on major contention); skip them for mechanical work whose shape is already clear.
 - Fan Out in parallel only across real Seams, with each writer in its own `worktree.sh new` worktree (`principle-separate-before-serializing-shared-state`).
 - Record the designed phase list in the todo list, and append a row to `decisions.tsv` immediately as each step lands.

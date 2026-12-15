@@ -5,7 +5,7 @@ description: 通过同一契约脚本接入 Spec 预览校验、归档锁定、�
 
 # Spec Preview
 
-Invoke the [Contract Script](spec-preview.mjs) from the target project root. Pass positional arguments per subcommand and read results from exit code and stdout. The first field on stderr is the error code. On `BLOCKED`, stop at the current step and return the error verbatim to the caller.
+Invoke the [Contract Script](spec-preview.mjs) from the target project root. Pass positional arguments per subcommand and read results from exit code and stdout. The first field on stderr is the error code. On `BLOCKED`, stop at the current step and return the error verbatim to the caller. `init-design` / `refresh-design` operate as standalone `DESIGN.md` baseline utilities; `build` / `confirm` / `changes` / `compare` / `rekey` serve compatibility `Preview:` dual-lock flows (new UI MMFs prefer `prototype/UI.md` + `smyw` with `UI: confirmed`).
 
 `init-design [app-dir]` generates a minimal zero-dangling-reference `DESIGN.md` skeleton when missing in the target project, either at the single-app repo root or in a multi-app directory (for multi-app directories, it also appends a single-line `设计基线：repo://...` pointer to repo-root `AGENTS.md`). To initialize full cross-platform **Design Intent**, taste standards, and platform idioms inside `DESIGN.md`, use [atelier](../atelier/SKILL.md).
 

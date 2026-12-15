@@ -2348,3 +2348,87 @@ test('旧账本无 review_scope 的历史 spec/standards 回执：当前头单�
   badFinish();
   blocked(e2.submit, 'review', 'review', /modern-spec-bad 缺可核实/);
 });
+
+test('spec_signoff 升级后子 MMF 收到人工确认可通过 handoff 唤醒总控，resolve 后消费水位且不破坏 scope_drift 禁交接', () => {
+  const h = harness();
+  planAndRegisterMmf(h);
+  const preview = 'http://127.0.0.1:4321';
+  h.runAs('mmf-2', 'handoff', '--reason', 'spec_signoff', '--summary', '预览已就绪', '--preview', preview);
+  h.run('escalate', '--id', 'm2', '--kind', 'spec_signoff', '--preview', preview, '--no-proxy-decisions', '--reason', '等待终审');
+
+  // 尚未有新交接时保持静默（仅在 escalated 卡片出现，不进 needs_attention / stalled）
+  const before = h.run('poll').output;
+  assert.equal(before.escalated.length, 1);
+  assert.deepEqual(before.needs_attention, []);
+
+  // 用户在 MMF 线程直接确认后，MMF 必须能 handoff 唤醒总控，但账本仍保持 escalated / pending 直到总控 resolve
+  const handed = h.runAs('mmf-2', 'handoff', '--reason', 'spec_signoff', '--summary', '用户已在 MMF 线程确认 v1，请 resolve').output;
+  assert.equal(handed.event_seq, 2);
+  const afterHandoff = h.run('poll').output;
+  assert.equal(afterHandoff.needs_attention.length, 1);
+  assert.equal(afterHandoff.needs_attention[0].lane_id, 'm2');
+  assert.equal(afterHandoff.needs_attention[0].event_seq, 2);
+  assert.equal(afterHandoff.escalated.length, 1);
+  assert.throws(() => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']])), /spec_signoff/);
+
+  // 总控核验后执行 resolve，消费 handoff 水位并放行 spec_signoff
+  h.run('resolve', '--id', 'm2');
+  const afterResolve = h.run('poll').output;
+  assert.deepEqual(afterResolve.needs_attention, []);
+  assert.deepEqual(afterResolve.escalated, []);
+  const lane = h.run('list').output.lanes.find((l) => l.id === 'm2');
+  assert.equal(lane.spec_signoff.status, 'approved');
+  assert.equal(lane.wake.acked_seq, 2);
+  assert.equal(lane.wake.pending_handoff, null);
+});
+
+test('AEL 薄合同即使混带旧 Preview 双锁行，collectSpecChain 仍走 AEL 分支不误触发 SpecBodyDrift', () => {
+  const { collectSpecChain } = require('../scripts/dev-dispatch.js');
+  const specBody = [
+    '## Problem Statement',
+    'TempoLoom 首站闭环交付。',
+    '',
+    '## Done Means',
+    '- done means 端到端测试通过并可在公开入口验收。',
+    '',
+    '## Dependencies',
+    '- Repo: overseas-ai-loop',
+    '- AEL: .ael/changes/mmf-1.k',
+    `- UI: confirmed smyw-v3-index-b sha256:${'a'.repeat(64)}`,
+    `- Preview: v1 sha256:${'b'.repeat(64)} spec-sha256:${'c'.repeat(64)}`,
+    '- Blocked by: None',
+    '- Blocks: None',
+  ].join('\n');
+  const contractBody = [
+    'Kind: contract',
+    'Owns: None',
+    'Blocked by: None',
+    '### What to build',
+    '冻结数据库表与模块接口。',
+    '### Acceptance criteria',
+    '- [ ] 迁移与类型检查通过',
+  ].join('\n');
+  const behaviorBody = [
+    'Kind: behavior',
+    'Owns: None',
+    'Blocked by: [JB-962](https://linear.app/erplus/issue/JB-962/contract)',
+    '### What to build',
+    '实现首站登录与账本隔离。',
+    '### Acceptance criteria',
+    '- [ ] 登录与跨产品拒读测试通过',
+  ].join('\n');
+  const issues = {
+    'JB-960': { title: 'MMF-1', description: specBody, parent: 'JB-959', state: { type: 'started', name: 'In Progress' } },
+    'JB-962': { title: 'Contract', description: contractBody, parent: 'JB-960', state: { type: 'started', name: 'Todo' } },
+    'JB-963': { title: 'Auth', description: behaviorBody, parent: 'JB-960', state: { type: 'started', name: 'Todo' } },
+  };
+  const out = collectSpecChain('JB-960', { repo: '/tmp/nonexistent-repo' }, process.env, {
+    readIssue: (id) => issues[id],
+    childIssues: () => ['JB-962', 'JB-963'],
+    waiver: () => null,
+  });
+  assert.equal(out.elastic, true);
+  assert.equal(out.ael, '.ael/changes/mmf-1.k');
+  assert.equal(out.hasUi, true);
+  assert.deepEqual(out.waves, [['JB-962'], ['JB-963']]);
+});

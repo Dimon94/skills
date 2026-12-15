@@ -154,7 +154,7 @@ function checkedWaves(directory, version, description, tickets, { elastic = fals
     const waves = lines.find(line => line.startsWith('info\twaves\t'))?.split('\t')[2];
     const diagnostic = lines.find(line => line.startsWith('error\t'));
     if (diagnostic) throw rejectedEvidence(diagnostic, 'tickets');
-    if (check.status !== 0 || lines.at(-1) !== 'ok' || !waves) {
+    if (check.status !== 0 || (!elastic && lines.at(-1) !== 'ok') || !waves) {
       throw new Error(check.stderr?.trim() || 'check-tickets 未读到可派发波次');
     }
     return waves.split(/\s{2,}/).map(wave => wave.replace(/^\d+:/, '').split(','));
@@ -168,13 +168,13 @@ function collectSpecChain(spec, tree, env, deps) {
   if (!description) throw new Error(`GraphQL 未读到 ${spec} 原文`);
   const sections = splitSections(description);
   const lock = readPreviewLock(sections);
-  if (!lock?.specSha256 && isElasticSpec(sections)) {
+  const ael = readAelPath(sections);
+  if ((ael || !lock?.specSha256) && isElasticSpec(sections)) {
     const errors = checkSpec(description, true);
     if (errors.length) {
       const gate = errors[0][0] === 'ui-gate' ? 'ui-gate' : 'spec-lock';
       throw rejectedEvidence(errors.map(([rule, message]) => `${rule}: ${message}`).join('; '), gate);
     }
-    const ael = readAelPath(sections);
     const uiGate = readUiGate(sections);
     const scenarios = ael ? new Map() : readScenarios(sections, true).scenarios;
     const specDigest = crypto.createHash('sha256').update(description).digest('hex');

@@ -338,8 +338,16 @@ function readWake(lane) {
   return wake;
 }
 
+const SIGNOFF_ESCALATIONS = new Set(['spec_signoff', 'merge_signoff']);
+
+function isSignoffEscalated(lane) {
+  return lane.status === 'escalated' && isMmf(lane) && SIGNOFF_ESCALATIONS.has(lane.escalated_kind);
+}
+
 function canHandoff(lane) {
-  return lane.status === 'active' || (isMmf(lane) && ['awaiting_merge', 'merge_confirmed'].includes(lane.status));
+  return lane.status === 'active'
+    || (isMmf(lane) && ['awaiting_merge', 'merge_confirmed'].includes(lane.status))
+    || isSignoffEscalated(lane);
 }
 
 function recordHandoff(ledger, id, { reason, summary, preview = null, now = new Date().toISOString() }) {
@@ -601,7 +609,8 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
     if (!owned) continue;
     if (lane.status === 'awaiting_merge') out.awaiting_merge.push(brief(lane));
     const card = escalationCard(lane);
-    if (card) { out.escalated.push(card); continue; }
+    if (card) out.escalated.push(card);
+    if (card && !isSignoffEscalated(lane)) continue;
     if (!isWatched(lane)) continue;
     const wake = lane.wake = readWake(lane);
     const handoff = wake.pending_handoff;
@@ -614,6 +623,8 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
         lane_id: lane.id, issue: lane.issue, stage: lane.stage, event_seq: handoff.seq,
         reason: handoff.reason, summary: handoff.summary, preview: handoff.preview,
       });
+    } else if (card) {
+      continue;
     } else if (!snap) {
       out.missing.push({ ...brief(lane), status: null, pending: 0, tail: null });
     } else if (snap.pendingRequestCount > 0) {

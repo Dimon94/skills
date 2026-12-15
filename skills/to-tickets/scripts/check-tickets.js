@@ -77,7 +77,15 @@ function applyField(ticket, name, value) {
   if (name === "Stories") ticket.stories = list().map(Number).filter(Number.isInteger);
   if (name === "Modules") ticket.modules = list();
   if (name === "Preview") ticket.preview = new Set(list());
-  if (name === "Blocked by") ticket.blockedBy = NONE.test(value) ? [] : isUnknownDependency(value) ? [value] : value ? list() : null;
+  if (name === "Blocked by") {
+    const clean = value.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`/g, "").trim();
+    if (NONE.test(clean)) ticket.blockedBy = [];
+    else if (isUnknownDependency(clean)) ticket.blockedBy = [clean];
+    else {
+      const stripped = clean.replace(/[（(][^）)]*[）)]/g, "").trim();
+      ticket.blockedBy = stripped ? stripped.split(/[,，、\s]+/).filter(Boolean) : null;
+    }
+  }
 }
 
 function parseTickets(text, includePreview) {
@@ -313,7 +321,8 @@ function overlaps(tickets, waves) {
 function checkTickets(specText, ticketText, requireScenarios = false, confirmed) {
   const sections = splitSections(specText);
   let preview;
-  if (confirmed !== undefined || inspectPreviewLock(specText)) {
+  const aelThin = isElasticSpec(sections) && hasAelContract(sections);
+  if (confirmed !== undefined || (!aelThin && inspectPreviewLock(specText))) {
     if (!Buffer.isBuffer(confirmed?.planBytes) || typeof confirmed?.confirmedText !== 'string') {
       return [['error', 'preview-required', '请同时传入 --preview <锁定版 JSON> 和 --confirmed <确认版原文>。']];
     }
@@ -326,7 +335,6 @@ function checkTickets(specText, ticketText, requireScenarios = false, confirmed)
     }
     if (!readPreviewLock(sections)) return [['error', 'preview-lock', '请把 confirm 签发的 Preview 锁行放在 Dependencies 章节。']];
   }
-  const aelThin = isElasticSpec(sections) && hasAelContract(sections);
   const needScenarios = requireScenarios && !aelThin;
   const spec = specItems(sections, needScenarios);
   const tickets = parseTickets(ticketText, Boolean(preview));

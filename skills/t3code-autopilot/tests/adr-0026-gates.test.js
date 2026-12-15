@@ -270,14 +270,16 @@ test('autopilot CLI 透传 decisions / topology，model-routing 支持 verifier 
     assert.equal(silentFallback.kind, 'blocked');
     assert.ok(silentFallback.blocks.some((b) => b.gate === 'review' && /verifier|静默回退/i.test(b.missing)));
 
-    // 显式声明 docs-only verifierExemption 时允许走旧双轴兼容轨道；pure-library 不可豁免（须走公开 API 实证）
-    const pureLibExempt = lanes.decide(lane, 'awaiting_merge', {
-      ...elasticFacts,
-      spec: { ...elasticFacts.spec, verifierExemption: { kind: 'pure-library', reason: '试图跳过公开 API 实证' } },
-      verdict: twoAxisVerdict,
-      reviews: twoAxisReviews,
-    });
-    assert.equal(pureLibExempt.kind, 'blocked');
+    // 显式声明 docs-only verifierExemption 时允许跳过运行态差分；pure-library 与已废除的 legacy-two-axis 不可豁免
+    for (const badKind of ['pure-library', 'legacy-two-axis']) {
+      const rejected = lanes.decide(lane, 'awaiting_merge', {
+        ...elasticFacts,
+        spec: { ...elasticFacts.spec, verifierExemption: { kind: badKind, reason: `试图用 ${badKind} 跳过独立验真` } },
+        verdict: twoAxisVerdict,
+        reviews: twoAxisReviews,
+      });
+      assert.equal(rejected.kind, 'blocked', badKind);
+    }
 
     const explicitExempt = lanes.decide(lane, 'awaiting_merge', {
       ...elasticFacts,

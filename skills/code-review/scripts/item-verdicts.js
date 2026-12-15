@@ -2,8 +2,8 @@
 // ========================================================================
 // L3 文件合同
 // COORD: skills/code-review/scripts/item-verdicts.js
-// INPUT: 已核锁的 smyw plan.json 与 Spec 子代理的 ItemVerdict[]。
-// OUTPUT: Spec 轴的逐项 finding 与 verdict。CLI 同时回传原始结论供 compare 使用。
+// INPUT: 已核锁的 smyw plan.json 与 Independent Verifier 的 ItemVerdict[]。
+// OUTPUT: Preview 双锁逐项 finding 与 verdict。CLI 同时回传原始结论供 compare 使用。
 // POS: code-review 拥有 P1 判定。证据齐全性归 spec-preview 的 compare。
 // DEPS: repo://skills/spec-preview/lib/change-items.cjs 的 changeItems。
 // EXPORT: judgeItems(spec, verdicts) -> { verdict, findings }。

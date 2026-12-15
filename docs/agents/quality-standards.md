@@ -8,7 +8,7 @@
 2. Findings。按严重度排序。
 3. Coding。检查局部正确性、类型、错误、测试和坏味道。
 4. Architecture。检查所有权、依赖、interface 和持久状态。
-5. Spec。独立核对需求和验收标准。
+5. Executable Contract。对照 `Done Means`、`.ael/` 边界与不变量（若启用）及真实运行态 `parent vs head` 差分核对行为。
 6. Verification gaps。记录未运行测试、未覆盖路径和剩余风险。
 
 每个 finding 必须包含：
@@ -87,6 +87,6 @@ Review 只有在以下条件成立时完成：
 
 - 当前 diff 每个语义边界已检查。
 - Coding 和 Architecture 两轴均已覆盖。
-- Spec 独立核对。
+- `Done Means`、`.ael/`（若启用）与真实运行态差分已独立核对。
 - 每个 finding 可由证据复现。
 - 无 finding 时仍列出验证缺口和剩余风险。

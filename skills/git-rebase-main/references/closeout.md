@@ -8,7 +8,7 @@ This file owns the closeout rules for preview attachments, direct issues, source
 
 - **Single-layer confirmation without duplicates**: Every task (including MMFs scheduled by [T3Code Autopilot](../../t3code-autopilot/SKILL.md#3-triage)) must pass the human confirmation Preview Gate below before merging. If the same reviewed head already received user confirmation on the current comparison page or change preview and the code has not changed, reuse that confirmation directly without asking a second time between push and merge.
 - When the linked Spec has a `Preview:` lock line, before pushing the PR branch, merging the PR, or fast-forwarding local `main`, invoke [`spec-preview`](../../spec-preview/SKILL.md) with `compare <repo> <issue> <version> <sha256> <as-built-file> <verdicts-json>`.
-  Take the version and SHA-256 from the lock line and the per-item verdicts from `code-review`'s Spec axis.
+  Take the version and SHA-256 from the lock line and the per-item verdicts from `code-review`'s Independent Verifier (`ItemVerdict`).
   On `MissingEvidence`, supply the missing evidence. On `PreviewLockMismatch`, re-verify the lock line.
   Pause advancement in both cases. Once generated, open the returned `compare/plan.json` with smyw `serve.mjs` for the requirement author, who explicitly accepts deviations, omissions, or unplanned changes on the page—or sends it back. Wait for explicit confirmation of the current comparison page before pushing or merging.
   If sent back, continue implementation, regenerate the comparison page, and resubmit for confirmation.

@@ -656,7 +656,7 @@ const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const isElasticSpec = spec => spec?.elastic === true && !nonempty(spec.planSha) && !nonempty(spec.specSha);
 const COMMIT_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
 const DIGEST_HEX = /^[0-9a-f]{64}$/i;
-const VERIFIER_EXEMPTIONS = new Set(['docs-only', 'legacy-two-axis']);
+const VERIFIER_EXEMPTIONS = new Set(['docs-only']);
 
 function validateAttestationShape(att, expectedHead) {
   if (!att || typeof att !== 'object') return { ok: false, reason: '缺 Verifiable Attestation 对象' };
@@ -762,7 +762,7 @@ function reviewBlocks(facts, add, submit) {
         `按 verifier Review lane 的 result_file 补齐当前 head 的 JSON 结论与 Verifiable Attestation，再运行 ${submit}`);
     }
   } else if (isElasticSpec(spec) && !hasVerifierExemption(spec)) {
-    add('review', '弹性 Spec 要求当前 head 的独立 verifier 实证（Verifiable Attestation）；禁止静默回退旧双轴，仅 docs-only/legacy-two-axis 豁免须显式声明 verifierExemption', 'review',
+    add('review', '当前 head 要求独立 verifier 实证（Verifiable Attestation）；禁止静默回退旧双轴，仅 docs-only 豁免须显式声明 verifierExemption', 'review',
       `为当前 head 派发独立 verifier 并提交 Verifiable Attestation，再运行 ${submit}`);
   } else {
     for (const axis of ['standards', 'spec']) {

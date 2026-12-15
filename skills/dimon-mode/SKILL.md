@@ -148,6 +148,7 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | Clarify blocking questions for an Epic or MMF with a decision map | `wayfinder` (user-invoked) |
 | Split a large requirement into multiple MMFs | `to-epic` (user-invoked) |
 | Write an MMF contract (AEL-backed thin MMF or Elastic Spec fallback) | `to-mmf` (user-invoked) |
+| Onboard a new or existing repo to `.ael/`, run `ael contract`/`ael check`, or upgrade `.ael/` | `ael` |
 | Per-ticket estimation | `ticket-sizing` |
 | Split a Spec into tickets and publish to tracker | `to-tickets` (user-invoked) |
 | Multi-stage delivery orchestration | `delivery-pipeline` (user-invoked) |

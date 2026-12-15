@@ -14,6 +14,7 @@
 //   FAIL: 自有 Skill 目录存在第二份说明 README.md → error（唯一公开合同是 SKILL.md）
 //   FAIL: 自有 Skill 引导写 ADR 或写入 docs/research/ → error（独立 ADR 与仓内静态调研已弃用）
 //   FAIL: 仓库存在已弃用的 docs/adr/ 目录 → error
+//   FAIL: 编排 Skill/脚本残留旧双轴 `--axis <standards|spec>`（缺 `verifier`）或无条件 `经 smyw 打开 Spec 预览` → error
 //   FAIL: 非上游快照的 AGENTS.md 缺少内容为 `@AGENTS.md` 的同目录 CLAUDE.md → error
 //   FAIL: 根 AGENTS.md 的 `repo://` 指针指向不存在路径 → error
 //   FAIL: 非快照、非豁免 Skill 正文含中文叙述（frontmatter / 代码块 / inline code 外）或命中 termbase.json 无歧义 avoid 词 → error
@@ -243,6 +244,23 @@ function checkDeprecatedAdrDir(report) {
   }
 }
 
+function checkAutopilotContractAlignment(report) {
+  const autopilotSkill = path.join(skillsDir, "t3code-autopilot/SKILL.md");
+  if (fs.existsSync(autopilotSkill)) {
+    const text = fs.readFileSync(autopilotSkill, "utf8");
+    if (/--axis <standards\|spec>/.test(text)) {
+      report("error", "skills/t3code-autopilot/SKILL.md", "残留旧双轴 `--axis <standards|spec>`（缺 `verifier`）；改用 `--axis <verifier|standards|spec>`");
+    }
+  }
+  const lanesScript = path.join(skillsDir, "t3code-autopilot/scripts/lanes.js");
+  if (fs.existsSync(lanesScript)) {
+    const text = fs.readFileSync(lanesScript, "utf8");
+    if (/经 smyw 打开 Spec 预览/.test(text)) {
+      report("error", "skills/t3code-autopilot/scripts/lanes.js", "topCallbackPrompt 残留无条件 `经 smyw 打开 Spec 预览`；须区分 AEL/UI: none 与含 UI 变更路径");
+    }
+  }
+}
+
 function main() {
   const { snapshots, known } = manifestInfo();
   const termbase = loadTermbase();
@@ -255,6 +273,7 @@ function main() {
   for (const name of names) checkSkill(name, snapshots.has(name), known.get(name) || new Set(), termbase, report);
   checkRepoGuards(snapshots, report);
   checkDeprecatedAdrDir(report);
+  checkAutopilotContractAlignment(report);
   console.log(`checked ${names.length} skills, ${errors} errors`);
   process.exit(errors ? 1 : 0);
 }

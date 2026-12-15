@@ -622,3 +622,60 @@ test('AEL 薄 MMF 经 dev-dispatch.collectSpecChain 与 lanes.decide 全程无 P
   });
   assert.equal(confirmed.kind, 'advance', JSON.stringify(confirmed));
 });
+
+test('Mistake Class 1: topCallbackPrompt 与 SKILL.md 对齐 AEL thin MMF 与单轴 verifier，不注入旧 Spec 预览合同', () => {
+  const lanes = require('../scripts/lanes.js');
+  const prompt = lanes.topCallbackPrompt('coord-1', 'mmf');
+  assert.doesNotMatch(prompt, /经 smyw 打开 Spec 预览/);
+  assert.doesNotMatch(prompt, /交回 Spec 草稿/);
+  assert.match(prompt, /AEL|UI:\s*none/);
+  assert.match(prompt, /verifier|Verifiable Attestation/);
+  assert.match(prompt, /Attention\.md/);
+
+  const skillMd = fs.readFileSync(path.join(__dirname, '..', 'SKILL.md'), 'utf8');
+  assert.doesNotMatch(skillMd, /--axis <standards\|spec>/);
+  assert.match(skillMd, /"axis":"verifier"/);
+  assert.match(skillMd, /--no-preview/);
+});
+
+test('Mistake Class 2: UI: none 的 AEL thin MMF 支持 --no-preview 签核并经 merge_signoff resolve 走通 merge_confirmed', () => {
+  const lanes = require('../scripts/lanes.js');
+  const { parseDispatch } = require('../scripts/dev-dispatch.js');
+  const ledger = {
+    groups: { 'epic:JB-959': { id: 'g1', kind: 'epic', key: 'JB-959', group_key: 'epic:JB-959', owner_thread: 'coord-1' } },
+    lanes: {
+      m1: {
+        id: 'm1', issue: 'JB-960', group_key: 'epic:JB-959', stage: 'mmf', launch: 'top', tag: 'M1',
+        thread_id: 'thread-m1', owner_thread: 'coord-1', status: 'active',
+        spec_signoff: { status: 'required', preview: null, decisions: [] },
+        proxy_decisions: [], wake: { event_seq: 0, acked_seq: 0, pending_handoff: null, stalled_reported_at: null },
+        updated_at: '2026-12-15T00:00:00Z',
+      },
+    },
+  };
+
+  // 未传 --preview 也未传 --no-preview 必须 fail-close
+  assert.throws(
+    () => lanes.escalateLanePolicy(ledger, 'm1', { kind: 'spec_signoff', 'no-proxy-decisions': true, reason: '对齐完成' }),
+    /--preview|--no-preview/,
+  );
+
+  // 显式传 --no-preview 放行 UI: none 的 AEL thin MMF 签核
+  lanes.escalateLanePolicy(ledger, 'm1', {
+    kind: 'spec_signoff', 'no-preview': true, 'no-proxy-decisions': true, reason: 'AEL thin MMF (UI: none) 已对齐 Epic',
+  });
+  assert.equal(ledger.lanes.m1.spec_signoff.status, 'pending');
+  assert.equal(ledger.lanes.m1.spec_signoff.preview, null);
+  assert.equal(ledger.lanes.m1.spec_signoff.no_preview, true);
+
+  lanes.resolveLanePolicy(ledger, 'm1');
+  assert.equal(ledger.lanes.m1.spec_signoff.status, 'approved');
+  const parsed = parseDispatch(ledger, ledger.lanes.m1, { spec: 'JB-960', waves: '[["JB-960"]]' }, () => []);
+  assert.equal(parsed.spec, 'JB-960');
+
+  // merge_signoff 升级并 resolve 后，记录 merge_signoff.approved_at 供 elastic-no-preview 的 merge_confirmed 消费
+  lanes.escalateLanePolicy(ledger, 'm1', { kind: 'merge_signoff', reason: '晨间审计 Attention.md 待确认' });
+  lanes.resolveLanePolicy(ledger, 'm1');
+  assert.equal(ledger.lanes.m1.merge_signoff?.status, 'approved');
+  assert.ok(Date.parse(ledger.lanes.m1.merge_signoff?.approved_at) > 0);
+});

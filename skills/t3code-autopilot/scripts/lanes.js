@@ -175,14 +175,14 @@ function ensureGroup(ledger, ref, groupLabel, caller, spec) {
   return group;
 }
 
-const MMF_DISPATCH = '拆票后先执行 ap dispatch，按波次用 ap plan --stage dev、delegate_task 和 ap register 把每张票交给开发者；无子票时将 Spec 交给开发者。你只调度、集成和验收，修复交原开发者或 repair 叶子。';
+const MMF_DISPATCH = '拆票后先执行 ap dispatch，按波次用 ap plan --stage dev、delegate_task 和 ap register 把每张票交给开发者；无子票时将 MMF 合同交给开发者。你只调度、集成和验收，修复交原开发者或 repair 叶子。';
 const HANDOFF_COMMAND = 'ap handoff --reason';
 
 function topCallbackPrompt(owner, stage) {
   const base = `需要父总控 "${owner}" 裁决、终审或收口时，在本线程执行 ${HANDOFF_COMMAND} <${[...HANDOFF_REASONS].join('|')}> --summary "<一句话>" [--preview <smyw URL>]，由哨兵送达。等待自己的下级时保持静默。仅通过账本交接向父总控回报。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 Spec 草稿和 Type 2 可逆分歧。Epic 对齐后经 smyw 打开 Spec 预览，以 spec_signoff 交接预览地址，等人工确认后开始开发。PR/MR 就绪后按 closeout.md#预览门 生成 compare/plan.json，用 awaiting_merge 交接 --mmf-plan 和 --compare 路径。总控登记送审后经 smyw 打开对比页，人工确认差异并登记 merge_confirmed 后再合入，最后用 done 交接。`;
+    return `${base}${routing} ${MMF_DISPATCH} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 spec_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后跑独立 verifier 验真（Verifiable Attestation）并按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），用 awaiting_merge 交接。总控送审并经 smyw 人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
   }
   return base + routing;
 }
@@ -496,7 +496,10 @@ function escalateLanePolicy(ledger, id, flags = {}) {
   }
   const now = new Date().toISOString();
   if (kind === 'spec_signoff') {
-    if (!preview) throw new Error('spec_signoff 升级必须提供已探活的 --preview <smyw URL>');
+    const noPreview = flags['no-preview'] === true;
+    if (!preview && !noPreview) {
+      throw new Error('spec_signoff 升级必须提供已探活的 --preview <smyw URL>（无 UI 变更的 AEL/弹性 MMF 显式传 --no-preview）');
+    }
     const recorded = Array.isArray(lane.proxy_decisions) ? lane.proxy_decisions.map((d) => d.decision) : [];
     const inline = flags.decisions && flags.decisions !== true ? String(flags.decisions).trim() : '';
     const decisions = inline ? [...recorded, inline] : recorded;
@@ -504,7 +507,7 @@ function escalateLanePolicy(ledger, id, flags = {}) {
     if (!decisions.length && !noProxy) {
       throw new Error('spec_signoff 升级必须附 Coordinator 代决摘要（经 record-reply --decision 记账或传 --decisions "<摘要>"；零代决传 --no-proxy-decisions）');
     }
-    lane.spec_signoff = { status: 'pending', preview, decisions, requested_at: now };
+    lane.spec_signoff = { status: 'pending', preview: preview || null, ...(noPreview && { no_preview: true }), decisions, requested_at: now };
   }
   if (kind !== 'spec_signoff' && preview) lane.escalated_preview = preview;
   else delete lane.escalated_preview;
@@ -523,6 +526,9 @@ function resolveLanePolicy(ledger, id) {
   herdrLedger.resolveLane(ledger, id);
   if (previousKind === 'spec_signoff' && lane.spec_signoff) {
     lane.spec_signoff = { ...lane.spec_signoff, status: 'approved', approved_at: lane.updated_at };
+  }
+  if (previousKind === 'merge_signoff') {
+    lane.merge_signoff = { status: 'approved', approved_at: lane.updated_at };
   }
   if (lane.spec_align) lane.spec_align.stall_count = 0;
   lane.escalated_kind = null;

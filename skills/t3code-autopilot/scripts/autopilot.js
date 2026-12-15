@@ -492,7 +492,14 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
   const compareFile = flags.compare || lane.delivery?.compare?.file;
   const bind = target === 'awaiting_merge' && !lane.delivery?.reviewedAt;
   facts.compare = readComparison(compareFile, bind ? lanes.evidenceKey(facts) : null);
-  if (target === 'merge_confirmed') facts.approval = readApproval(facts.compare);
+  if (target === 'merge_confirmed') {
+    if (!facts.compare && lane.delivery?.compare?.file === 'elastic-no-preview') {
+      const approvedAt = lane.merge_signoff?.status === 'approved' ? lane.merge_signoff.approved_at : null;
+      facts.approval = approvedAt ? { sha256: lane.delivery.compare.sha256, at: approvedAt } : null;
+    } else {
+      facts.approval = readApproval(facts.compare);
+    }
+  }
   facts.now = new Date().toISOString();
   return facts;
 }

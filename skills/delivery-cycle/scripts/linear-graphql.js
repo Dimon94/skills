@@ -15,7 +15,7 @@
 //          cycleDurationWeeks、cooldownWeeks；cycleStartDay 与 JS getDay 同编号（1 = 周一）；
 //          另带 cycleLockToActive、cycleIssueAutoAssignStarted、cycleIssueAutoAssignCompleted 原值；缺字段 = null
 //   PARAM: listIssues 过滤 team.id eq 且 project.id eq；每页 50；标签超过一页 = capability_unavailable
-//   PARAM: specRef 来源 = to-spec 模板结构（owner：repo://skills/to-spec/SKILL.md）：description 按行含全部
+//   PARAM: specRef 来源 = to-mmf 模板结构（owner：repo://skills/to-mmf/SKILL.md）：description 按行含全部
 //          `## Problem Statement`、`## Solution`、`## User Stories`、`## Implementation Decisions`、
 //          `## Testing Decisions`、`## Out of Scope`（行首匹配，标题后允许空白）= 自身 identifier；
 //          与 parentId、子项数量、标题都无关。缺描述或模板不全 = null，由核心按既有规则报 identity_unverifiable
@@ -35,11 +35,13 @@ const KEYCHAIN_SERVICE = 'refresh-linear-api-key';
 const TIMEOUT_MS = 30_000;
 const PAGE_SIZE = 50;
 const DENIAL = /AUTHENTICATION_ERROR|FORBIDDEN|Invalid scope/i;
-// to-spec 模板的必备二级标题：兼容存量 6 标题与 ADR 0026 弹性 4 标题（含 Done Means）
+// to-mmf 模板的必备二级标题：兼容存量 6 标题、弹性 4 标题（含 Done Means）与 AEL 薄 MMF 3 标题（含 AEL:）
 const SPEC_HEADINGS = Object.freeze(['Problem Statement', 'Solution', 'User Stories',
   'Implementation Decisions', 'Testing Decisions', 'Out of Scope']);
 const ELASTIC_SPEC_HEADINGS = Object.freeze(['Problem Statement', 'Done Means',
   'Testing Decisions', 'Dependencies']);
+const AEL_THIN_HEADINGS = Object.freeze(['Problem Statement', 'Done Means', 'Dependencies']);
+const AEL_LINE = /^[\s>*-]*`?\**AEL\**`?\s*[:：]\**\s*`?\.ael(?:\/[^\s`]+)?`?\s*$/im;
 
 const ISSUE_FIELDS = `fragment DeliveryCycleIssueFields on Issue {
   id identifier description team { id } project { id } state { type } cycle { id } parent { id }
@@ -121,11 +123,13 @@ function toConnection(conn, mapNode, what) {
   return { nodes: conn.nodes.map(mapNode), pageInfo: { hasNextPage: conn.pageInfo.hasNextPage, endCursor: conn.pageInfo.endCursor ?? null } };
 }
 
-// 描述按行含全部 to-spec 必备标题（存量 6 标题或弹性 4 标题）= Spec Issue；不看层级与标题
+// 描述按行含全部 to-mmf 必备标题（存量 6 标题、弹性 4 标题或带 AEL: 的 3 标题）= MMF/Spec Issue；不看层级与标题
 export function isSpecDescription(description) {
   if (typeof description !== 'string') return false;
   const headings = new Set(description.split(/\r?\n/).map((line) => /^## (.+?)\s*$/.exec(line)?.[1]));
-  return SPEC_HEADINGS.every((h) => headings.has(h)) || ELASTIC_SPEC_HEADINGS.every((h) => headings.has(h));
+  return SPEC_HEADINGS.every((h) => headings.has(h))
+    || ELASTIC_SPEC_HEADINGS.every((h) => headings.has(h))
+    || (AEL_THIN_HEADINGS.every((h) => headings.has(h)) && AEL_LINE.test(description));
 }
 
 function toIssue(node) {

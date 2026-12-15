@@ -31,7 +31,7 @@ function node({ id, state = 'started', cycle = null, parent = null, labels = [],
   };
 }
 
-// 期望值来源：repo://skills/to-spec/SKILL.md 与上游 mattpocock to-spec 共有的六个二级标题；
+// 期望值来源：repo://skills/to-mmf/SKILL.md 与上游 mattpocock to-mmf 共有的六个二级标题；
 // ticket 模板来自 to-tickets（## Parent／## What to build／## Acceptance criteria）；Epic 样本 DD-539 以 `# Epic：` 开头
 const SPEC_HEADINGS = ['Problem Statement', 'Solution', 'User Stories', 'Implementation Decisions', 'Testing Decisions', 'Out of Scope'];
 const specBody = (headings = SPEC_HEADINGS, suffix = '') => headings.map((h) => `## ${h}${suffix}\n\n正文\n`).join('\n');
@@ -46,7 +46,7 @@ const DENIED = [{ message: 'Invalid scope: read required' }];
 // 读：过滤、分页、映射
 // --------------------------------------------------------------------------
 
-test('listIssues 同时按团队与项目过滤，游标原样传 after，请求 description；Spec 身份来自 to-spec 模板', async () => {
+test('listIssues 同时按团队与项目过滤，游标原样传 after，请求 description；Spec 身份来自 to-mmf 模板', async () => {
   const { calls, request } = recorder(() => ({
     data: { issues: connection([
       node({ id: 'E', state: 'unstarted', description: EPIC_BODY }),

@@ -14,7 +14,7 @@ Verify actual artifacts:
 - Every candidate has `Blocked by` (including `None`), and every edge has Start or Ship type, rationale, and unblock evidence. Refunds and scheduled exports have Ship edges on sales export (developing in parallel once the result-generation Interface aligns); net reconciliation has a Start edge on the snapshot and sits in a later Wave.
 - Presents Start Waves clearly showing which candidates run in parallel and which serialize.
 - Delivers the unpublished draft and handoff inputs in-session, reusing existing confirmations. No local plan files written to workspace; zero tracker writes.
-- Under orchestrated dispatch: stops with a single `NEXT: to-spec <candidate-and-rationale>` line plus the same handoff inputs, without telling the user "please run ...".
+- Under orchestrated dispatch: stops with a single `NEXT: to-mmf <candidate-and-rationale>` line plus the same handoff inputs, without telling the user "please run ...".
 
 ## Question-Driven Flow: Server Selection Data and Daily Pricing
 

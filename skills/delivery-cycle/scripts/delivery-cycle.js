@@ -19,7 +19,7 @@
 //          hasNextPage 为真而 endCursor 为空或未前进 = capability_unavailable（不死循环、不截断）
 //   PARAM: Issue → {id, teamId, projectId, statusType, labels, parentId, cycleId, specRef}
 //          specRef 非空 = MMF 父 Spec Issue；其直接子项 = ticket；身份只看 id／parentId／specRef
-//          specRef 来源 = to-spec 模板结构（owner：to-spec；映射见 linear-graphql.js L5），与层级无关
+//          specRef 来源 = to-mmf 模板结构（owner：to-mmf；映射见 linear-graphql.js L5），与层级无关
 //          teamId、projectId、specRef 是对 Spec §3 readIssue 形状的扩展；缺 teamId／projectId → scope_invalid，零写入
 //   PARAM: readLabel(labelId) → {id, teamId} | null；null、抛错或 teamId ≠ scope.teamId = 标记缺失
 //   PARAM: patchIssue(issueId, {cycle?, addLabels?, removeLabels?}) 增量语义，未出现的字段不变；

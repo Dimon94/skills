@@ -1,6 +1,6 @@
 ---
 name: architect
-description: 写代码前画出两种形状并按状态归属选定。用于改动跨过函数边界、MMF 进入执行面做骨架定形（早于 to-tickets 即时拆票）、要新建或改 Module 与 Interface、to-spec 按需写 Implementation Decisions，或同一处的绕行补丁第二次出现。
+description: 写代码前画出两种形状并按状态归属选定。用于改动跨过函数边界、MMF 进入执行面做骨架定形（早于 to-tickets 即时拆票）、要新建或改 Module 与 Interface、to-mmf 按需写 Implementation Decisions，或同一处的绕行补丁第二次出现。
 ---
 
 # Architect

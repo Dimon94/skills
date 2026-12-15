@@ -60,7 +60,7 @@ Select the entrypoint by task type:
 | Task Type | Initial Stage | First Dispatch Command |
 | --- | --- | --- |
 | Large requirement / Epic | `epic` | `/to-epic <goal & context>` |
-| Well-defined single MMF | `spec` | `/to-spec <MMF & context>` |
+| Well-defined single MMF | `spec` | `/to-mmf <MMF & context>` |
 | Existing Spec ready to split | `tickets` | `/to-tickets <Spec ref>` |
 | Existing tickets or delivery map | `pipeline` | `/delivery-pipeline-herdr <map or Epic ref>` |
 | Wayfinder map (`wayfinder:map`) | `wayfinder`, one lane per frontier ticket | `/wayfinder <map URL> <ticket URL>` |
@@ -109,7 +109,7 @@ Enqueue steps:
 
 For read-only tasks, pass `--pane-only` instead of `--worktree` and `--base`. For write tasks, start the pane in the newly created Task Worktree root.
 
-`--issue` names the Epic, Spec, or ticket this lane serves; omitting it fails `register`. `--epic` names its owning Epic; omit when the lane itself is an Epic or a standalone bug, in which case `--issue` becomes the Epic and gets its own workspace. After `register` succeeds, the script moves the issue and any unstarted Linear parent chain (Spec / Epic) to `In Progress` and verifies via Read-Back, rejecting registration on failure or if the issue is already terminal. If a bug has no issue yet, file one per the target repo's debugging loop before registering, or escalate if lacking permission. Include the same coordinate in the first command (for an MMF under an Epic: `/to-spec <Epic URL> <MMF id>`). New Specs and tickets created by a lane must be native children of that issue: `to-spec` reads back `--parent` and `to-tickets` reads back parent-child links. Body links count only as related, not parented.
+`--issue` names the Epic, Spec, or ticket this lane serves; omitting it fails `register`. `--epic` names its owning Epic; omit when the lane itself is an Epic or a standalone bug, in which case `--issue` becomes the Epic and gets its own workspace. After `register` succeeds, the script moves the issue and any unstarted Linear parent chain (Spec / Epic) to `In Progress` and verifies via Read-Back, rejecting registration on failure or if the issue is already terminal. If a bug has no issue yet, file one per the target repo's debugging loop before registering, or escalate if lacking permission. Include the same coordinate in the first command (for an MMF under an Epic: `/to-mmf <Epic URL> <MMF id>`). New Specs and tickets created by a lane must be native children of that issue: `to-mmf` reads back `--parent` and `to-tickets` reads back parent-child links. Body links count only as related, not parented.
 
 Route both the first command and all follow-up replies through `send`, which delivers using the frozen harness. Leading `/<skill>` is rewritten to `$<skill>` for Codex lanes; other harnesses receive verbatim text.
 
@@ -126,10 +126,10 @@ Read [references/pause-triage.md](references/pause-triage.md) and classify each 
      ```bash
      node scripts/autopilot.js send --id <lane_id> --text "<reply-body>"
      ```
-     If the stage transitioned (e.g., `to-epic` finished and moves to `/to-spec`), also run `node scripts/autopilot.js set-stage --id <lane_id> --stage <next_stage>`.
+     If the stage transitioned (e.g., `to-epic` finished and moves to `/to-mmf`), also run `node scripts/autopilot.js set-stage --id <lane_id> --stage <next_stage>`.
   3. Exit code `2` indicates the consecutive auto-reply circuit breaker tripped (auto-marked `escalated`); stop auto-replying and include it in this turn's report.
 - **Escalate**:
-  Escalate only for missing external permissions/credentials, irreversible actions, circuit-breaker trips, or two consecutive failures of the same class without a Root Cause; never send input to the pane. Routine planning and ticket-splitting decisions inside `to-epic` / `to-spec` / `to-tickets` / `dimon-mode` are decided directly by the Coordinator:
+  Escalate only for missing external permissions/credentials, irreversible actions, circuit-breaker trips, or two consecutive failures of the same class without a Root Cause; never send input to the pane. Routine planning and ticket-splitting decisions inside `to-epic` / `to-mmf` / `to-tickets` / `dimon-mode` are decided directly by the Coordinator:
   ```bash
   node scripts/autopilot.js escalate --id <lane_id> --reason "<one-line-reason>"
   ```

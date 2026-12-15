@@ -147,7 +147,7 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | Deepen a request without widening scope, preserving domain terms and adding done criteria and evidence | `sharpen` (user-invoked) |
 | Clarify blocking questions for an Epic or MMF with a decision map | `wayfinder` (user-invoked) |
 | Split a large requirement into multiple MMFs | `to-epic` (user-invoked) |
-| Write a Spec for one MMF | `to-spec` (user-invoked) |
+| Write an MMF contract (AEL-backed thin MMF or Elastic Spec fallback) | `to-mmf` (user-invoked) |
 | Per-ticket estimation | `ticket-sizing` |
 | Split a Spec into tickets and publish to tracker | `to-tickets` (user-invoked) |
 | Multi-stage delivery orchestration | `delivery-pipeline` (user-invoked) |
@@ -168,7 +168,7 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | Consult a stronger or different read-only model before major decisions, when stuck, before declaring done, or for a second opinion | `advisor` (routes via `work.advice` in `delivery-pipeline-setup`) |
 | Contested architecture/implementation needing multi-model competition and Grafting the best solution | `arena` (user-invoked) |
 | Adversarial multi-perspective review (keep only runtime-proven counterexamples) | `interrogate` (user-invoked) |
-| Large migration, complex MMF execution, or long auditable task | `figure-it-out` (user-invoked; unified local execution engine after `to-spec` or standalone) |
+| Large migration, complex MMF execution, or long auditable task | `figure-it-out` (user-invoked; unified local execution engine after `to-mmf` or standalone) |
 | Pure refactoring (behavior unchanged, Characterization Tests lock contracts, subtract before add) | Follow `playbooks/refactoring.md` |
 | Pixel-level visual parity (freeze baseline first, image diff, anti-cheat) | Follow `playbooks/visual-parity.md` |
 | Cross-Judge and Ablation experiments (prevent leakage, remove position bias) | Follow `playbooks/eval.md` |
@@ -204,11 +204,11 @@ Evaluate ①→②→③ in order; stop at the first match.
 
 - ① Existing behavior deviates from a promised expectation (Spec, doc, test, or user-confirmed behavior) and reproduction steps can be written. Apply `scope:bug` and follow [`playbooks/bug-fix.md`](playbooks/bug-fix.md).
 - ② New requirement has a single checkable outcome (who · entrypoint · action · observable result), adds no cross-module interface or shared state, and needs no business decision. Apply `scope:small` and follow [`playbooks/small-change.md`](playbooks/small-change.md).
-- ③ Everything else. Apply `scope:mmf` and follow [`to-spec`](../to-spec/SKILL.md). If it can be split into multiple independently shippable parts, use [`to-epic`](../to-epic/SKILL.md) instead.
+- ③ Everything else. Apply `scope:mmf` and follow [`to-mmf`](../to-mmf/SKILL.md). If it can be split into multiple independently shippable parts, use [`to-epic`](../to-epic/SKILL.md) instead.
 
 Write the scope label to the Issue and Read-Back to verify only the matched `scope:*` label remains, then proceed along the matched route. State the matched item (①, ②, or ③) in your reply. If uncertain, give a recommendation with rationale and ask the user. If the user changes the label, switch routes accordingly.
 
-During implementation, if a `scope:small` or `scope:bug` task gains a second checkable outcome, a new cross-module interface, or a business decision — or if fixing the bug requires changing a promised expectation — stop immediately. Change the scope label to `scope:mmf` and Read-Back. Name `/to-spec <Issue>` as the next step; skip the change preview on this branch.
+During implementation, if a `scope:small` or `scope:bug` task gains a second checkable outcome, a new cross-module interface, or a business decision — or if fixing the bug requires changing a promised expectation — stop immediately. Change the scope label to `scope:mmf` and Read-Back. Name `/to-mmf <Issue>` as the next step; skip the change preview on this branch.
 
 ### Requirements Pipeline
 
@@ -223,19 +223,19 @@ Large requirements do not automatically mean fog; pick the entrypoint by where t
 
 - Large requirement or existing Epic: run `/to-epic`, which decides how to clarify split-affecting questions and delivers the Epic plan.
 - Overall split is blocked by a decision chain spanning sessions: run `/wayfinder` first with destination "Epic goal, scope, and first MMF candidate ready for `to-epic`"; once clear, run `/to-epic`.
-- One MMF is already carved out, but key Spec decisions need cross-session pathfinding: run `/wayfinder` only for that MMF with destination "make this MMF ready for an acceptance-testable Spec"; once decisions are settled, run `/to-spec` to write or update the Spec.
+- One MMF is already carved out, but key decisions need cross-session pathfinding: run `/wayfinder` only for that MMF with destination "make this MMF ready for an acceptance-testable MMF contract"; once decisions are settled, run `/to-mmf` to write or update the MMF contract.
 
 Do not pre-clear every unknown across the whole Epic, and do not create a decision map for every MMF by default.
 
 Advance large or long-running work through one unified two-layer pipeline:
 
-- **Remote Ledger (Linear, for human visibility; zero static Spec/Epic files in target repo)**: `to-epic` maintains multi-MMF dependency graphs, external `operator gates`, and `review-gated` flags in Linear; `to-spec` writes one thin **Elastic Spec** per MMF into its remote Linear Issue (required: problem & goal + executable `Done Means` + BDD Scenarios + dependencies; on-demand: UI prototype, `/statechart` + Decision Table, or Perf verification box). Single-slice engineering work skips `to-epic` and records `Done Means` directly on one Linear Issue.
-- **Local Execution (actual code & executable tests are the sole local Spec)**: enter the repo via `figure-it-out` (unified local execution engine: `architect` + scratch `prototype` / Walking Skeleton to lock shape → executable verification harness → hypothesis loop). **Skip child tickets when a single lane can finish**; split via `to-tickets` just-in-time only for write-set-disjoint parallel slices or cross-cycle handoffs. Drive single-goal loops with `playbooks/autonomous-run.md` and multi-MMF queues with `topology.js` (`Autopilot-full` parallel / `Autopilot-stack` stacked PRs + `git patch-id` carryover), running zero-LLM deterministic gates inside slices and appending out-of-repo `decisions.tsv` (`decisions.js start` on cross-session resume). MMF closeout runs Required Check + 1 round of Independent Verifier (`parent vs head` + P0/P1 gate, keeping ADR 0025 Interdiff Review and 2-round `block` halt) → distill `Attention.md` via `smyw --adapter audit` and post concise results back to the remote Linear Issue.
+- **Remote Ledger (Linear, for human visibility; zero static Markdown Spec/Epic files in target repo)**: `to-epic` maintains multi-MMF dependency graphs, external `operator gates`, and `review-gated` flags in Linear; `to-mmf` writes one thin MMF contract per MMF into its remote Linear Issue (for AEL-supported stacks with `ael` installed: ultra-thin Linear Issue + `.ael/` / `.ael/changes/<mmf>.k` static bindings verified by `ael check`; for unsupported languages or missing `ael`: Elastic Spec fallback with `Done Means` + BDD Scenarios + UI gate). Single-slice engineering work skips `to-epic` and records `Done Means` directly on one Linear Issue.
+- **Local Execution (actual code, executable tests, and `.ael/` bindings are the sole local contract)**: enter the repo via `figure-it-out` (unified local execution engine: `architect` + scratch `prototype` / Walking Skeleton to lock shape → executable verification harness → hypothesis loop). **Skip child tickets when a single lane can finish**; split via `to-tickets` just-in-time only for write-set-disjoint parallel slices or cross-cycle handoffs. Drive single-goal loops with `playbooks/autonomous-run.md` and multi-MMF queues with `topology.js` (`Autopilot-full` parallel / `Autopilot-stack` stacked PRs + `git patch-id` carryover), running zero-LLM deterministic gates inside slices and appending out-of-repo `decisions.tsv` (`decisions.js start` on cross-session resume). MMF closeout runs Required Check + AEL closeout (when `.ael/` is present: dynamic `Done Means` + Contract Crystallization + remove `.ael/changes/<mmf>.k` + `ael check`) + 1 round of Independent Verifier (`parent vs head` + P0/P1 gate, keeping Interdiff Review and 2-round `block` halt) → distill `Attention.md` via `smyw --adapter audit` and post concise results back to the remote Linear Issue.
 
 Attach verification at the right pipeline points:
 
-- `to-spec` closeout: Spec contains concurrency, retry, state-machine, or idempotency promises and the project lacks a covering `formal-verify-*` skill → suggest running `/create-formal-verification-skill` before the first ticket to model the design first.
-- `to-spec` closeout: Business Flow meets `to-spec` step 3 TLA+ criteria (step ordering determines correctness, violation is P0/P1, small-bound exhaustive check is feasible — all three): write the states and R as a TLA+ model first, then ask the user to run `/statechart`; fix violating paths in the design or add them as Testing Decisions Scenarios, and replace hand-drawn diagrams with the generated chart. Decision Tables cover single-instant input combinations; `/statechart` covers cross-step temporal ordering; Out-of-Table Findings from review route back to the corresponding artifact by this split.
+- `to-mmf` closeout: MMF contains concurrency, retry, state-machine, or idempotency promises and the project lacks a covering `formal-verify-*` skill → suggest running `/create-formal-verification-skill` before the first ticket to model the design first.
+- `to-mmf` closeout: Business Flow meets `to-mmf` step 3 TLA+ criteria (step ordering determines correctness, violation is P0/P1, small-bound exhaustive check is feasible — all three): write the states and R as a TLA+ model first, then ask the user to run `/statechart`; fix violating paths in the design or add them as Testing Decisions Scenarios, and replace hand-drawn diagrams with the generated chart. Decision Tables cover single-instant input combinations; `/statechart` covers cross-step temporal ordering; Out-of-Table Findings from review route back to the corresponding artifact by this split.
 - First Vertical Slice passes end-to-end and the project lacks `verify-*`: suggest running `/create-verification-skill`. Do not suggest if the app cannot run yet.
 - Before declaring any ticket done: if changes touch the coverage surface of project `verify-*` or `formal-verify-*`, verify with it and leave evidence. Under orchestrated dispatch this is a Required Check computed by `required-checks.js` from `coverage.json` and enforced at the merge gate.
 - Covered code changed via merge or refactor without re-running checks: suggest running `/maintain-verification-skill` or `/maintain-formal-verification-skill`.

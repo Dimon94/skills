@@ -19,7 +19,7 @@
 | 任务类型 | 链路 |
 | --- | --- |
 | 可独立上线的多个成果 | 用 `to-epic` 切出各个 MMF、梳理依赖，再逐个走单 MMF 路径。 |
-| 单个 MMF | `to-spec` 写 Elastic Spec → `architect` 和 Walking Skeleton 定形。单 lane 能完成时直接 `implement`。确认有写入互斥且能提速的并行片，或需要跨周期接力时，Coordinator 用 `to-tickets` 即时拆票，经授权发布并读回后按 Wave 派发。人也可直接调用 `to-tickets`。每个 MMF 对应一个 MR。 |
+| 单个 MMF | `to-mmf` 写 Elastic Spec → `architect` 和 Walking Skeleton 定形。单 lane 能完成时直接 `implement`。确认有写入互斥且能提速的并行片，或需要跨周期接力时，Coordinator 用 `to-tickets` 即时拆票，经授权发布并读回后按 Wave 派发。人也可直接调用 `to-tickets`。每个 MMF 对应一个 MR。 |
 | 小改动 | 一个可检验结果 → `git-worktree` → `implement` 和 `bdd` 验证公开入口 → 合入前确认改动预览。 |
 | 重构或优化 | 使用 `improve-codebase-architecture` 或 `productionize-app-with-services` 分析，再按实际范围分流。 |
 | Bug | `git-worktree` → `diagnosing-bugs` → 同一界面复现并复验 → 确认改动后按授权合入。 |
@@ -85,8 +85,8 @@ cd "$HOME/.local/share/dimon-agent-workflow/skills"
 
 | 叶子 | 宿主 |
 | --- | --- |
-| `principle-model-the-domain` | `to-spec`（Implementation Decisions） |
-| `principle-redesign-from-first-principles` | `to-spec`（Implementation Decisions） |
+| `principle-model-the-domain` | `to-mmf`（Implementation Decisions） |
+| `principle-redesign-from-first-principles` | `to-mmf`（Implementation Decisions） |
 | `principle-fix-root-causes` | `docs/agents/debugging.md` §4 |
 | `principle-separate-before-serializing-shared-state` | `to-tickets`（第 4 步连依赖边） |
 | `principle-migrate-callers-then-delete-legacy-apis` | `to-tickets`（第 3 步补结构票；例外模式见 `references/release-per-ticket.md` 检查 6） |

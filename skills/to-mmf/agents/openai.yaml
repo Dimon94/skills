@@ -1,0 +1,5 @@
+interface:
+  display_name: "To MMF"
+  short_description: "判定正好一个 MMF 后发布 Linear 薄合同：支持语言默认接入 .ael/ 静态锚定与变更态契约，不支持语言自动降级为弹性 Spec"
+policy:
+  allow_implicit_invocation: false

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const cli = fileURLToPath(new URL('../spec-preview.mjs', import.meta.url));
 const realSmyw = fileURLToPath(new URL('../../smyw', import.meta.url));
 const smywServe = fileURLToPath(new URL('../../smyw/scripts/serve.mjs', import.meta.url));
-const checkSpecCli = fileURLToPath(new URL('../../to-spec/scripts/check-spec.js', import.meta.url));
+const checkSpecCli = fileURLToPath(new URL('../../to-mmf/scripts/check-mmf.js', import.meta.url));
 const planFixture = JSON.parse(readFileSync(new URL('fixtures/plan.json', import.meta.url), 'utf8'));
 const confirmFeedback = fileURLToPath(new URL('fixtures/feedback-confirm.md', import.meta.url));
 
@@ -155,9 +155,9 @@ test('S3 单版无批注与编辑时 hasActionableFeedback 为 false（T5 跳过
   assert.equal(body.hasActionableFeedback, false);
 });
 
-test('S4 retro 与 to-spec 合同明示唯一真相源白名单、禁止平行文档与确认门不覆写现状基线', () => {
+test('S4 retro 与 to-mmf 合同明示唯一真相源白名单、禁止平行文档与确认门不覆写现状基线', () => {
   const retroSkill = readFileSync(new URL('../../retro/SKILL.md', import.meta.url), 'utf8');
-  const toSpecSkill = readFileSync(new URL('../../to-spec/SKILL.md', import.meta.url), 'utf8');
+  const toSpecSkill = readFileSync(new URL('../../to-mmf/SKILL.md', import.meta.url), 'utf8');
   const correctSkill = readFileSync(new URL('../../correct/SKILL.md', import.meta.url), 'utf8');
 
   assert.match(retroSkill, /Single-source-of-truth routing allowlist/);

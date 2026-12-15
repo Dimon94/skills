@@ -1,12 +1,12 @@
 ---
 name: figure-it-out
-description: "统一本地执行引擎：承接远程 Linear Issue（to-spec 产物或独立长程工程任务），先定可审计分阶段剧本、搭验真基线、按假设循环迭代并用仓外 decisions.tsv 留痕。用于 /figure-it-out。"
+description: "统一本地执行引擎：承接远程 Linear Issue（to-mmf 产物或独立长程工程任务），先定可审计分阶段剧本、搭验真基线、按假设循环迭代并用仓外 decisions.tsv 留痕。用于 /figure-it-out。"
 disable-model-invocation: true
 ---
 
 # Figure It Out
 
-Unified local execution engine for complex or long-running tasks—whether continuing from a remote Linear Spec (`to-epic` → `to-spec`) or running a standalone engineering migration. Remote tracker Issues hold human-facing goals and `Done Means`; inside the repository, **actual code and executable tests are the sole Spec**. The first deliverable before product code is the execution workflow itself: scale rigor to risk, advance via a scientific hypothesis loop, and keep an out-of-repo **Decision Ledger** (`decisions.tsv`) a human can audit at a glance.
+Unified local execution engine for complex or long-running tasks—whether continuing from a remote Linear Spec (`to-epic` → `to-mmf`) or running a standalone engineering migration. Remote tracker Issues hold human-facing goals and `Done Means`; inside the repository, **actual code and executable tests are the sole Spec**. The first deliverable before product code is the execution workflow itself: scale rigor to risk, advance via a scientific hypothesis loop, and keep an out-of-repo **Decision Ledger** (`decisions.tsv`) a human can audit at a glance.
 
 ## Phase A: Frame (Sync with Remote Ledger)
 

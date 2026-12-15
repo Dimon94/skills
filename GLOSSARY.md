@@ -167,7 +167,7 @@
 : _Avoid_: Increment、Feature、Spec（指单位时）、垂直切片（指单位时）、MVP。
 
 **Spec**
-: 描述一个 MMF 的合同文档，写行为、状态与验收。它不是单位：计数、合入与上线都按 MMF 算。owner 是 repo://skills/to-spec/SKILL.md。
+: 描述一个 MMF 的合同文档，写行为、状态与验收。它不是单位：计数、合入与上线都按 MMF 算。owner 是 repo://skills/to-mmf/SKILL.md。
 : _Avoid_: Spec 候选、一 Spec 一 MR（都把 Spec 当单位）。
 
 **ticket**
@@ -183,7 +183,7 @@
 : _Avoid_: 合同票、walking skeleton、骨架票（指实现了核心行为、让其余票串行等待的第一张票）。
 
 **Scenario**
-: 需求作者通过 `to-spec` 在 Spec 的 Testing Decisions 写定前提、动作、可观察结果、独立预期来源及公开入口。同一场景可同时覆盖一个转移和相关规则，沿票与执行片保持同一标识。
+: 需求作者通过 `to-mmf` 在 Spec 的 Testing Decisions 写定前提、动作、可观察结果、独立预期来源及公开入口。同一场景可同时覆盖一个转移和相关规则，沿票与执行片保持同一标识。
 : _Avoid_: 场景、Story（动机）、T/R（转移或规则）。
 
 **Implementation Contract**

@@ -39,7 +39,7 @@ const scenarios = [
     { hit: '②', scope: 'scope:small', route: 'playbooks/small-change.md' }],
   ['S14-C 新增导出功能，含新接口和权限',
     { newRequest: true, results: 1, crossModule: true, businessDecision: true },
-    { hit: '③', scope: 'scope:mmf', route: '../to-spec/SKILL.md' }],
+    { hit: '③', scope: 'scope:mmf', route: '../to-mmf/SKILL.md' }],
 ];
 
 for (const [name, task, expected] of scenarios) {
@@ -61,7 +61,7 @@ test('S15 实现越界时停止并升级到 MMF', () => {
   assert.match(upgrade, /`scope:small` or `scope:bug`/);
   assert.match(upgrade, /second checkable outcome, a new cross-module interface, or a business decision/);
   assert.match(upgrade, /changing a promised expectation[^\n]+stop immediately[^\n]+`scope:mmf` and Read-Back/);
-  assert.match(upgrade, /`\/to-spec <Issue>`[^\n]+skip the change preview on this branch/);
+  assert.match(upgrade, /`\/to-mmf <Issue>`[^\n]+skip the change preview on this branch/);
 });
 
 test('小需求剧本按 Issue 从实现走到合入前预览', () => {

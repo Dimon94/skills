@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 // ==========================================================================
 // L3
-//   COORD: skills/to-spec/scripts/check-spec.js
-//   INPUT: 一份 Spec 草稿（Markdown 文件路径；缺省读 stdin）
+//   COORD: skills/to-mmf/scripts/check-mmf.js
+//   INPUT: 一份 MMF / Spec 草稿（Markdown 文件路径；缺省读 stdin）
 //   OUTPUT: 每个问题一行 "error\t<规则>\t<说明>"，有问题退出 1；无问题打印 ok 退出 0
-//   POS: to-spec 第 6 步发布前的确定性核对；只读，不改文件、不访问 tracker
+//   POS: to-mmf 第 6 步发布前的确定性核对；只读，不改文件、不访问 tracker
 //   DEPS: 锁行识别与代码块边界归 spec-preview 的 inspectPreviewLock。
-//   EXPORT: checkSpec、splitSections、ids、readScenarios、readPreviewLock；to-tickets 复用解析函数读取同一份 Spec
-//   INPUT: 新建 Spec 用 --require-scenarios；缺省仍可读历史正文
+//   EXPORT: checkSpec、checkMmf、splitSections、ids、readScenarios、readPreviewLock、hasAelContract；to-tickets 复用解析函数读取同一份 MMF/Spec
+//   INPUT: 新建 MMF 用 --require-scenarios（声明 AEL: 时允许省略散文版 Testing Decisions）；缺省仍可读历史正文
 //   INPUT: 写入锁定行后的发布检查用 --require-preview
 //   INPUT: 发布后读回用 --parent <读回的原生父项>，父项为空传 ''；缺省不查父项
-//   TEST: node --test skills/to-spec/tests/check-spec.test.js
+//   TEST: node --test skills/to-mmf/tests/check-mmf.test.js
 // L5
-//   PARAM: 模式判定 = 含 "## Done Means" 标题时按弹性 Spec 检查；否则按存量 9 节 Spec 检查（兼容旧文）
+//   PARAM: 模式判定 = 含 "## Done Means" 且 Dependencies 含 AEL: 时按 AEL 薄 MMF 检查；仅含 "## Done Means" 按弹性 Spec 检查；否则按存量 9 节 Spec 检查
 //   PARAM: 存量 9 节 = 模板的九个 "## " 标题，按模板顺序
+//   PARAM: AEL 薄 MMF 必填节 = Problem Statement、Done Means、Dependencies（Testing Decisions / Business Flow 可省，交由 .ael/ + ael check 校验）
 //   PARAM: 弹性 Spec 必填节 = Problem Statement、Done Means、Testing Decisions、Dependencies（按规范相对顺序；Solution、Business Flow、User Stories、Implementation Decisions、Out of Scope、Further Notes 按需挂载）
 //   PARAM: Done Means = 至少一条非空可执行完成谓词（`done means ...` 或非空列表/验收项）
 //   PARAM: 阻塞边 = Dependencies 节以 Blocked by / Blocks 加冒号开头的行，值可为“无”
@@ -68,6 +69,12 @@ const ELASTIC_REQUIRED = [
   "Testing Decisions",
   "Dependencies",
 ];
+const AEL_THIN_REQUIRED = [
+  "Problem Statement",
+  "Done Means",
+  "Dependencies",
+];
+const AEL_LINE = /^[\s>*-]*`?\**AEL\**`?\s*[:：]\**\s*`?(\.ael(?:\/[^\s`]+)?)`?\s*$/i;
 const EDGE_LINE = /^[\s>*-]*`?\**(Blocked by|Blocks)\**`?\s*[:：]/;
 const UI_LINE = /^[\s>*-]*`?\**UI\**`?\s*[:：]\**\s*`?(.+?)`?\s*$/i;
 const UI_NONE = /^none(?:\b|[\s（(—–-]|$)/i;
@@ -156,10 +163,13 @@ function readScenarios(sections, required = false) {
 
 // ---- 规则 ---------------------------------------------------------------
 const isElasticSpec = (sections) => sections.has("Done Means");
+const hasAelContract = (sections) =>
+  (sections.get("Dependencies") || "").split("\n").some((line) => AEL_LINE.test(line));
 
 function checkSections(sections) {
-  const order = isElasticSpec(sections) ? ELASTIC_ORDER : LEGACY_SECTIONS;
-  const required = isElasticSpec(sections) ? ELASTIC_REQUIRED : LEGACY_SECTIONS;
+  const elastic = isElasticSpec(sections);
+  const order = elastic ? ELASTIC_ORDER : LEGACY_SECTIONS;
+  const required = elastic ? (hasAelContract(sections) ? AEL_THIN_REQUIRED : ELASTIC_REQUIRED) : LEGACY_SECTIONS;
   const present = [...sections.keys()].filter((name) => order.includes(name));
   const missing = required.filter((name) => !sections.has(name));
   const ordered = present.join("|") === order.filter((n) => sections.has(n)).join("|");
@@ -308,7 +318,8 @@ function checkParent(sections, parent) {
 
 function checkSpec(text, requireScenarios = false, parent, requirePreview = false) {
   const sections = splitSections(text);
-  return [...checkSections(sections), ...checkDoneMeans(sections), ...checkDependencies(sections), ...checkUiGate(sections), ...checkTraceability(sections), ...readScenarios(sections, requireScenarios).errors,
+  const needScenarioTable = requireScenarios && !(isElasticSpec(sections) && hasAelContract(sections));
+  return [...checkSections(sections), ...checkDoneMeans(sections), ...checkDependencies(sections), ...checkUiGate(sections), ...checkTraceability(sections), ...readScenarios(sections, needScenarioTable).errors,
     ...checkPaths(text), ...checkParent(sections, parent), ...(requirePreview ? checkPreview(sections) : [])];
 }
 
@@ -325,4 +336,4 @@ if (require.main === module) {
   process.exitCode = errors.length ? 1 : 0;
 }
 
-module.exports = { checkSpec, splitSections, ids, readScenarios, readPreviewLock };
+module.exports = { checkSpec, checkMmf: checkSpec, splitSections, ids, readScenarios, readPreviewLock, hasAelContract };

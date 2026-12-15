@@ -194,7 +194,7 @@ function planLane(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   }
   const consecutiveBlocks = rounds.length >= 2 && rounds.slice(-2).every(r => r.outcome === 'block');
   if (consecutiveBlocks && flags['premise-reviewed'] !== true) {
-    throw new Error(`${flags.axis} 轴已连续 2 轮 block，停止直接派第 3 轮复审：先回 to-spec 核对前提、补判定表维度/TLA+ 模型或定清威胁边界，再带 --premise-reviewed 放行（或升级人类）。`);
+    throw new Error(`${flags.axis} 轴已连续 2 轮 block，停止直接派第 3 轮复审：先回 to-mmf 核对前提、补判定表维度/TLA+ 模型或定清威胁边界，再带 --premise-reviewed 放行（或升级人类）。`);
   }
   ledger.model_plans[plan.plan_id].review_scope = last ? { mode: 'incremental', base: last.head, prior: last.digest } : { mode: 'full' };
   const file = reviewResultFile(ledgerPath, '<lane_id>');

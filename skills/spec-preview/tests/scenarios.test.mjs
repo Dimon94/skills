@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkSpec } from '../../to-spec/scripts/check-spec.js';
+import { checkSpec } from '../../to-mmf/scripts/check-mmf.js';
 import { checkTickets } from '../../to-tickets/scripts/check-tickets.js';
 import { startLiveServer } from '../../smyw/scripts/serve.mjs';
 
@@ -264,10 +264,10 @@ const changesSection = guide => /^## changes\n[\s\S]*?(?=^## |(?![\s\S]))/m.exec
 
 test('S7 指南只在 spec-preview 的 changes 小节保留可运行的 changes 命令', () => {
   const read = file => readFileSync(join(repo, 'skills', file), 'utf8');
-  for (const file of ['to-spec/SKILL.md', 'to-tickets/SKILL.md', 'code-review/SKILL.md', 'code-review/references/preview-verdicts.md']) {
+  for (const file of ['to-mmf/SKILL.md', 'to-tickets/SKILL.md', 'code-review/SKILL.md', 'code-review/references/preview-verdicts.md']) {
     assert.doesNotMatch(read(file), runnableChanges, file);
   }
-  for (const file of ['to-spec/SKILL.md', 'to-tickets/SKILL.md', 'code-review/references/preview-verdicts.md']) {
+  for (const file of ['to-mmf/SKILL.md', 'to-tickets/SKILL.md', 'code-review/references/preview-verdicts.md']) {
     assert.match(read(file), /\]\((?:\.\.\/)+spec-preview\/SKILL\.md#changes\)/, file);
   }
   const guide = read('spec-preview/SKILL.md');
@@ -555,7 +555,7 @@ test('S11 预览文案不合规时报告位置', (t) => {
   assert.equal(existsSync(join(directory, 'plan-v1.json')), false);
 
   plan.pages[0].changes[0].title = '确认 Spec 预览';
-  plan.flows[0].steps[0].text = '通过 to-spec 打开 Linear Issue，按 R11 校验 plan 预览';
+  plan.flows[0].steps[0].text = '通过 to-mmf 打开 Linear Issue，按 R11 校验 plan 预览';
   plan.backend[0].items[0].name = '构建失败时报告 MissingEvidence，成功时读取 previewDirectory 路径';
   writeFileSync(source, JSON.stringify(plan));
   assert.equal(stdoutOf(run('build')), source);

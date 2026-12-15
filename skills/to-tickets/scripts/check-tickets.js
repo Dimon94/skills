@@ -5,7 +5,7 @@
 //   INPUT: [--require-scenarios] [--preview <锁定版 JSON> --confirmed <确认版原文>] <Spec Markdown> <票草稿 Markdown>
 //   OUTPUT: 诊断行 "<error|warn|info>\t<规则>\t<说明>"；有 error 退出 1，否则退出 0，带锁核对通过时末行输出 ok
 //   POS: to-tickets 发布前的确定性核对；只读，不改文件、不访问 tracker
-//   DEPS: check-spec.js 的 splitSections、ids、readScenarios、readPreviewLock；spec-preview 的 inspectPreviewLock、verifyConfirmedBody、sha256Hex、changeItems
+//   DEPS: check-mmf.js 的 splitSections、ids、readScenarios、readPreviewLock；spec-preview 的 inspectPreviewLock、verifyConfirmedBody、sha256Hex、changeItems
 //   EXPORT: checkTickets(specText, ticketText, requireScenarios?, confirmed?) -> [level, rule, message][]
 //   EXPORT: parseTicket、ticketFindings、readScenarioContract、isUnknownDependency 供派发入口读回同一份票面合同
 //   TEST: node --test skills/to-tickets/tests/check-tickets.test.js
@@ -39,7 +39,7 @@
 //   CHAIN: 带锁 Spec 先核验锁定方案、确认版原文与已发布正文，失败只报首错。通过后再检查票面与归属。
 // ==========================================================================
 const fs = require("node:fs");
-const { splitSections, ids, readScenarios, readPreviewLock } = require("../../to-spec/scripts/check-spec.js");
+const { splitSections, ids, readScenarios, readPreviewLock } = require("../../to-mmf/scripts/check-mmf.js");
 const { changeItems } = require("../../spec-preview/lib/change-items.cjs");
 const { inspectPreviewLock, sha256Hex, verifyConfirmedBody } = require("../../spec-preview/lib/confirmed-body.cjs");
 const { PreviewError } = require("../../spec-preview/lib/preview-error.cjs");

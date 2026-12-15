@@ -365,10 +365,10 @@ test('register enforces compact visual naming on workspace, tab, and pane', () =
 });
 
 test('DD-741 send translates line-leading skills only for the frozen Codex harness', () => {
-  const message = '/dimon-mode DD-741\n参考 /to-spec\n/to-spec\r\n/tmp/draft\n$bdd';
+  const message = '/dimon-mode DD-741\n参考 /to-mmf\n/to-mmf\r\n/tmp/draft\n$bdd';
   for (const [kind, expected] of [
     ['claude', message],
-    ['codex', '$dimon-mode DD-741\n参考 /to-spec\n$to-spec\r\n/tmp/draft\n$bdd'],
+    ['codex', '$dimon-mode DD-741\n参考 /to-mmf\n$to-mmf\r\n/tmp/draft\n$bdd'],
   ]) {
     const ledger = makeTempLedger();
     const pane = { pane_id: 'p1', tab_id: 't1', terminal_id: 'term' };
@@ -1978,7 +1978,7 @@ test('core backend runs full lifecycle (place -> launch -> register -> send -> p
   assert.equal(reg.terminal_id, 't7');
 
   // 4. send（走统一入口校验归属与终端身份后调用 hc send）
-  const sent = cli('send', '--id', 'dd-901', '--text', '/to-spec DD-901').output;
+  const sent = cli('send', '--id', 'dd-901', '--text', '/to-mmf DD-901').output;
   assert.deepEqual(sent, { sent: true, lane_id: 'dd-901', backend: 'core', agent: 'core-worker-1', pane: 't7' });
   assert.throws(
     () => runCli(['send', '--ledger', ledger, '--id', 'dd-901', '--text', 'hijack'], undefined, {

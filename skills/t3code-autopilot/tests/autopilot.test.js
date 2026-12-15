@@ -1968,7 +1968,7 @@ if (process.env.DD851_V4_ARCHIVE) test('S11 DD-851 v4 用真实免拆确认和 M
     assert.ok(frozen.decision.includes(evidence), `冻结派发缺归档绑定 ${evidence}`);
   }
 
-  for (const dir of ['t3code-autopilot', 'herdr-autopilot', 'spec-preview', 'to-spec', 'to-tickets', 'implement', 'delegate-ticket']) {
+  for (const dir of ['t3code-autopilot', 'herdr-autopilot', 'spec-preview', 'to-mmf', 'to-tickets', 'implement', 'delegate-ticket']) {
     fs.cpSync(path.resolve(__dirname, '../..', dir), path.join(repo, 'skills', dir), { recursive: true });
   }
   const planChanges = 'skills/smyw/scripts/plan-changes.cjs';

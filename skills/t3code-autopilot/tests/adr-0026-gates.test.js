@@ -65,7 +65,7 @@ test('decisions.startRun 跨会话拼接记录前序时间范围且不触发 att
 
 test('topology.planTopology 将无依赖互斥 MMF 映到 Autopilot-full，依赖链与写冲突映到 Autopilot-stack', () => {
   const plan = planTopology([
-    { id: 'M1', blockedBy: [], writeSet: ['skills/to-spec'] },
+    { id: 'M1', blockedBy: [], writeSet: ['skills/to-mmf'] },
     { id: 'M2', blockedBy: ['M1'], writeSet: ['skills/smyw'] },
     { id: 'M3', blockedBy: [], writeSet: ['skills/unrelated-a'] },
     { id: 'M4', blockedBy: [], writeSet: ['skills/shared'] },

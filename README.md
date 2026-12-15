@@ -19,7 +19,7 @@ Use `grill-with-docs` first when the scope or trade-offs are unclear. If a bug o
 | Task type | Workflow |
 | --- | --- |
 | Multiple shippable outcomes | `to-epic` plans the MMFs and their dependencies. Follow the single-MMF route for each one. |
-| Single MMF | `to-spec` writes an Elastic Spec → `architect` and a Walking Skeleton settle the shape → `implement` directly if one lane can finish. When disjoint work can run faster in parallel or work needs a cross-cycle handoff, the Coordinator runs `to-tickets` and dispatches by Wave after approved publication and readback. A human can also run `to-tickets` directly. One MMF ships as one MR. |
+| Single MMF | `to-mmf` writes an Elastic Spec → `architect` and a Walking Skeleton settle the shape → `implement` directly if one lane can finish. When disjoint work can run faster in parallel or work needs a cross-cycle handoff, the Coordinator runs `to-tickets` and dispatches by Wave after approved publication and readback. A human can also run `to-tickets` directly. One MMF ships as one MR. |
 | Small change | One verifiable outcome → `git-worktree` → `implement` with `bdd` at the public entry point → confirm the change preview before landing. |
 | Refactor or optimization | Analyze with `improve-codebase-architecture`, then route the work by its resulting scope. |
 | Bug | `git-worktree` → `diagnosing-bugs` → reproduce the failure and verify the fix on the same surface → confirm the change and land when authorized. |
@@ -54,7 +54,7 @@ To deliver work with several coordinated agents after installing, follow the [mu
 
 | Repository | Workflow responsibility | Standalone install |
 | --- | --- | --- |
-| [Dimon94/skills](https://github.com/Dimon94/skills) | `delegate-ticket`, `implement`, `bdd`, `code-review`, `to-spec`, and local delivery Skills such as `git-commit` and `git-rebase-main` | [`scripts/link-skills.sh`](scripts/link-skills.sh) |
+| [Dimon94/skills](https://github.com/Dimon94/skills) | `delegate-ticket`, `implement`, `bdd`, `code-review`, `to-mmf`, and local delivery Skills such as `git-commit` and `git-rebase-main` | [`scripts/link-skills.sh`](scripts/link-skills.sh) |
 | [mattpocock/skills](https://github.com/mattpocock/skills) | Research, grilling, architecture analysis, Wayfinder, and tickets | [Installation](https://github.com/mattpocock/skills#installation-30-second-setup) |
 | [cursor/plugins](https://github.com/cursor/plugins) | Upstream source for the `thermo-nuclear-code-quality-review` snapshot and the adapted `how`, `why`, `blast-radius`, `investigate`, `reframe`, `sharpen`, `correct`, and verification-skill pair | Included by this repository's installer |
 | [humanlayer/skills](https://github.com/humanlayer/skills) | Upstream source for the curated `show-me` snapshot | Included by this repository's installer |
@@ -88,8 +88,8 @@ Both installers link [the repository-owned smyw fork](skills/smyw/SKILL.md) from
 
 | Leaf | Host |
 | --- | --- |
-| `principle-model-the-domain` | `to-spec` (Implementation Decisions) |
-| `principle-redesign-from-first-principles` | `to-spec` (Implementation Decisions) |
+| `principle-model-the-domain` | `to-mmf` (Implementation Decisions) |
+| `principle-redesign-from-first-principles` | `to-mmf` (Implementation Decisions) |
 | `principle-fix-root-causes` | `docs/agents/debugging.md` §4 |
 | `principle-separate-before-serializing-shared-state` | `to-tickets` (step 4, dependency edges) |
 | `principle-migrate-callers-then-delete-legacy-apis` | `to-tickets` (step 3, structure tickets; exception mode: check 6 in `references/release-per-ticket.md`) |

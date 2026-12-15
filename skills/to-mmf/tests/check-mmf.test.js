@@ -4,7 +4,7 @@
  */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { checkSpec, readPreviewLock, splitSections } = require('../scripts/check-spec.js');
+const { checkSpec, checkMmf, readPreviewLock, splitSections } = require('../scripts/check-mmf.js');
 
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -115,7 +115,7 @@ test('来自 Epic 的 Spec 读回父项为空或不是该 Epic 时报 parent；�
 });
 
 test('CLI --parent 读回为空时退出 1 并输出 parent 行', () => {
-  const script = require.resolve('../scripts/check-spec.js');
+  const script = require.resolve('../scripts/check-mmf.js');
   const run = (parent) => spawnSync(process.execPath, [script, '--parent', parent], { input: fromEpic, encoding: 'utf8' });
   const orphan = run('');
   assert.equal(orphan.status, 1);
@@ -124,7 +124,7 @@ test('CLI --parent 读回为空时退出 1 并输出 parent 行', () => {
 });
 
 test('CLI --require-preview 只接受 Dependencies 中有效的双锁行，并能与其他发布选项同时使用', () => {
-  const script = require.resolve('../scripts/check-spec.js');
+  const script = require.resolve('../scripts/check-mmf.js');
   const run = (input, ...args) => spawnSync(process.execPath, [script, ...args], { input, encoding: 'utf8' });
   const hash = 'ab'.repeat(32);
   const specHash = 'cd'.repeat(32);
@@ -254,4 +254,28 @@ test('弹性 Spec UI 门禁：缺 UI 声明、含 UI 信号却写 UI: none、或
     deps: `- Repo: venture-os\n- UI: confirmed smyw-prototype-v1 sha256:${hash}\n${DEPS}`,
   });
   assert.deepEqual(checkSpec(withConfirmedBaseline, true), []);
+});
+
+test('AEL 薄 MMF 声明 AEL: 后允许省略散文 Testing Decisions，但仍强制 Done Means 与 UI 门禁；非 AEL 弹性 Spec 缺 Testing Decisions 仍失败', () => {
+  const aelThin = `## Problem Statement
+避免在事务内调用外部视频 API 并允许签名 Webhook 绕过 Host 检查。
+## Done Means
+- done means \`ael check\` 与 \`node --test\` 全绿且删除 \`.ael/changes/mmf-1.k\` 后 \`ael check\` 通过
+## Dependencies
+- Repo: overseas-ai-loop
+- AEL: .ael/changes/mmf-1.k
+- UI: none（纯后端）
+${DEPS}
+`;
+  assert.deepEqual(checkMmf(aelThin, true), []);
+
+  const aelMissingUi = aelThin.replace('- UI: none（纯后端）\n', '');
+  assert.deepEqual(checkMmf(aelMissingUi, true).map(([rule]) => rule), ['ui-gate']);
+
+  const aelMissingDoneMeans = aelThin.replace('- done means `ael check` 与 `node --test` 全绿且删除 `.ael/changes/mmf-1.k` 后 `ael check` 通过', '');
+  assert.deepEqual(checkMmf(aelMissingDoneMeans, true).map(([rule]) => rule), ['done-means']);
+
+  const nonAelMissingTesting = aelThin.replace('- AEL: .ael/changes/mmf-1.k\n', '');
+  const nonAelRules = checkMmf(nonAelMissingTesting, true).map(([rule]) => rule);
+  assert.ok(nonAelRules.includes('sections') && nonAelRules.includes('scenario'), JSON.stringify(nonAelRules));
 });

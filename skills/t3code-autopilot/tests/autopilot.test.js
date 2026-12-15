@@ -2411,7 +2411,7 @@ test('AEL 薄合同即使混带旧 Preview 双锁行，collectSpecChain 仍走 A
   const behaviorBody = [
     'Kind: behavior',
     'Owns: None',
-    'Blocked by: [JB-962](https://linear.app/erplus/issue/JB-962/contract)',
+    'Blocked by: <issue id="f95443ce-10b6-4bad-a3b6-cf37f653282e" label="JB-962" href="https://linear.app/erplus/issue/JB-962/contract" />',
     '### What to build',
     '实现首站登录与账本隔离。',
     '### Acceptance criteria',
@@ -2431,6 +2431,43 @@ test('AEL 薄合同即使混带旧 Preview 双锁行，collectSpecChain 仍走 A
   assert.equal(out.ael, '.ael/changes/mmf-1.k');
   assert.equal(out.hasUi, true);
   assert.deepEqual(out.waves, [['JB-962'], ['JB-963']]);
+});
+
+test('dispatch 核对历史子票的 Done 与落地提交后仅返回下一张待派发票', t => {
+  const { h, git } = project(t);
+  const contract = 'DD-851';
+  const next = 'DD-852';
+  h.deps.childIssues = () => [contract, next];
+  h.deps.specChain = () => ({ elastic: true, ael: '.ael/changes/mmf.k',
+    mode: 'sliced', tickets: [contract, next], waves: [[contract], [next]] });
+  let completedState = { type: 'completed', name: 'Done' };
+  h.deps.readIssue = issue => ({ state: issue === contract ? completedState : { type: 'started', name: 'In Progress' } });
+  h.deps.landed = defaultDeps().landed;
+  git('commit', '--allow-empty', '-qm', '完成 ' + contract);
+  const completed = git('rev-parse', 'HEAD');
+  git('branch', 'main');
+  git('commit', '--allow-empty', '-qm', '仅集成分支 ' + contract);
+  const unlanded = git('rev-parse', 'HEAD');
+  approveSpecSignoff(h);
+  const dispatch = (...args) => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-850',
+    '--waves', JSON.stringify([[contract], [next]]), ...args).output;
+  assert.deepEqual(dispatch().missing_dev, [contract]);
+  const before = readText(h.ledger);
+  const receipt = (key, commit) => ['--completed', JSON.stringify({ [key]: commit })];
+  assert.throws(() => dispatch(...receipt(contract, unlanded)), /DD-851/);
+  assert.throws(() => dispatch(...receipt(next, completed)), /DD-852/);
+  assert.throws(() => dispatch(...receipt('DD-999', completed)), /DD-999/);
+  assert.equal(readText(h.ledger), before);
+  const recovered = dispatch(...receipt(contract, completed));
+  assert.deepEqual(recovered.completed, { [contract]: completed });
+  assert.deepEqual(recovered.missing_dev, [next]);
+  assert.deepEqual(dispatch().missing_dev, [next]);
+  assert.deepEqual(h.run('poll', '--full').output.dispatch_diagnostics[0].missing_dev, [next]);
+  assert.throws(() => h.runAs('mmf-2', 'plan', '--stage', 'dev', '--issue', contract), /已核对落地/);
+  completedState = { type: 'backlog', name: 'Backlog' };
+  assert.throws(() => dispatch(), /DD-851.*Backlog/);
+  assert.deepEqual(dispatch('--completed', '{}').missing_dev, [contract]);
+  assert.deepEqual(h.calls.sync, [['DD-850', 'started']]);
 });
 
 test('ACL: 历史 ledger.json 含旧 spec_signoff / spec_align 字段时无损归一化并可正常 poll 与 resolve', () => {

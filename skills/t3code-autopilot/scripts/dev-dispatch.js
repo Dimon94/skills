@@ -1,20 +1,22 @@
 'use strict';
 
 // L3-L6：拆票后由 MMF 线程登记 to-tickets 的 tracker 票号波次。
-// 原生子票决定范围，账本中该线程登记的可写 Dev 叶子证明派发。
+// 原生子票决定范围。Dev lane 或经核对的已落地提交证明子票完成。
 // poll 只读本地波次。独立 MMF 可申请派发自己的 Spec，阶段关口仍须核对原生父项。
-// 开工、送审和合入确认按原文、当前双锁、原生票顺序取证。
+// 开工、送审和合入确认重读绑定通道的票面。历史 Preview 合同仍核对原文双锁。
 // 免拆时直接 Spec 独占全部场景与改动项。确认依据与票面分别核验，不从无子票推断豁免。
 // TEST: node --test skills/t3code-autopilot/tests/
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { checkSpec, splitSections, readPreviewLock, readScenarios, ids, isElasticSpec, readAelPath, readUiGate } = require('../../to-mmf/scripts/check-mmf.js');
 const { assertFeedbackConfirmed } = require('../../spec-preview/feedback.mjs');
 const { extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
-const { parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
+const { parseIssueRef, readLinearIssue } = require('../../herdr-autopilot/scripts/issue-sync.js');
+
+const COMMIT_SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 
 function issueKey(issue) {
   if (typeof issue !== 'string') throw new Error('开发票需要 Linear 票号或 GitHub issue URL');
@@ -44,11 +46,61 @@ function parseDispatch(ledger, lane, flags, childIssues) {
     throw new Error('--waves 需要非空票号二维数组，无子票时填写 [[Spec坐标]]');
   }
   const waves = input.map(wave => wave.map(issueKey));
-  return { spec, waves };
+  const linearTransport = flags['linear-transport'] ?? lane.dispatch?.linearTransport;
+  if (linearTransport !== undefined && !['mcp', 'graphql'].includes(linearTransport)) {
+    throw new Error('--linear-transport 只接受 mcp 或 graphql');
+  }
+  const completed = flags.completed === undefined ? lane.dispatch?.completed : parseCompleted(flags.completed);
+  return { spec, waves, ...(linearTransport && { linearTransport }), ...(completed && { completed }) };
+}
+
+function parseCompleted(value) {
+  let entries;
+  try { entries = JSON.parse(value); }
+  catch { throw new Error('--completed 需要 JSON 对象，键为子票，值为完整 Git 提交 SHA'); }
+  if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
+    throw new Error('--completed 需要 JSON 对象，键为子票，值为完整 Git 提交 SHA');
+  }
+  const completed = new Map();
+  for (const [ref, commit] of Object.entries(entries)) {
+    const issue = issueKey(ref);
+    if (completed.has(issue) || typeof commit !== 'string' || !COMMIT_SHA.test(commit)) {
+      throw new Error(`${ref} 的 --completed 记录重复或缺完整 Git 提交 SHA`);
+    }
+    completed.set(issue, commit);
+  }
+  return Object.fromEntries(completed);
+}
+
+function verifyCompleted(ledger, lane, binding, spec, head, deps) {
+  const existing = new Set(Object.values(ledger.lanes)
+    .filter(dev => dev.tag === 'Dev' && dev.owner_thread === lane.thread_id)
+    .map(dev => issueKey(dev.issue)));
+  const scheduled = new Set(binding.waves.flat());
+  for (const [issue, commit] of Object.entries(binding.completed)) {
+    if (spec.mode !== 'sliced' || !spec.tickets.includes(issue) || !scheduled.has(issue) || existing.has(issue)) {
+      throw rejectedEvidence(`${issue} 需要是当前 MMF 波次中尚无 Dev lane 的原生子票`, 'dispatch');
+    }
+    const key = extractIssueKey(issue);
+    if (!COMMIT_SHA.test(commit) || !deps.landed(lane.tree, commit) ||
+      spawnSync('git', ['-C', lane.tree.path, 'merge-base', '--is-ancestor', commit, head]).status !== 0) {
+      throw rejectedEvidence(`${issue} 的提交 ${commit} 需要同时落在集成 HEAD 与 ${lane.tree.target}`, 'dispatch');
+    }
+    const message = execFileSync('git', ['-C', lane.tree.path, 'show', '-s', '--format=%B', commit],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    if (!(message.match(/\b[A-Z][A-Z0-9]*-\d+\b|#\d+\b/g) || []).includes(key)) {
+      throw rejectedEvidence(`${issue} 的提交 ${commit} 缺对应票号`, 'dispatch');
+    }
+    const { state } = deps.readIssue(issue, binding.linearTransport);
+    if (!state?.type) throw new Error(`${issue} 的 tracker 未返回状态`);
+    if (state.type !== 'completed') {
+      throw rejectedEvidence(`${issue} 的 tracker 当前状态为 ${state.name}，重新核对历史交付`, 'dispatch');
+    }
+  }
 }
 
 function progress(ledger, lane) {
-  const assigned = new Map();
+  const assigned = new Map(Object.keys(lane.dispatch.completed ?? {}).map(issue => [issue, true]));
   for (const dev of Object.values(ledger.lanes)) {
     if (dev.tag !== 'Dev' || dev.owner_thread !== lane.thread_id || !dev.tree) continue;
     const issue = issueKey(dev.issue);
@@ -61,7 +113,7 @@ function progress(ledger, lane) {
   return { pending: [], missing: [] };
 }
 
-// 保持 runCli 的同步接口。Linear 只读查询复用现有 GraphQL transport，避免 MCP 改写正文。
+// 旧 Preview 锁需要 GraphQL 原文。
 if (require.main === module) {
   const { createKeychainTransport, readLinear } = require('../../delivery-cycle/scripts/linear-graphql.js');
   readLinear(createKeychainTransport(), `query($id: String!) {
@@ -74,8 +126,17 @@ if (require.main === module) {
   });
 }
 
-function readIssue(issue) {
+function readIssue(issue, linearTransport) {
   const ref = parseIssueRef(issue);
+  if (ref.tracker === 'linear' && linearTransport === 'mcp') {
+    const value = readLinearIssue(ref.id);
+    if (value?.id !== ref.id || (value.parentId !== null && typeof value.parentId !== 'string') ||
+      typeof value.statusType !== 'string' || typeof value.status !== 'string') {
+      throw new Error(`Linear MCP 未读到 ${issue} 原生票面`);
+    }
+    return { title: value.title, description: value.description, parent: value.parentId,
+      state: { type: value.statusType, name: value.status } };
+  }
   if (ref.tracker === 'linear') {
     const run = spawnSync(process.execPath, [__filename, ref.id], { encoding: 'utf8' });
     if (run.status !== 0) throw new Error(`GraphQL ${issue} ${run.stderr || '读取失败'}`);
@@ -96,8 +157,8 @@ function readIssue(issue) {
     state: { type: value.state === 'CLOSED' ? 'completed' : 'started', name: value.state } };
 }
 
-function issueState(issue) {
-  const { state } = readIssue(issue);
+function issueState(issue, linearTransport) {
+  const { state } = readIssue(issue, linearTransport);
   if (state?.type === 'completed') return 'done';
   if (state?.type !== 'started') throw new Error(`${issue} 状态无法核实`);
   // herdr 的 GitHub review 只核对 OPEN，不产生状态切换。
@@ -163,9 +224,9 @@ function checkedWaves(directory, version, description, tickets, { elastic = fals
   }
 }
 
-function collectSpecChain(spec, tree, env, deps) {
-  const { description } = deps.readIssue(spec);
-  if (!description) throw new Error(`GraphQL 未读到 ${spec} 原文`);
+function collectSpecChain(spec, tree, env, deps, linearTransport) {
+  const { description } = deps.readIssue(spec, linearTransport);
+  if (!description) throw new Error(`未读到 ${spec} 正文`);
   const sections = splitSections(description);
   const lock = readPreviewLock(sections);
   const ael = readAelPath(sections);
@@ -184,7 +245,7 @@ function collectSpecChain(spec, tree, env, deps) {
       const tickets = children.length ? children : [spec];
       let waves = [[spec]];
       if (children.length) {
-        const text = children.map(id => ticketBody(id, deps.readIssue(id))).join('\n\n');
+        const text = children.map(id => ticketBody(id, deps.readIssue(id, linearTransport))).join('\n\n');
         const byKey = new Map(tickets.map(id => [extractIssueKey(id), id]));
         if (byKey.size !== tickets.length) throw rejectedEvidence('原生票短键冲突，无法唯一核对波次', 'tickets');
         waves = checkedWaves(null, null, description, text, { elastic: true }).map(wave => wave.map(id => byKey.get(id)));
@@ -230,7 +291,7 @@ function collectSpecChain(spec, tree, env, deps) {
     const mode = children.length ? 'sliced' : 'waived';
     if (!children.length && !deps.waiver(directory, version, sections)) throw rejectedEvidence(`${spec} 缺免拆票确认依据`, 'tickets');
     const tickets = children.length ? children : [spec];
-    const text = children.length ? children.map(id => ticketBody(id, deps.readIssue(id))).join('\n\n')
+    const text = children.length ? children.map(id => ticketBody(id, deps.readIssue(id, linearTransport))).join('\n\n')
       : wholeSpec(key, sections, scenarios, changes);
     // 票头不能用带冒号的 URL。M2 输出的短键只在本组原生票里反查。
     const byKey = new Map(tickets.map(id => [extractIssueKey(id), id]));
@@ -244,4 +305,4 @@ function collectSpecChain(spec, tree, env, deps) {
   }
 }
 
-module.exports = { issueKey, parseDispatch, progress, collectSpecChain, readIssue, issueState, waiver };
+module.exports = { issueKey, parseDispatch, progress, verifyCompleted, collectSpecChain, readIssue, issueState, waiver };

@@ -15,7 +15,7 @@
 //   PARAM: 票字段 = 每个块首个 ### 小节之前，以 Kind/Owns/Respects/Stories/Modules/Blocked by 加冒号开头的行，字段名忽略大小写
 //   PARAM: 字段名或字段名连冒号可用 Markdown 加粗；正文同名行不作字段，仍检查 token 数字
 //   PARAM: Kind ∈ contract | behavior | structure | spike，缺省 behavior
-//   PARAM: Blocked by 取值 = 票 id 列表、None/无，或 Unknown（非空原因）
+//   PARAM: Blocked by 取值 = 票 id 列表（支持 Magpie 渲染的 Linear 票引用）、None/无，或 Unknown（非空原因）
 //   PARAM: Spec 侧 T/R 取自 Business Flow，User Story 编号取自 User Stories 的有序列表
 //   FAIL: T/R 没有行为票认领 → owner-missing；多张票认领 → owner-duplicate
 //   FAIL: Owns/Respects 引用 Spec 未定义的 T/R → undefined
@@ -78,7 +78,9 @@ function applyField(ticket, name, value) {
   if (name === "Modules") ticket.modules = list();
   if (name === "Preview") ticket.preview = new Set(list());
   if (name === "Blocked by") {
-    const clean = value.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`/g, "").trim();
+    const clean = value
+      .replace(/<issue id="[a-f0-9-]+" label="([A-Z][A-Z0-9]*-\d+)" href="https:\/\/linear\.app\/[\w-]+\/issue\/\1(?:\/[^"\s]*)?"\s*\/>/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`/g, "").trim();
     if (NONE.test(clean)) ticket.blockedBy = [];
     else if (isUnknownDependency(clean)) ticket.blockedBy = [clean];
     else {

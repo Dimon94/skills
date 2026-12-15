@@ -4,6 +4,7 @@
 // L3-L6 Contract: herdr-autopilot deterministic tracker issue state sync
 // - COORD: skills/herdr-autopilot/scripts/issue-sync.js
 // - readChildIssues: 从 Linear / GitHub 分页读取直接子票坐标，读取失败时抛错。
+// - readLinearIssue: 经 Magpie 读取 Linear 票面、父项及状态。
 // - INPUT: issue key/URL, target ('started' | 'review' | 'done'), tracker adapter.
 // - OUTPUT: verified readback state { issue, tracker, previous_state, state,
 //   status_type, changed, parents_synced }.
@@ -271,6 +272,10 @@ function readChildIssues(raw, opts = {}) {
   throw new Error(`无法读取原生子票：${raw}`);
 }
 
+function readLinearIssue(id) {
+  return defaultLinearCaller('get_issue', { id, fields: ['id', 'title', 'description', 'parentId', 'status', 'statusType'] });
+}
+
 function readMapFrontier(rawMap, opts = {}) {
   const ref = parseIssueRef(rawMap);
   if (ref.tracker !== 'linear') throw new Error(`frontier 只支持 Linear 地图；got "${rawMap}"`);
@@ -303,5 +308,6 @@ module.exports = {
   planLinearTransition,
   readMapFrontier,
   readChildIssues,
+  readLinearIssue,
   syncIssueState,
 };

@@ -6,12 +6,12 @@
 // - COORD: skills/t3code-autopilot/scripts/autopilot.js
 // - Owns: 账本读写与加锁、T3 线程快照读取（t3 thread show）、15s 代码哨兵注册与自动注销、
 //   Issue 状态同步触发、工作树回收触发。
-// - 不调用 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_update、t3_thread_send、t3_thread_organize、
+// - T3 调度 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_update、t3_thread_send、t3_thread_organize、
 //   schedule_task 由总控 agent 调用；本 CLI 给参数（plan，含调度者 owner_title 与顶层 callback_prompt）、事后核验
 //   （register 回读分组、拓扑、命名及顶层首轮交接合同，并为顶层 lane 自动拉起哨兵）。
 // - 命令：catalog | model | plan | register | handoff | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
 //   heartbeat | frontier | dispatch | sync-issue | list。
-// - dispatch --spec <Spec> --waves <二维 JSON> 由 MMF 自身登记；派发及收口均核对 tracker 原生子票。
+// - dispatch 由 MMF 自身登记波次及核验历史交付，参数合同见本 Skill「Enqueue」。
 // - 账本：~/.config/t3code-autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
 // - handoff 用 T3CODE_THREAD_ID 验证调用线程，分诊和生命周期变更提交水位，升级先落盘再通知。
 // - Review register 返回 result_file，完成后从该文件读本 lane 的 ReviewRecord。
@@ -157,7 +157,7 @@ function defaultDeps() {
     showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues,
     resolveRole: resolveConfiguredRole, readCatalog: readConfiguredCatalog, ownedTree, retireTree,
     verdict: collectVerdict, specChain: dispatch.collectSpecChain, gitHead, landed, requiredChecks: collectRequiredChecks,
-    readIssue: dispatch.readIssue, parentOf: issue => dispatch.readIssue(issue).parent,
+    readIssue: dispatch.readIssue, parentOf: (issue, transport) => dispatch.readIssue(issue, transport).parent,
     issueState: dispatch.issueState, waiver: dispatch.waiver,
     ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
     isThreadBusy: defaultIsThreadBusy, activeChildOwners: defaultActiveChildOwners, notifyHuman,
@@ -181,6 +181,7 @@ function reviewResultFile(ledgerPath, laneId) {
 // 限制无意义重复 Review：同轴已审过当前 head 就不再派审；之后每轮只审上轮 head 到新 head 的增量。
 function planLane(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
+  assertNotReconciled(ledger, flags, owner);
   const plan = lanes.planLane(ledger, key => deps.resolveRole(key, env), flags, owner);
   if (plan.stage !== 'review') return plan;
   const mmf = Object.values(ledger.lanes).find(l => lanes.isMmf(l) && l.thread_id === owner && l.status !== 'done');
@@ -225,6 +226,7 @@ function planLane(ledger, flags, env, deps, _checkpoint, ledgerPath) {
 
 function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
+  assertNotReconciled(ledger, flags, owner);
   const ownerSnap = deps.showThread(owner, env, 1);
   const threadId = String(flags.child || '').trim();
   const snap = threadId && deps.showThread(threadId, env, 5, true);
@@ -441,7 +443,10 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
   if (target === 'dispatch') {
     try { binding = dispatch.parseDispatch(ledger, lane, flags, deps.childIssues); }
     catch (error) { facts.dispatchError = error.message; binding = null; }
-    facts.recover = 'ap dispatch --spec "$SPEC" --waves "$WAVES"';
+    const transport = flags['linear-transport'] ?? lane.dispatch?.linearTransport;
+    facts.recover = 'ap dispatch --spec "$SPEC" --waves "$WAVES"' +
+      (transport === 'mcp' ? ' --linear-transport mcp' : '') +
+      (flags.completed === undefined ? '' : ' --completed "$COMPLETED"');
   }
   const spec = binding?.spec;
   facts.binding = binding;
@@ -453,19 +458,26 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
       const { head, branch } = deps.gitHead(lane.tree);
       facts.treeHead = head;
       facts.branch = branch;
-      const parent = deps.parentOf(spec);
+      const parent = deps.parentOf(spec, binding.linearTransport);
       facts.epicKey = parent === null ? null : extractIssueKey(parent);
-      if (parent !== null && !facts.epicKey) throw new Error(`GraphQL 未读到 ${spec} 原生父项`);
+      if (parent !== null && !facts.epicKey) throw new Error(`未读到 ${spec} 原生父项`);
       const groupKey = ledger.groups[lane.group_key]?.key;
       const ownGroup = spec === dispatch.issueKey(lane.issue) && groupKey === extractIssueKey(spec);
       const wrongParent = ownGroup
         ? parent !== null
         : parent === null || facts.epicKey !== groupKey || dispatch.issueKey(parent) === spec;
       if (wrongParent) facts.dispatchError = '原生父 Epic 与登记分组不符';
-      facts.spec = deps.specChain(spec, lane.tree, env, deps);
+      facts.spec = deps.specChain(spec, lane.tree, env, deps, binding.linearTransport);
     } catch (error) {
       if (error.evidenceRejected) facts.specError = error;
       else facts.specReadError = error;
+    }
+  }
+  if (facts.spec && binding.completed) {
+    try { dispatch.verifyCompleted(ledger, lane, binding, facts.spec, facts.treeHead, deps); }
+    catch (error) {
+      if (error.evidenceRejected) facts.dispatchError ||= error.message;
+      else facts.specReadError = Object.assign(error, { gate: 'dispatch' });
     }
   }
   if (target === 'dispatch' || facts.specReadError) return facts;
@@ -557,7 +569,7 @@ function applyStage(ledger, lane, target, decision, deps, checkpoint) {
     const pending = lane.delivery?.pending;
     const resume = pending?.target === target && lanes.sameKey(pending.key, delivery.key);
     const kept = closing && facts.kept;
-    const synced = !kept?.issue && resume && deps.issueState(issue) === state;
+    const synced = !kept?.issue && resume && deps.issueState(issue, lane.dispatch?.linearTransport) === state;
     if (!closing) lane.dispatch.planFile = facts.planFile;
     lane.delivery = { ...lane.delivery, pending: {
       target, key: delivery.key, startedAt: resume ? pending.startedAt : facts.now, ...(kept && { kept }),
@@ -571,7 +583,7 @@ function applyStage(ledger, lane, target, decision, deps, checkpoint) {
     }
     if (!kept?.issue && !synced) {
       lane.issue_sync = deps.syncIssue(issue, state);
-      if (deps.issueState(issue) !== state) throw new Error(`${issue} 回读未到 ${state}，重跑 set-stage`);
+      if (deps.issueState(issue, lane.dispatch?.linearTransport) !== state) throw new Error(`${issue} 回读未到 ${state}，重跑 set-stage`);
     }
     if (closing) {
       if (!kept?.tree && (!resume || fs.existsSync(lane.tree.path))) {
@@ -715,6 +727,14 @@ function activeMmf(ledger, thread) {
   return Object.values(ledger.lanes).find(lane => lanes.isMmf(lane) && lane.thread_id === thread && lane.status !== 'done');
 }
 
+function assertNotReconciled(ledger, flags, thread) {
+  if (flags.stage !== 'dev') return;
+  const completed = activeMmf(ledger, thread)?.dispatch?.completed;
+  if (completed && Object.hasOwn(completed, dispatch.issueKey(flags.issue))) {
+    throw new Error(`${flags.issue} 已核对落地，无需重复派发`);
+  }
+}
+
 const COMMANDS = {
   plan: planLane,
   register,
@@ -756,7 +776,10 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
     throw new Error('topology 仅支持 plan | merge-prefix | patch-id');
   }
   const { command, flags } = parseArgs(argv);
-  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: { commands: [...Object.keys(COMMANDS), 'model', 'catalog', 'sentinel', 'frontier', 'sync-issue', 'list', 'decisions', 'topology'] } };
+  if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: {
+    commands: [...Object.keys(COMMANDS), 'model', 'catalog', 'sentinel', 'frontier', 'sync-issue', 'list', 'decisions', 'topology'],
+    dispatch: '--spec <MMF> --waves <JSON waves> [--linear-transport mcp|graphql] [--completed <JSON issue-to-commit map>]',
+  } };
   if (command === 'catalog') {
     return { exitCode: 0, output: { catalog: deps.readCatalog(env) } };
   }

@@ -420,3 +420,100 @@ test('mergeWave batch-merges disjoint slices, isolates blocked workers, and logs
   assert.match(tsv, /slice-b.*tokens=Unknown/);
   assert.match(tsv, /slice-blocked.*worker_blocked: missing env var/);
 });
+
+test('validatePlan rejects non-hermetic repo hooks and warns on straggler_risk unless --strict-balance', () => {
+  const hookPlan = {
+    base: 'deadbeef',
+    waves: [{
+      wave: 1,
+      slices: [makeBrief({ slice_id: 'bad-hook', check: ['bash', 'tools/check-git.sh'] })],
+    }],
+  };
+  const hookRes = validatePlan(hookPlan);
+  assert.equal(hookRes.ok, false);
+  assert.match(hookRes.errors.join('\n'), /non_hermetic_check/);
+
+  const heavyPlan = {
+    base: 'deadbeef',
+    waves: [{
+      wave: 1,
+      slices: [
+        makeBrief({
+          slice_id: 'ui-monolith',
+          writable: ['a.tsx', 'b.tsx', 'c.tsx', 'd.tsx', 'e.tsx', 'f.css'],
+          estimated_lines: 1629,
+        }),
+      ],
+    }],
+  };
+  const softRes = validatePlan(heavyPlan);
+  assert.equal(softRes.ok, true);
+  assert.equal(softRes.warnings.length, 1);
+  assert.match(softRes.warnings[0], /straggler_risk.*6 writable files.*estimated_lines=1629/);
+
+  const strictRes = validatePlan(heavyPlan, { strictBalance: true });
+  assert.equal(strictRes.ok, false);
+  assert.match(strictRes.errors.join('\n'), /straggler_risk/);
+
+  const prompt = renderWorkerPrompt(makeBrief({ slice_id: 'leaf-check' }), 'deadbeef');
+  assert.match(prompt, /Local Action Check/);
+  assert.match(prompt, /check-git\.sh/);
+  assert.match(prompt, /Never treat temporary `t3\/\*` branch naming as a blocker/);
+});
+
+test('mergeWave computes makespan/straggler telemetry and logs Unknown instead of 0ms', (t) => {
+  const { dir, base } = initRepo(t);
+  const wtFast1 = addWorktree(t, dir, 'worker/fast-1', base);
+  const wtFast2 = addWorktree(t, dir, 'worker/fast-2', base);
+  const wtSlow = addWorktree(t, dir, 'worker/slow', base);
+  const decisionsFile = path.join(os.tmpdir(), `wd-timing-${Date.now()}-${Math.random().toString(16).slice(2)}.tsv`);
+  t.after(() => fs.rmSync(decisionsFile, { force: true }));
+
+  const plan = {
+    base,
+    waves: [{
+      wave: 1,
+      slices: [
+        makeBrief({ slice_id: 'routes', writable: ['src/routes.js'], check: [process.execPath, '-e', 'process.exit(0)'] }),
+        makeBrief({ slice_id: 'tests', writable: ['src/tests.js'], check: [process.execPath, '-e', 'process.exit(0)'] }),
+        makeBrief({ slice_id: 'ui-monolith', writable: ['src/ui.js'], check: [process.execPath, '-e', 'process.exit(0)'] }),
+      ],
+    }],
+  };
+
+  for (const [wt, file] of [[wtFast1, 'src/routes.js'], [wtFast2, 'src/tests.js'], [wtSlow, 'src/ui.js']]) {
+    fs.writeFileSync(path.join(wt, file), 'module.exports = 1;\n');
+    git(wt, 'add', file);
+    git(wt, 'commit', '-m', `feat: add ${file}`);
+  }
+
+  const res = mergeWave({
+    targetRepo: dir,
+    plan,
+    wave: 1,
+    results: [
+      { slice_id: 'routes', repo: wtFast1, model: 'codex/gpt-6.2-sol/high', attempt: 1, status: 'done', duration_ms: 137000 },
+      { slice_id: 'tests', repo: wtFast2, model: 'codex/gpt-6.2-sol/low', attempt: 1, status: 'done', duration_ms: 137000 },
+      { slice_id: 'ui-monolith', repo: wtSlow, model: 'codex/gpt-6.2-sol/high', attempt: 1, status: 'done', duration_ms: 571000 },
+    ],
+    decisionsPath: decisionsFile,
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.makespan_ms, 571000);
+  assert.equal(res.median_duration_ms, 137000);
+  assert.equal(res.straggler_ratio, 4.17);
+  assert.deepEqual(res.stragglers, ['ui-monolith']);
+
+  const zeroDecisions = path.join(os.tmpdir(), `wd-zero-${Date.now()}-${Math.random().toString(16).slice(2)}.tsv`);
+  t.after(() => fs.rmSync(zeroDecisions, { force: true }));
+  const zeroRes = mergeWave({
+    targetRepo: dir,
+    plan: { base, waves: [{ wave: 1, slices: [makeBrief({ slice_id: 'zero-dur', writable: ['src/z.js'] })] }] },
+    wave: 1,
+    results: [{ slice_id: 'zero-dur', repo: null, model: 'test/m', attempt: 1, status: 'blocked', blocker: 'x', duration_ms: 0 }],
+    decisionsPath: zeroDecisions,
+  });
+  assert.equal(zeroRes.makespan_ms, null);
+  assert.match(fs.readFileSync(zeroDecisions, 'utf8'), /duration=Unknown/);
+});

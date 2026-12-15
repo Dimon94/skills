@@ -9,20 +9,21 @@
 //   POS: Deterministic fail-close contract script for Architect / Editor Split
 //   TEST: node --test skills/worker-dispatch/tests/gate.test.js
 // L4
-//   IN: validate-plan (--plan <path|-> [--repo <dir>] [--start-base <sha>] [--max-direct-files <n>] [--max-direct-lines <n>]),
+//   IN: validate-plan (--plan <path|-> [--repo <dir>] [--start-base <sha>] [--max-direct-files <n>] [--max-direct-lines <n>] [--max-slice-files <n>] [--max-slice-lines <n>] [--strict-balance]),
 //       render-prompt (--plan <path|-> (--slice <id> | --wave <n>)),
 //       verify-slice (--repo <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>) [--timeout-ms <ms>]),
 //       merge-slice (--target <dir> --source <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>) [--timeout-ms <ms>]),
 //       merge-wave (--target <dir> --plan <path|-> --wave <n> --results <path|-> [--base <sha>] [--decisions <tsv>] [--timeout-ms <ms>])
-//   OUT: { ok, ... } JSON; merge-slice/merge-wave leave target untouched on verify failure or conflict
-//   INVARIANT: Same-wave writable sets are disjoint; Architect direct edits stay within budget; any file outside writable fails close
-//   FAIL: invalid_brief, architect_over_scaffolding, dirty_worktree, base_mismatch, no_commit, empty_diff, scope_drift,
+//   OUT: { ok, ... } JSON; validate-plan includes warnings[] for straggler_risk; merge-wave includes makespan_ms, median_duration_ms, straggler_ratio, stragglers; merge-slice/merge-wave leave target untouched on verify failure or conflict
+//   INVARIANT: Same-wave writable sets are disjoint; Architect direct edits stay within budget; leaf brief.check never runs repo-wide branch/governance hooks; any file outside writable fails close
+//   FAIL: invalid_brief, non_hermetic_check, straggler_risk (with --strict-balance), architect_over_scaffolding, dirty_worktree, base_mismatch, no_commit, empty_diff, scope_drift,
 //         check_failed, dirty_target, target_base_mismatch, fetch_failed, merge_conflict, missing_result,
 //         worker_blocked, worker_failed, invalid_repo -> exit 1
 //   TEST: node --test skills/worker-dispatch/tests/gate.test.js
 // L5
 //   PARAM: --timeout-ms positive integer ms (default 120000); --max-direct-files non-negative int (default 3);
-//          --max-direct-lines non-negative int (default 250); git/check buffers capped at 1 MiB; tails capped at 1200 chars
+//          --max-direct-lines non-negative int (default 250); --max-slice-files positive int (default 4);
+//          --max-slice-lines positive int (default 500); git/check buffers capped at 1 MiB; tails capped at 1200 chars
 // ==========================================================================
 
 const fs = require('node:fs');
@@ -32,9 +33,12 @@ const { spawnSync } = require('node:child_process');
 const SLUG_RE = /^[a-z0-9][a-z0-9._-]*$/;
 const TASK_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const GLOB_RE = /[*?[\]{}]/;
+const REPO_POLICY_HOOK_RE = /(?:^|[\s/\\])(?:check-git|check-branch|check-governance|check-structure)(?:\.[a-z0-9]+)?(?:\b|$)/i;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_DIRECT_FILES = 3;
 const DEFAULT_MAX_DIRECT_LINES = 250;
+const DEFAULT_MAX_SLICE_FILES = 4;
+const DEFAULT_MAX_SLICE_LINES = 500;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const TAIL_CHARS = 1200;
 
@@ -124,6 +128,20 @@ function validateBrief(brief) {
   const steps = validateStringList(brief.steps, 'steps', { allowEmpty: false });
   const forbidden = validateStringList(brief.forbidden, 'forbidden', { allowEmpty: false });
   const check = validateStringList(brief.check, 'check', { allowEmpty: false });
+  if (check.errors.length === 0) {
+    const joinedCheck = check.values.join(' ');
+    if (REPO_POLICY_HOOK_RE.test(joinedCheck)) {
+      errors.push(`check: non_hermetic_check "${joinedCheck}" invokes a repo-wide branch/governance hook; run Local Action Checks in worker slices and Integration Gates centrally after merge-wave`);
+    }
+  }
+  let estimatedLines = null;
+  if (brief.estimated_lines !== undefined && brief.estimated_lines !== null) {
+    if (!Number.isInteger(brief.estimated_lines) || brief.estimated_lines <= 0) {
+      errors.push('estimated_lines: must be a positive integer when provided');
+    } else {
+      estimatedLines = brief.estimated_lines;
+    }
+  }
 
   errors.push(...writable.errors, ...readFirst.errors, ...steps.errors, ...forbidden.errors, ...check.errors);
   return {
@@ -140,6 +158,7 @@ function validateBrief(brief) {
         forbidden: forbidden.values,
         check: check.values,
         expected: brief.expected.trim(),
+        ...(estimatedLines !== null ? { estimated_lines: estimatedLines } : {}),
       }
       : null,
   };
@@ -234,10 +253,11 @@ function checkArchitectBudget(repo, startBase, resolvedBase, maxDirectFiles, max
   };
 }
 
-function validateWave(wave, waveIndex, seenSlices, priorWritable, repo, resolvedBase) {
+function validateWave(wave, waveIndex, seenSlices, priorWritable, repo, resolvedBase, balanceOpts) {
   const errors = [];
+  const warnings = [];
   if (!wave || typeof wave !== 'object' || !Array.isArray(wave.slices) || wave.slices.length === 0) {
-    return { errors: [`waves[${waveIndex}]: must contain a non-empty slices array`], wave: null, writable: [] };
+    return { errors: [`waves[${waveIndex}]: must contain a non-empty slices array`], warnings, wave: null, writable: [] };
   }
   const owners = new Map();
   const waveSlices = [];
@@ -269,9 +289,19 @@ function validateWave(wave, waveIndex, seenSlices, priorWritable, repo, resolved
         }
       }
     }
+    const overFiles = slice.writable.length > balanceOpts.maxSliceFiles;
+    const overLines = slice.estimated_lines !== undefined && slice.estimated_lines > balanceOpts.maxSliceLines;
+    if (overFiles || overLines) {
+      const reasons = [];
+      if (overFiles) reasons.push(`${slice.writable.length} writable files (target <= ${balanceOpts.maxSliceFiles})`);
+      if (overLines) reasons.push(`estimated_lines=${slice.estimated_lines} (target <= ${balanceOpts.maxSliceLines})`);
+      const msg = `waves[${waveIndex}].slices[${s}] (${slice.slice_id}): straggler_risk: ${reasons.join(', ')}; split along stable seams if high complexity or confirm low-complexity boilerplate/assets`;
+      if (balanceOpts.strictBalance) errors.push(msg);
+      else warnings.push(msg);
+    }
     waveSlices.push(slice);
   }
-  return { errors, wave: { wave: wave.wave ?? waveIndex + 1, slices: waveSlices }, writable: waveWritable };
+  return { errors, warnings, wave: { wave: wave.wave ?? waveIndex + 1, slices: waveSlices }, writable: waveWritable };
 }
 
 function validatePlan(plan, {
@@ -279,10 +309,14 @@ function validatePlan(plan, {
   startBase,
   maxDirectFiles = DEFAULT_MAX_DIRECT_FILES,
   maxDirectLines = DEFAULT_MAX_DIRECT_LINES,
+  maxSliceFiles = DEFAULT_MAX_SLICE_FILES,
+  maxSliceLines = DEFAULT_MAX_SLICE_LINES,
+  strictBalance = false,
 } = {}) {
   const errors = [];
+  const warnings = [];
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
-    return { ok: false, errors: ['plan: must be a JSON object'] };
+    return { ok: false, errors: ['plan: must be a JSON object'], warnings };
   }
   if (typeof plan.base !== 'string' || !plan.base.trim() || /\s/.test(plan.base)) {
     errors.push('base: must be a non-empty git commit SHA or ref without whitespace');
@@ -310,10 +344,12 @@ function validatePlan(plan, {
   const seenSlices = new Set();
   const priorWritable = new Set();
   const normalizedWaves = [];
+  const balanceOpts = { maxSliceFiles, maxSliceLines, strictBalance };
   if (Array.isArray(plan.waves)) {
     for (let w = 0; w < plan.waves.length; w += 1) {
-      const res = validateWave(plan.waves[w], w, seenSlices, priorWritable, repo, resolvedBase);
+      const res = validateWave(plan.waves[w], w, seenSlices, priorWritable, repo, resolvedBase, balanceOpts);
       errors.push(...res.errors);
+      warnings.push(...res.warnings);
       if (res.wave) normalizedWaves.push(res.wave);
       for (const file of res.writable) priorWritable.add(file);
     }
@@ -325,6 +361,7 @@ function validatePlan(plan, {
     wave_count: normalizedWaves.length,
     slice_count: seenSlices.size,
     ...(architectBudget ? { architect_budget: architectBudget } : {}),
+    warnings,
     errors,
   };
 }
@@ -617,6 +654,7 @@ function renderWorkerPrompt(brief, base) {
     `- You are already in an isolated worktree branched from \`${base}\`. Work in place; do not create another worktree or branch.`,
     '- You are a leaf executor; complete this slice independently without spawning subagents.',
     '- Edit ONLY files listed under `Writable Files`. Touching any other file fails the automated merge gate.',
+    '- Your verification boundary is a **Local Action Check** inside this temporary `t3/*` worktree: run ONLY the `Acceptance Check` command below and commit your `Writable Files`. Do NOT run repository-wide Integration Gates or branch-name hooks (such as `check-git.sh`, governance, or full-repo structure checks); the Architect runs those centrally on the task branch after merging.',
     '',
     `## Slice: \`${s.slice_id}\``,
     `- Base commit: \`${base}\``,
@@ -640,7 +678,7 @@ function renderWorkerPrompt(brief, base) {
     `Expected: ${s.expected}`,
     '',
     '## Mandatory Handback Contract',
-    '1. If blocked by a missing decision, missing dependency, or unmet prerequisite, STOP without guessing or editing outside `Writable Files`, and return `status: blocked` with the exact blocker.',
+    '1. If blocked by a missing decision, missing dependency, or unmet prerequisite, STOP without guessing or editing outside `Writable Files`, and return `status: blocked` with the exact blocker. Never treat temporary `t3/*` branch naming as a blocker.',
     '2. On success, ensure `git status --short` has no untracked junk or edits outside `Writable Files`, then commit authorized changes (`git add <writable files> && git commit -m "feat(<slice_id>): ..."`).',
     '3. Always end your reply with this exact fenced JSON block (even when blocked or failed):',
     '```json',
@@ -667,6 +705,25 @@ function appendDecisionRow(decisionsPath, { slice, decision, status, reason, evi
   fs.appendFileSync(decisionsPath, `${line}\n`, 'utf8');
 }
 
+function computeWaveTiming(entries) {
+  const valid = entries.filter((e) => Number.isFinite(e.duration_ms) && e.duration_ms > 0);
+  if (valid.length === 0) {
+    return { makespan_ms: null, median_duration_ms: null, straggler_ratio: null, stragglers: [] };
+  }
+  const sorted = [...valid].sort((a, b) => a.duration_ms - b.duration_ms);
+  const makespanMs = Math.round(sorted[sorted.length - 1].duration_ms);
+  const mid = Math.floor(sorted.length / 2);
+  const medianMs = sorted.length % 2 === 1
+    ? Math.round(sorted[mid].duration_ms)
+    : Math.round((sorted[mid - 1].duration_ms + sorted[mid].duration_ms) / 2);
+  if (valid.length < 2 || medianMs <= 0) {
+    return { makespan_ms: makespanMs, median_duration_ms: medianMs, straggler_ratio: null, stragglers: [] };
+  }
+  const ratio = Number((makespanMs / medianMs).toFixed(2));
+  const stragglers = sorted.filter((e) => e.duration_ms >= medianMs * 2).map((e) => e.slice_id);
+  return { makespan_ms: makespanMs, median_duration_ms: medianMs, straggler_ratio: ratio, stragglers };
+}
+
 function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_TIMEOUT_MS, decisionsPath }) {
   const planCheck = validatePlan(plan);
   if (!planCheck.ok) {
@@ -683,6 +740,7 @@ function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_
   const effectiveBase = base || plan.base;
   const merged = [];
   const failed = [];
+  const timingEntries = [];
   let firstPassCount = 0;
 
   for (const slice of waveEntry.slices) {
@@ -690,8 +748,12 @@ function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_
     const attempt = Number.isInteger(res?.attempt) && res.attempt > 0 ? res.attempt : 1;
     const modelTag = res?.model || 'Unknown';
     const taskTag = res?.task_type || slice.task_type;
-    const durTag = Number.isFinite(res?.duration_ms) ? `${Math.round(res.duration_ms)}ms` : 'Unknown';
+    const validDurationMs = Number.isFinite(res?.duration_ms) && res.duration_ms > 0 ? Math.round(res.duration_ms) : null;
+    const durTag = validDurationMs !== null ? `${validDurationMs}ms` : 'Unknown';
     const tokTag = res?.tokens !== undefined && res?.tokens !== null ? String(res.tokens) : 'Unknown';
+    if (validDurationMs !== null) {
+      timingEntries.push({ slice_id: slice.slice_id, duration_ms: validDurationMs });
+    }
 
     if (!res) {
       const failItem = { slice_id: slice.slice_id, attempt, violations: [{ kind: 'missing_result', detail: 'no worker result provided for slice' }] };
@@ -768,6 +830,7 @@ function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_
   }
 
   const total = waveEntry.slices.length;
+  const timing = computeWaveTiming(timingEntries);
   return {
     ok: failed.length === 0,
     wave,
@@ -777,6 +840,7 @@ function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_
     failed_count: failed.length,
     first_pass_count: firstPassCount,
     first_pass_rate: total > 0 ? Number((firstPassCount / total).toFixed(4)) : 0,
+    ...timing,
     merged,
     failed,
   };
@@ -812,6 +876,9 @@ function runCli(argv) {
       startBase: typeof flags['start-base'] === 'string' ? flags['start-base'] : undefined,
       maxDirectFiles: parseNonNegativeInt(flags['max-direct-files'], '--max-direct-files', DEFAULT_MAX_DIRECT_FILES),
       maxDirectLines: parseNonNegativeInt(flags['max-direct-lines'], '--max-direct-lines', DEFAULT_MAX_DIRECT_LINES),
+      maxSliceFiles: flags['max-slice-files'] !== undefined ? parsePositiveInt(flags['max-slice-files'], '--max-slice-files') : DEFAULT_MAX_SLICE_FILES,
+      maxSliceLines: flags['max-slice-lines'] !== undefined ? parsePositiveInt(flags['max-slice-lines'], '--max-slice-lines') : DEFAULT_MAX_SLICE_LINES,
+      strictBalance: Boolean(flags['strict-balance']),
     });
     return { exitCode: out.ok ? 0 : 1, output: out };
   }

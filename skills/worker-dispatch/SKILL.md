@@ -27,14 +27,17 @@ Done when: you have chosen script, direct edit, or worker dispatch and stated th
 4. **Zero-Direct-Code Default (Hard Architect Budget)**:
    - Default to **0 files edited by the Architect before Wave 1** (`base = start_base`). Put SQL migrations, shared types/contracts, module stubs, test fixtures, smoke/unit tests, site configs, and static assets into disjoint **Wave 1** slices executed by workers.
    - Only when a tiny shared declaration or wiring file is strictly required to unblock parallel Wave 1 slices may the Architect commit directly before Wave 1, strictly capped at **≤ 3 files and ≤ 250 added lines** (`start_base..base`). Never directly author module bodies, fixtures, tests, configs, or assets as "scaffolding".
-5. Partition work into the **minimum number of ordered Waves** satisfying **Write-Set Disjointness**:
+5. Partition work into the **minimum number of ordered Waves** satisfying **Write-Set Disjointness** and **Balanced Slicing (Prevent Wave Stragglers)**:
    - Every slice in the same wave must own a strictly disjoint set of exact repo-relative files in `writable` (no globs, no directory prefixes).
+   - **Seam-First, Cohesion-Preserving Split**: partition along stable interfaces, props, or style-token seams so each slice's **Working Set** stays cohesive; never split tightly coupled state purely to satisfy a line cap (avoid Over-Partitioning).
+   - **LPT Straggler Prevention**: because `gate merge-wave` is a strict Barrier Synchronization point, identify the heaviest Critical Path work first (e.g., large UI component trees, long stylesheets + stateful interactive containers) and split by responsibility (e.g., tokens/CSS, standalone subcomponents, container wiring) into balanced slices (target ≤ 3–4 files and ~200–500 added lines per slice; avoid >2× duration skew within a wave). Dispatch the heaviest slice first in the wave.
    - **Flatten waves**: once shared contracts are frozen, dispatch implementation slices and test slices in the **same wave** whenever their `writable` files are disjoint; avoid creating a trailing wave for a single small slice.
    - Keep tiny shared wiring files (barrel exports, registries, route tables; ≤ 3 files per wave boundary) for the Architect to edit centrally between waves rather than forcing extra waves.
 6. Write a **single compact `plan.json`** (in scratch outside the repo) containing one **Low-Freedom Brief** per slice per [`references/worker-prompt.md`](references/worker-prompt.md):
-   - **Compact Contract Rule**: specify exact exported signatures, invariants, precedent file paths/symbols, and one fast `check` command—never translate full code into multi-kilobyte prose (aim for ≤ 10 KB per wave).
+   - **Compact Contract Rule**: specify exact exported signatures, invariants, precedent file paths/symbols, and one fast **Local Action Check** (`check`) command—never translate full code into multi-kilobyte prose (aim for ≤ 10 KB per wave). Optional `estimated_lines` lets `gate validate-plan` flag `straggler_risk` warnings before dispatch.
+   - **Local Action Check vs. Integration Gate**: `brief.check` must only test the slice's declared behavior inside its temporary `t3/*` worktree; never put repo-wide branch-name or governance hooks (e.g., `check-git.sh`, `check-governance.py`) into `brief.check` (`gate validate-plan` fails close with `non_hermetic_check`).
    - Do **not** duplicate per-slice `<slice_id>.json` files; `gate.js` reads slices directly from `plan.json` via `--plan <plan.json> --slice <id>` or `--wave <n>`.
-7. Validate the plan mechanically before launching any worker (pass `--start-base` on Wave 1 so `gate.js` fails close on `architect_over_scaffolding` if direct edits exceed 3 files or +250 lines):
+7. Validate the plan mechanically before launching any worker (pass `--start-base` on Wave 1 so `gate.js` fails close on `architect_over_scaffolding` if direct edits exceed 3 files or +250 lines, and review any `straggler_risk` warnings in `warnings[]`):
 
 ```bash
 gate validate-plan --plan /path/to/plan.json --repo <task-worktree> --start-base <start_base>
@@ -59,7 +62,7 @@ Done when: every slice in the current wave has returned its Mandatory Handback J
 
 Wait for **all slices in the current wave** to finish before merging (do not wake up to merge one slice per Architect turn unless a wave has only 1 slice). Process the finished wave in one deterministic batch through `gate merge-wave`:
 
-1. Write the wave's worker outcomes (`[{ slice_id, repo, model, task_type, attempt, status, blocker, duration_ms, tokens }]`; set `tokens: null` when host telemetry is unavailable so it logs `Unknown`) to scratch `wave-results.json`, then run:
+1. Write the wave's worker outcomes (`[{ slice_id, repo, model, task_type, attempt, status, blocker, duration_ms, tokens }]`; pass real observed `duration_ms > 0` or `null` when unavailable—never fake `0`—and `tokens: null` when host telemetry is unavailable so both log `Unknown`) to scratch `wave-results.json`, then run:
 
 ```bash
 gate merge-wave \
@@ -80,7 +83,7 @@ gate merge-wave \
    - **Never reuse a failed, errored, or high-context (≥50% context) worker session** via `t3_thread_send`.
    - **Attempt 1 fails** (`scope_drift`, `check_failed`, `dirty_worktree`, `no_commit`, `merge_conflict`, `worker_blocked`, or `worker_failed`): launch **at most 1** fresh `delegate_task` (0% context) pasting the exact violation/blocker output and tightened instructions—either on the primary model (when the brief had an ambiguity) or `fallbacks[0]` (when the primary model could not follow the brief).
    - **Attempt 2 fails (Circuit Breaker)**: stop retrying, discard the failed worker branch, and implement that single slice directly as the Architect in `<architect-task-worktree>`.
-3. `gate merge-wave --decisions` records `task_type`, model, attempt count, `pass`/`fail`, `duration_ms`, and `tokens` (`Unknown` if unexposed by host) in out-of-repo `decisions.tsv` so First-Pass Acceptance Rate and **Cost per Task** stay auditable.
-4. After all slices in a wave merge (plus at most ≤ 3 tiny central wiring files edited by the Architect—never feature bodies or tests), run the repository's own build, typecheck, and full test suite on `<architect-task-worktree>` before starting the next wave.
+3. `gate merge-wave --decisions` records `task_type`, model, attempt count, `pass`/`fail`, real `duration_ms` (`Unknown` if omitted or `<= 0`), and `tokens` (`Unknown` if unexposed by host) in out-of-repo `decisions.tsv`, and reports `makespan_ms`, `median_duration_ms`, `straggler_ratio`, and `stragglers[]` so First-Pass Acceptance Rate, **Straggler** skew, and **Cost per Task** stay auditable.
+4. After all slices in a wave merge via the **Serialized Merge Queue** (plus at most ≤ 3 tiny central wiring files edited by the Architect—never feature bodies or tests), the Architect centrally runs all repository-wide **Integration Gates** (branch naming checks such as `check-git.sh`, governance/structure checks, typecheck, full build, and full test suite) on `<architect-task-worktree>` before starting the next wave.
 
 Done when: every wave is merged, all central wiring is complete, and the Architect has observed green build/tests on the final clean commit.

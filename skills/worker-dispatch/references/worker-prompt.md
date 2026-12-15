@@ -35,7 +35,8 @@ Store a single `plan.json` in a scratch directory outside the target repository.
             "Do not refactor src/validators/order.js or unrelated modules."
           ],
           "check": ["node", "--test", "tests/validators/user.test.js"],
-          "expected": "All 4 cases pass with exit code 0."
+          "expected": "All 4 cases pass with exit code 0.",
+          "estimated_lines": 120
         }
       ]
     }
@@ -47,10 +48,11 @@ Store a single `plan.json` in a scratch directory outside the target repository.
 
 - Treat prerequisite, contract, schema, and scaffolding tickets (>2 files) as **Wave 1 worker slices** (for example: migration + core types, module stubs, test fixtures + smoke test, site config + static assets as disjoint parallel slices)—do not write them directly in the Architect thread.
 - **Compact Contract Rule**: specify exact exported signatures, error codes, edge cases, and precedent file paths/line ranges; never translate whole source files into multi-kilobyte prose (target ≤ 10 KB per wave in `plan.json`).
+- **Seam-First, Balanced Slicing (Prevent Stragglers)**: partition along stable interfaces, props, or style-token seams so each slice's **Working Set** stays cohesive (avoid Over-Partitioning tightly coupled state), then apply LPT splitting to the heaviest Critical Path work so no single slice dominates wave Makespan (target ≤ 3–4 files and ~200–500 added lines per slice; split large UI stylesheets, standalone subcomponents, and page containers into disjoint parallel slices). Optionally set `estimated_lines` so `gate validate-plan` surfaces `straggler_risk` warnings before dispatch.
 - **Flatten Waves**: place implementation and test slices in the same wave whenever their `writable` files are disjoint and they share a frozen contract; avoid trailing single-slice waves.
 - Specify exact repo-relative file paths in `writable` (no `*` globs, no trailing `/`, no `..`).
 - Name concrete existing precedents in `read_first` (with symbol names or line ranges in `steps`) so the worker copies repo conventions instead of inventing new patterns. Wave 2+ `read_first` entries may reference files created in earlier waves' `writable` lists.
-- Keep `check` fast and slice-scoped; heavy whole-repo builds run centrally in the Architect thread after the wave merges.
+- **Local Action Check vs. Integration Gate**: keep `check` fast, hermetic, and slice-scoped; never invoke repository-wide branch-name or governance hooks (e.g., `check-git.sh`, `check-governance.py`) in `brief.check`—those run centrally in the Architect's **Integration Gate** after `gate merge-wave`.
 
 ## Worker Prompt Template (`gate.js render-prompt`)
 
@@ -63,6 +65,7 @@ You are a leaf executor in an Architect / Editor Split workflow. Follow the Low-
 - You are already in an isolated worktree branched from `<base>`. Work in place; do not create another worktree or branch.
 - You are a leaf executor; complete this slice independently without spawning subagents.
 - Edit ONLY files listed under `Writable Files`. Touching any other file fails the automated merge gate.
+- Your verification boundary is a **Local Action Check** inside this temporary `t3/*` worktree: run ONLY the `Acceptance Check` command below and commit your `Writable Files`. Do NOT run repository-wide Integration Gates or branch-name hooks (such as `check-git.sh`, governance, or full-repo structure checks); the Architect runs those centrally on the task branch after merging.
 
 ## Slice: `<slice_id>`
 - Base commit: `<base>`
@@ -86,7 +89,7 @@ Run this exact command before committing:
 Expected: `<expected>`
 
 ## Mandatory Handback Contract
-1. If blocked by a missing decision, missing dependency, or unmet prerequisite, STOP without guessing or editing outside `Writable Files`, and return `status: blocked` with the exact blocker.
+1. If blocked by a missing decision, missing dependency, or unmet prerequisite, STOP without guessing or editing outside `Writable Files`, and return `status: blocked` with the exact blocker. Never treat temporary `t3/*` branch naming as a blocker.
 2. On success, ensure `git status --short` has no untracked junk or edits outside `Writable Files`, then commit authorized changes (`git add <writable files> && git commit -m "feat(<slice_id>): ..."`).
 3. Always end your reply with this exact fenced JSON block (even when blocked or failed):
 ```json

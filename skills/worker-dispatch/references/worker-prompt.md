@@ -45,8 +45,9 @@ Store `plan.json` and per-slice `<slice_id>.json` in a scratch directory outside
 
 ## Brief Authoring Rules (Architect)
 
+- Treat prerequisite, contract, schema, and scaffolding tickets (>2 files) as **Wave 1 worker slices** (for example: migration + core types, module stubs, test fixtures + smoke test, site config + static assets as disjoint parallel slices)—do not write them directly in the Architect thread.
 - Specify exact repo-relative file paths in `writable` (no `*` globs, no trailing `/`, no `..`).
-- Name concrete existing precedents in `read_first` (with symbol names or line ranges in `steps`) so the worker copies repo conventions instead of inventing new patterns.
+- Name concrete existing precedents in `read_first` (with symbol names or line ranges in `steps`) so the worker copies repo conventions instead of inventing new patterns. Wave 2+ `read_first` entries may reference files created in earlier waves' `writable` lists.
 - State exact exported signatures, error codes, and edge cases inside `steps`; leave zero design choices to the worker.
 - Keep `check` fast and slice-scoped; heavy whole-repo builds run centrally in the Architect thread after the wave merges.
 

@@ -9,16 +9,17 @@
 //   POS: Deterministic fail-close contract script for Architect / Editor Split
 //   TEST: node --test skills/worker-dispatch/tests/gate.test.js
 // L4
-//   IN: validate-plan (--plan <path|-> [--repo <dir>]),
+//   IN: validate-plan (--plan <path|-> [--repo <dir>] [--start-base <sha>] [--max-direct-files <n>] [--max-direct-lines <n>]),
 //       verify-slice (--repo <dir> --base <sha> --brief <path|-> [--timeout-ms <ms>]),
 //       merge-slice (--target <dir> --source <dir> --base <sha> --brief <path|-> [--timeout-ms <ms>])
 //   OUT: { ok, ... } JSON; merge-slice leaves target untouched on verify failure or conflict
-//   INVARIANT: Same-wave writable sets are disjoint; any file outside writable fails close
-//   FAIL: invalid_brief, dirty_worktree, base_mismatch, no_commit, empty_diff, scope_drift,
+//   INVARIANT: Same-wave writable sets are disjoint; Architect direct edits stay within budget; any file outside writable fails close
+//   FAIL: invalid_brief, architect_over_scaffolding, dirty_worktree, base_mismatch, no_commit, empty_diff, scope_drift,
 //         check_failed, dirty_target, target_base_mismatch, fetch_failed, merge_conflict, invalid_repo -> exit 1
 //   TEST: node --test skills/worker-dispatch/tests/gate.test.js
 // L5
-//   PARAM: --timeout-ms positive integer milliseconds (default 120000); git/check buffers capped at 1 MiB; stdout_tail/stderr_tail/conflict detail capped at 1200 chars
+//   PARAM: --timeout-ms positive integer ms (default 120000); --max-direct-files non-negative int (default 3);
+//          --max-direct-lines non-negative int (default 250); git/check buffers capped at 1 MiB; tails capped at 1200 chars
 // ==========================================================================
 
 const fs = require('node:fs');
@@ -28,6 +29,8 @@ const SLUG_RE = /^[a-z0-9][a-z0-9._-]*$/;
 const TASK_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const GLOB_RE = /[*?[\]{}]/;
 const DEFAULT_TIMEOUT_MS = 120_000;
+const DEFAULT_MAX_DIRECT_FILES = 3;
+const DEFAULT_MAX_DIRECT_LINES = 250;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const TAIL_CHARS = 1200;
 
@@ -151,13 +154,90 @@ function resolveCommit(repo, ref) {
   return res.stdout.trim();
 }
 
-function validateWave(wave, waveIndex, seenSlices, repo, resolvedBase) {
+function parseNumstatZ(raw) {
+  const entries = [];
+  let idx = 0;
+  while (idx < raw.length) {
+    const nul = raw.indexOf('\0', idx);
+    if (nul === -1) break;
+    const header = raw.slice(idx, nul);
+    idx = nul + 1;
+    if (!header) continue;
+    const tab1 = header.indexOf('\t');
+    const tab2 = header.indexOf('\t', tab1 + 1);
+    if (tab1 === -1 || tab2 === -1) continue;
+    const addedRaw = header.slice(0, tab1);
+    const added = addedRaw === '-' ? 0 : Number.parseInt(addedRaw, 10) || 0;
+    let filePath = header.slice(tab2 + 1);
+    if (filePath === '') {
+      const oldEnd = raw.indexOf('\0', idx);
+      if (oldEnd === -1) break;
+      const newEnd = raw.indexOf('\0', oldEnd + 1);
+      if (newEnd === -1) break;
+      filePath = raw.slice(oldEnd + 1, newEnd);
+      idx = newEnd + 1;
+    }
+    entries.push({ path: filePath, added });
+  }
+  return entries;
+}
+
+function checkArchitectBudget(repo, startBase, resolvedBase, maxDirectFiles, maxDirectLines) {
+  const startSha = resolveCommit(repo, startBase);
+  if (!startSha) {
+    return {
+      ok: false,
+      errors: [`start_base: cannot resolve commit "${startBase}" in ${repo}`],
+      budget: null,
+    };
+  }
+  if (runGit(repo, ['merge-base', '--is-ancestor', startSha, resolvedBase]).status !== 0) {
+    return {
+      ok: false,
+      errors: [`start_base: ${startSha} is not an ancestor of plan.base ${resolvedBase}`],
+      budget: null,
+    };
+  }
+  const diffRes = runGit(repo, ['diff', '--numstat', '-z', `${startSha}..${resolvedBase}`]);
+  if (diffRes.status !== 0) {
+    return {
+      ok: false,
+      errors: [`start_base: git diff failed: ${diffRes.stderr.trim() || 'unknown error'}`],
+      budget: null,
+    };
+  }
+  const entries = parseNumstatZ(diffRes.stdout);
+  const files = entries.map((e) => e.path).sort();
+  const addedLines = entries.reduce((sum, e) => sum + e.added, 0);
+  const errors = [];
+  if (files.length > maxDirectFiles || addedLines > maxDirectLines) {
+    errors.push(
+      `architect_over_scaffolding: direct edits from ${startSha}..${resolvedBase} touched ${files.length} files (+${addedLines} lines), exceeding budget (${maxDirectFiles} files, +${maxDirectLines} lines); move boilerplate/fixtures/tests/configs into Wave 1 worker slices`,
+    );
+  }
+  return {
+    ok: errors.length === 0,
+    errors,
+    budget: {
+      ok: errors.length === 0,
+      start_base: startSha,
+      files_changed: files.length,
+      added_lines: addedLines,
+      max_files: maxDirectFiles,
+      max_lines: maxDirectLines,
+      files,
+    },
+  };
+}
+
+function validateWave(wave, waveIndex, seenSlices, priorWritable, repo, resolvedBase) {
   const errors = [];
   if (!wave || typeof wave !== 'object' || !Array.isArray(wave.slices) || wave.slices.length === 0) {
-    return { errors: [`waves[${waveIndex}]: must contain a non-empty slices array`], wave: null };
+    return { errors: [`waves[${waveIndex}]: must contain a non-empty slices array`], wave: null, writable: [] };
   }
   const owners = new Map();
   const waveSlices = [];
+  const waveWritable = [];
   for (let s = 0; s < wave.slices.length; s += 1) {
     const res = validateBrief(wave.slices[s]);
     if (!res.ok) {
@@ -175,21 +255,27 @@ function validateWave(wave, waveIndex, seenSlices, repo, resolvedBase) {
         errors.push(`waves[${waveIndex}]: write-set conflict on "${file}" between "${owners.get(file)}" and "${slice.slice_id}"`);
       } else {
         owners.set(file, slice.slice_id);
+        waveWritable.push(file);
       }
     }
     if (repo && resolvedBase) {
       for (const rf of slice.read_first) {
-        if (runGit(repo, ['cat-file', '-e', `${resolvedBase}:${rf}`]).status !== 0) {
+        if (!priorWritable.has(rf) && runGit(repo, ['cat-file', '-e', `${resolvedBase}:${rf}`]).status !== 0) {
           errors.push(`waves[${waveIndex}].slices[${s}].read_first: "${rf}" does not exist at ${resolvedBase}`);
         }
       }
     }
     waveSlices.push(slice);
   }
-  return { errors, wave: { wave: wave.wave ?? waveIndex + 1, slices: waveSlices } };
+  return { errors, wave: { wave: wave.wave ?? waveIndex + 1, slices: waveSlices }, writable: waveWritable };
 }
 
-function validatePlan(plan, { repo } = {}) {
+function validatePlan(plan, {
+  repo,
+  startBase,
+  maxDirectFiles = DEFAULT_MAX_DIRECT_FILES,
+  maxDirectLines = DEFAULT_MAX_DIRECT_LINES,
+} = {}) {
   const errors = [];
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
     return { ok: false, errors: ['plan: must be a JSON object'] };
@@ -202,18 +288,30 @@ function validatePlan(plan, { repo } = {}) {
   }
 
   let resolvedBase = null;
+  let architectBudget = null;
+  if (startBase && !repo) {
+    errors.push('start_base: requires --repo <dir>');
+  }
   if (repo && errors.length === 0) {
     resolvedBase = resolveCommit(repo, plan.base);
-    if (!resolvedBase) errors.push(`base: cannot resolve commit "${plan.base}" in ${repo}`);
+    if (!resolvedBase) {
+      errors.push(`base: cannot resolve commit "${plan.base}" in ${repo}`);
+    } else if (startBase) {
+      const budgetRes = checkArchitectBudget(repo, startBase, resolvedBase, maxDirectFiles, maxDirectLines);
+      errors.push(...budgetRes.errors);
+      architectBudget = budgetRes.budget;
+    }
   }
 
   const seenSlices = new Set();
+  const priorWritable = new Set();
   const normalizedWaves = [];
   if (Array.isArray(plan.waves)) {
     for (let w = 0; w < plan.waves.length; w += 1) {
-      const res = validateWave(plan.waves[w], w, seenSlices, repo, resolvedBase);
+      const res = validateWave(plan.waves[w], w, seenSlices, priorWritable, repo, resolvedBase);
       errors.push(...res.errors);
       if (res.wave) normalizedWaves.push(res.wave);
+      for (const file of res.writable) priorWritable.add(file);
     }
   }
 
@@ -222,6 +320,7 @@ function validatePlan(plan, { repo } = {}) {
     base: resolvedBase || plan.base || null,
     wave_count: normalizedWaves.length,
     slice_count: seenSlices.size,
+    ...(architectBudget ? { architect_budget: architectBudget } : {}),
     errors,
   };
 }
@@ -469,6 +568,13 @@ function parseTimeout(raw) {
   return value;
 }
 
+function parseNonNegativeInt(raw, flagName, fallback) {
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) throw new Error(`${flagName} must be a non-negative integer, got "${raw}"`);
+  return value;
+}
+
 function runCli(argv) {
   const { command, flags } = parseFlags(argv);
   if (!command || command === '--help' || command === '-h') {
@@ -479,7 +585,12 @@ function runCli(argv) {
   }
   if (command === 'validate-plan') {
     const plan = readJsonInput(flags.plan);
-    const out = validatePlan(plan, { repo: typeof flags.repo === 'string' ? flags.repo : undefined });
+    const out = validatePlan(plan, {
+      repo: typeof flags.repo === 'string' ? flags.repo : undefined,
+      startBase: typeof flags['start-base'] === 'string' ? flags['start-base'] : undefined,
+      maxDirectFiles: parseNonNegativeInt(flags['max-direct-files'], '--max-direct-files', DEFAULT_MAX_DIRECT_FILES),
+      maxDirectLines: parseNonNegativeInt(flags['max-direct-lines'], '--max-direct-lines', DEFAULT_MAX_DIRECT_LINES),
+    });
     return { exitCode: out.ok ? 0 : 1, output: out };
   }
   if (command === 'verify-slice') {

@@ -221,3 +221,103 @@ test('CLI validate-plan and verify-slice exit 0 on pass and 1 on fail-close viol
   assert.equal(failRes.exitCode, 1);
   assert.equal(failRes.output.ok, false);
 });
+
+test('validatePlan enforces architect_budget via --start-base and blocks architect_over_scaffolding', (t) => {
+  const { dir, base: startBase } = initRepo(t);
+  const planFile = path.join(dir, '.tmp-budget-plan.json');
+  t.after(() => fs.rmSync(planFile, { force: true }));
+
+  const zeroDirect = validatePlan({
+    base: startBase,
+    waves: [{ wave: 1, slices: [makeBrief()] }],
+  }, { repo: dir, startBase });
+  assert.equal(zeroDirect.ok, true);
+  assert.equal(zeroDirect.architect_budget.files_changed, 0);
+  assert.equal(zeroDirect.architect_budget.added_lines, 0);
+
+  fs.writeFileSync(path.join(dir, 'src/types.js'), 'exports.kind = "ok";\n');
+  git(dir, 'add', 'src/types.js');
+  git(dir, 'commit', '-m', 'chore: tiny shared type');
+  const smallBase = git(dir, 'rev-parse', 'HEAD');
+
+  const withinBudget = validatePlan({
+    base: smallBase,
+    waves: [{ wave: 1, slices: [makeBrief()] }],
+  }, { repo: dir, startBase });
+  assert.equal(withinBudget.ok, true);
+  assert.equal(withinBudget.architect_budget.files_changed, 1);
+  assert.equal(withinBudget.architect_budget.added_lines, 1);
+
+  fs.writeFileSync(planFile, JSON.stringify({
+    base: smallBase,
+    waves: [{ wave: 1, slices: [makeBrief()] }],
+  }));
+  const zeroCapFail = runCli(['validate-plan', '--plan', planFile, '--repo', dir, '--start-base', startBase, '--max-direct-files', '0']);
+  assert.equal(zeroCapFail.exitCode, 1);
+  assert.match(zeroCapFail.output.errors.join('\n'), /architect_over_scaffolding/);
+
+  for (const name of ['f2.js', 'f3.js', 'f4.js']) {
+    fs.writeFileSync(path.join(dir, 'src', name), `exports.name = "${name}";\n`);
+  }
+  git(dir, 'add', 'src/f2.js', 'src/f3.js', 'src/f4.js');
+  git(dir, 'commit', '-m', 'feat: over-scaffolding');
+  const bloatedBase = git(dir, 'rev-parse', 'HEAD');
+
+  const tooManyFiles = validatePlan({
+    base: bloatedBase,
+    waves: [{ wave: 1, slices: [makeBrief()] }],
+  }, { repo: dir, startBase });
+  assert.equal(tooManyFiles.ok, false);
+  assert.equal(tooManyFiles.architect_budget.files_changed, 4);
+  assert.match(tooManyFiles.errors.join('\n'), /architect_over_scaffolding/);
+
+  const tooManyLines = validatePlan({
+    base: smallBase,
+    waves: [{ wave: 1, slices: [makeBrief()] }],
+  }, { repo: dir, startBase, maxDirectFiles: 5, maxDirectLines: 0 });
+  assert.equal(tooManyLines.ok, false);
+  assert.match(tooManyLines.errors.join('\n'), /architect_over_scaffolding/);
+});
+
+test('validatePlan allows Wave 2 read_first to reference files created in Wave 1 writable', (t) => {
+  const { dir, base } = initRepo(t);
+  const multiWave = validatePlan({
+    base,
+    waves: [
+      {
+        wave: 1,
+        slices: [makeBrief({ slice_id: 'w1-contracts', writable: ['src/contracts.js'] })],
+      },
+      {
+        wave: 2,
+        slices: [makeBrief({
+          slice_id: 'w2-impl',
+          writable: ['src/impl.js'],
+          read_first: ['src/precedent.js', 'src/contracts.js'],
+        })],
+      },
+    ],
+  }, { repo: dir });
+  assert.equal(multiWave.ok, true);
+  assert.equal(multiWave.wave_count, 2);
+
+  const missingInWave2 = validatePlan({
+    base,
+    waves: [
+      {
+        wave: 1,
+        slices: [makeBrief({ slice_id: 'w1-contracts', writable: ['src/contracts.js'] })],
+      },
+      {
+        wave: 2,
+        slices: [makeBrief({
+          slice_id: 'w2-impl',
+          writable: ['src/impl.js'],
+          read_first: ['src/not-created.js'],
+        })],
+      },
+    ],
+  }, { repo: dir });
+  assert.equal(missingInWave2.ok, false);
+  assert.match(missingInWave2.errors.join('\n'), /does not exist/);
+});

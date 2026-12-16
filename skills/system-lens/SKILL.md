@@ -1,12 +1,12 @@
 ---
 name: system-lens
-description: Pick the systems-thinking lens that fits a complex business situation before analysing it — route to toc-causal (single binding constraint), a Causal Loop Diagram (feedback-dominated), both, or reject outright when neither fits (conflicting stakeholders, crisis, clear or undiagnosable situations). CLD models are checked for loop polarity and frozen into the toc-causal project knowledge base. Use only when the user explicitly invokes /system-lens or $system-lens.
+description: Pick the systems-thinking lens that fits a complex business situation before analysing it — route to toc-causal (single binding constraint), a Causal Loop Diagram (feedback-dominated), both, Soft Systems Methodology (stakeholders disagree on what the problem is but can negotiate), or reject outright (coercion, crisis, clear or undiagnosable situations). Every lens result is then attacked by five Munger-style checklist models (inversion, incentives, second-order effects, base rate, margin of safety) before it is checked and frozen into the toc-causal project knowledge base. Use only when the user explicitly invokes /system-lens or $system-lens.
 disable-model-invocation: true
 ---
 
 # system-lens — Methodology Selection before Systems Analysis
 
-Execute only when explicitly invoked. Decide **which lens** fits before analysing; never force a situation into a lens that does not fit it.
+Execute only when explicitly invoked. Decide **which lens** fits before analysing; never force a situation into a lens that does not fit it. One case gets one lens (Munger's "man with a hammer" warning applies to lenses too), then every lens conclusion goes through the same five **Checklist Models** (step 4) — a latticework used as a pre-flight checklist, not as five parallel analyses.
 
 All commands run through `node <skill_dir>/scripts/cli.mjs`. Do not hand-edit frozen knowledge-base files.
 
@@ -16,11 +16,11 @@ Read the user's original material, then write one sentence of evidence for each 
 
 | Dimension | Values | Ask |
 |---|---|---|
-| `participants` | `unitary` / `pluralist` / `coercive` | Do the people who own the outcome agree on what the problem is and what "better" means? Disagreeing-but-negotiable = `pluralist`; one side imposes = `coercive`. (Jackson & Keys SOSM) |
+| `participants` | `unitary` / `pluralist` / `coercive` / `unknown` | Do the people who own the outcome agree on what the problem is and what "better" means? Disagreeing on what the problem is, with material evidence that they are willing to negotiate (agreed to meet, delegated a decision to them) = `pluralist`; disagreeing with no such evidence = `unknown`; one side imposes and disagreement cannot surface = `coercive`. (Jackson & Keys SOSM) |
 | `domain` | `clear` / `complicated` / `complex` / `chaotic` / `confused` | Is cause–effect obvious (`clear`), knowable by analysis (`complicated`), only visible in retrospect (`complex`), or is the situation out of control right now (`chaotic`)? Cannot tell = `confused`. (Cynefin) |
 | `structure` | `single-constraint` / `feedback` / `both` / `unknown` | Is the pain explained by one binding constraint everything waits on — a resource, a policy, or a missing piece of market information (`single-constraint`), or by a fix/effort that comes back to worsen the problem, often after a delay (`feedback`)? Evidence for both = `both`. No observation that discriminates = `unknown`. |
 
-`structure` must cite an observation from the material, not a guess about what is "probably" going on. When a reject row (R1–R4) already matches, record your best reading of the remaining dimensions; they do not change the result.
+`structure` must cite an observation from the material, not a guess about what is "probably" going on. When a reject row (R1–R5) or the SSM row (R6) already matches, record your best reading of the remaining dimensions; they do not change the result.
 
 ## 2. Route
 
@@ -32,14 +32,16 @@ The Decision Table is first-match, reject rows first:
 
 | Row | When | Result |
 |---|---|---|
-| R1 | participants ≠ unitary | **Reject**: align on the problem first (e.g. SSM root definitions); this skill does not provide that lens |
-| R2 | domain = chaotic | **Reject**: stabilise first, analyse after |
-| R3 | domain = confused | **Reject**: split into sub-problems and route each |
-| R4 | domain = clear | **Reject**: apply the known practice |
-| R5 | structure = unknown | **Reject**: collect one observation that discriminates constraint vs feedback |
-| R6 | single-constraint | `toc` |
-| R7 | feedback | `cld` |
-| R8 | both | `cld` then `toc` |
+| R1 | participants = coercive | **Reject**: power is suppressing disagreement; no analysis lens fixes that (SOSM lists no method for complex-coercive) |
+| R2 | participants = unknown | **Reject**: disagreement without evidence of willingness to negotiate; get that evidence first, then reclassify as `pluralist` |
+| R3 | domain = chaotic | **Reject**: stabilise first, analyse after |
+| R4 | domain = confused | **Reject**: split into sub-problems and route each |
+| R5 | domain = clear | **Reject**: apply the known practice |
+| R6 | participants = pluralist | `ssm` |
+| R7 | structure = unknown | **Reject**: collect one observation that discriminates constraint vs feedback |
+| R8 | single-constraint | `toc` |
+| R9 | feedback | `cld` |
+| R10 | both | `cld` then `toc` |
 
 On **reject**, tell the user the reason and the `next` step in plain language and stop. Do not produce a partial analysis "anyway".
 
@@ -49,20 +51,38 @@ Report the route result's `switchTriggers` to the user: they are the observation
 
 ## 3. Run the selected lens
 
-- **`toc`**: hand over to [toc-causal](../toc-causal/SKILL.md) with the original material. Use the same project slug so both lenses share one knowledge-base project.
-- **`cld`**: follow [CLD rules](references/cld-rules.md) to build `model.json`, then:
+Every lens produces one record file `model.json` with `"lens": "toc" | "cld" | "ssm"`, the `selection` with its evidence, a one-sentence `conclusion`, and the `checklist` from step 4.
+
+- **`toc`**: hand over to [toc-causal](../toc-causal/SKILL.md) with the original material and the same project slug. After toc-causal freezes its epoch, write a thin record `{ "lens": "toc", "tocEpoch": "epoch-NNN", "conclusion": "<constraint + injection>", "selection": …, "checklist": … }`. toc-causal itself is unchanged.
+- **`cld`**: follow [CLD rules](references/cld-rules.md). `check` fails closed: every elementary loop must be declared with the type its link polarities imply (even number of `-` links = R, odd = B). Polarity arithmetic only proves internal consistency; whether each link is causally real stays the analyst's claim carried by its `evidence`.
+- **`both`**: build the CLD first to find which loop drives the symptom, then run toc-causal inside the loop variable the CLD names as the intervention target.
+- **`ssm`**: follow [SSM rules](references/ssm-rules.md). The output is candidate **Accommodations** — changes the parties could all live with — marked `pending-confirmation`. You cannot reach an accommodation on the parties' behalf; only they can confirm it.
 
 ```bash
-node <skill_dir>/scripts/cli.mjs check  <model.json>   # loops, polarity, interventions
-node <skill_dir>/scripts/cli.mjs render <model.json>   # Markdown + mermaid view for the user
-node <skill_dir>/scripts/cli.mjs freeze <project> <model.json> --criteria "<what result would confirm or refute the intervention>"
+node <skill_dir>/scripts/cli.mjs check  <model.json>   # lens structure + conclusion + all five checklist models
+node <skill_dir>/scripts/cli.mjs render <model.json>   # Markdown view for the user
+node <skill_dir>/scripts/cli.mjs freeze <project> <model.json> --criteria "<what result would confirm or refute the conclusion>"
 node <skill_dir>/scripts/cli.mjs list   <project>
 ```
 
-`check` fails closed: every elementary loop in the graph must be declared with the type its link polarities imply (even number of `-` links = R, odd = B). Polarity arithmetic only proves internal consistency; whether each link is causally real is carried by its `evidence` field and stays the analyst's claim.
+Frozen records live at `projects/<project>/lenses/<lens>/epoch-NNN/` in the toc-causal knowledge base and are read-only.
 
-- **`both`**: build the CLD first to find which loop drives the symptom, then run toc-causal inside the loop variable that the CLD names as the intervention target.
+**Reroute after SSM**: do not reroute on your own judgement that the parties "would agree". Only when the user reports that the parties confirmed an accommodation, reclassify with `participants=unitary`, route again, and set `"reroutedFrom": { "epoch": "<ssm epoch>", "confirmation": "<who confirmed which accommodation, when>" }` on the new record.
 
-## 4. Report
+## 4. Attack the conclusion with the Checklist Models
 
-Lead with the selected lens (or the rejection) and its evidence, then the loops or constraint found, then interventions each with leverage level, falsification condition and stop condition. Business effect of any intervention stays `Unknown` until a frozen epoch's criteria are checked against real results.
+Run all five against the `conclusion`, each as a question answered from the material (cite it) or `Unknown`:
+
+| `model` | Question |
+|---|---|
+| `inversion` | What would guarantee failure here — does the conclusion step on any of it? |
+| `incentives` | Who gains or loses from the conclusion, and how would that bend execution? |
+| `second-order` | After the intervention works, what happens next? (CLD: cite existing loops) |
+| `base-rate` | How often do similar attempts succeed (outside view)? |
+| `margin-of-safety` | If the conclusion is wrong, is the loss survivable? |
+
+Each item is `{ "model", "finding", "changesConclusion": true|false }`; when `true`, add `revision` stating how the conclusion changes, and update `conclusion` to the revised one. `check` rejects a record with a missing, duplicate or unknown checklist model. A finding of `Unknown` is allowed; a skipped model is not.
+
+## 5. Report
+
+Lead with the selected lens (or the rejection) and its evidence, then the lens result (constraint, loops, or worldviews and accommodations), then the checklist findings that changed the conclusion, then interventions each with falsification and stop conditions. Business effect stays `Unknown` until a frozen epoch's criteria are checked against real results.

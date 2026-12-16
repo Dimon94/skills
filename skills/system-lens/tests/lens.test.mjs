@@ -1,4 +1,4 @@
-// 行为：判定表分流与拒绝、回路极性、模型校验 fail-close、知识库冻结版本链。
+// 行为：判定表分流与拒绝、回路极性、SSM 结构、Checklist Model 必填、模型校验 fail-close、知识库冻结版本链与引用校验。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -9,15 +9,20 @@ import { checkModel, route } from '../scripts/lib.mjs';
 
 const cli = new URL('../scripts/cli.mjs', import.meta.url).pathname;
 const fixture = new URL('./fixtures/support-outsource.model.json', import.meta.url).pathname;
+const ssmFixture = new URL('./fixtures/store-scheduling.model.json', import.meta.url).pathname;
 const load = () => JSON.parse(readFileSync(fixture, 'utf8'));
+const loadSsm = () => JSON.parse(readFileSync(ssmFixture, 'utf8'));
+const errorsOf = model => checkModel(model).errors.join('\n');
 const sel = (participants, domain, structure) => ({ participants, domain, structure });
 
 test('不适用的局面直接拒绝，且拒绝优先于结构判断', () => {
-  assert.equal(route(sel('pluralist', 'complicated', 'single-constraint')).row, 'R1');
+  assert.equal(route(sel('coercive', 'complicated', 'single-constraint')).row, 'R1');
   assert.equal(route(sel('coercive', 'chaotic', 'feedback')).row, 'R1');
-  assert.equal(route(sel('unitary', 'chaotic', 'feedback')).row, 'R2');
-  assert.equal(route(sel('unitary', 'confused', 'feedback')).row, 'R3');
-  assert.equal(route(sel('unitary', 'clear', 'single-constraint')).row, 'R4');
+  assert.equal(route(sel('unknown', 'complicated', 'feedback')).row, 'R2');
+  assert.equal(route(sel('pluralist', 'chaotic', 'feedback')).row, 'R3');
+  assert.equal(route(sel('unitary', 'chaotic', 'feedback')).row, 'R3');
+  assert.equal(route(sel('unitary', 'confused', 'feedback')).row, 'R4');
+  assert.equal(route(sel('unitary', 'clear', 'single-constraint')).row, 'R5');
   assert.equal(route(sel('unitary', 'complicated', 'unknown')).verdict, 'reject');
 });
 
@@ -27,6 +32,8 @@ test('适用的局面按结构分到 TOC、CLD 或两者，复杂局面只允许
   const both = route(sel('unitary', 'complex', 'both'));
   assert.deepEqual(both.lenses, ['cld', 'toc']);
   assert.equal(both.probeOnly, true);
+  assert.deepEqual(route(sel('pluralist', 'complicated', 'unknown')).lenses, ['ssm']);
+  assert.deepEqual(route(sel('pluralist', 'complex', 'feedback')).lenses, ['ssm']);
   assert.throws(() => route(sel('unitary', 'messy', 'feedback')), /domain 取值非法/);
 });
 
@@ -71,11 +78,80 @@ test('冻结写入知识库，新版本取代旧版本，崩溃残留目录不�
   assert.equal(record.supersedes, 'epoch-001');
   assert.deepEqual(record.route.lenses, ['cld']);
   assert.match(readFileSync(join(dir, 'epoch-003', 'summary.md'), 'utf8'), /取代 `epoch-001`/);
-  assert.deepEqual(run('list', 'support').trim().split('\n').map(l => l.split('\t')[0]), ['epoch-001', 'epoch-003']);
+  assert.deepEqual(run('list', 'support').trim().split('\n').map(l => l.split('\t')[0]), ['cld/epoch-001', 'cld/epoch-003']);
 
   const bad = join(kb, 'bad.json');
   writeFileSync(bad, JSON.stringify({ ...load(), loops: [] }));
   const failed = spawnSync('node', [cli, 'freeze', 'support', bad, '--criteria', 'x'], { env, encoding: 'utf8' });
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /未声明的回路/);
+});
+
+test('Checklist Model 五项缺一、重复或改变结论却不写怎么改时校验失败', () => {
+  const missing = load();
+  missing.checklist = missing.checklist.filter(c => c.model !== 'base-rate');
+  assert.match(errorsOf(missing), /base-rate 未执行/);
+
+  const dup = load();
+  dup.checklist.push(dup.checklist[0]);
+  assert.match(errorsOf(dup), /inversion 重复/);
+
+  const silent = load();
+  delete silent.checklist.find(c => c.changesConclusion).revision;
+  assert.match(errorsOf(silent), /incentives 改变了结论/);
+
+  const noConclusion = loadSsm();
+  delete noConclusion.conclusion;
+  assert.match(errorsOf(noConclusion), /缺少 conclusion/);
+});
+
+test('SSM 参考模型通过校验，候选 Accommodation 不能冒充已确认', () => {
+  assert.deepEqual(checkModel(loadSsm()).errors, []);
+
+  const confirmed = loadSsm();
+  confirmed.accommodations[0].status = 'confirmed';
+  assert.match(errorsOf(confirmed), /pending-confirmation/);
+
+  const single = loadSsm();
+  single.worldviews = single.worldviews.slice(0, 1);
+  assert.match(errorsOf(single), /worldviews 至少需要 2 项/);
+
+  const orphan = loadSsm();
+  orphan.rootDefinitions = orphan.rootDefinitions.filter(r => r.worldview !== 'W3');
+  assert.match(errorsOf(orphan), /世界观 W3 没有根定义/);
+
+  const partial = loadSsm();
+  delete partial.rootDefinitions[0].catwoe.owners;
+  assert.match(errorsOf(partial), /owners/);
+
+  const unitary = loadSsm();
+  unitary.selection.participants = 'unitary';
+  unitary.selection.structure = 'feedback';
+  assert.match(errorsOf(unitary), /不归 SSM/);
+});
+
+test('引用的 TOC 纪元与回流来源必须已冻结', () => {
+  const kb = mkdtempSync(join(tmpdir(), 'system-lens-kb-'));
+  const env = { ...process.env, TOC_KB_ROOT: kb };
+  const freeze = path => spawnSync('node', [cli, 'freeze', 'shop', path, '--criteria', 'x'], { env, encoding: 'utf8' });
+
+  const toc = { ...load(), lens: 'toc', tocEpoch: 'epoch-001',
+    selection: { ...load().selection, structure: 'single-constraint' } };
+  for (const k of ['nodes', 'links', 'loops', 'interventions']) delete toc[k];
+  const tocPath = join(kb, 'toc.json');
+  writeFileSync(tocPath, JSON.stringify(toc));
+  assert.deepEqual(checkModel(toc).errors, []);
+  assert.match(freeze(tocPath).stderr, /toc-causal 纪元不存在/);
+
+  assert.equal(freeze(ssmFixture).status, 0);
+  const rerouted = { ...load(), reroutedFrom: { epoch: 'epoch-002', confirmation: '三方 12-20 会上确认 A1' } };
+  const reroutedPath = join(kb, 'rerouted.json');
+  writeFileSync(reroutedPath, JSON.stringify(rerouted));
+  assert.match(freeze(reroutedPath).stderr, /SSM 版本不存在：epoch-002/);
+  rerouted.reroutedFrom.epoch = 'epoch-001';
+  writeFileSync(reroutedPath, JSON.stringify(rerouted));
+  assert.equal(freeze(reroutedPath).status, 0);
+
+  const listed = execFileSync('node', [cli, 'list', 'shop'], { env, encoding: 'utf8' });
+  assert.deepEqual(listed.trim().split('\n').map(l => l.split('\t')[0]), ['cld/epoch-001', 'ssm/epoch-001']);
 });

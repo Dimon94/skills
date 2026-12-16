@@ -1,4 +1,5 @@
 {
+  "lens": "cld",
   "title": "客服响应越救越慢",
   "goal": "把客服响应时间降回 2 小时",
   "selection": {
@@ -12,21 +13,79 @@
     }
   },
   "variables": [
-    { "id": "backlog", "label": "工单积压" },
-    { "id": "outsourced", "label": "外包客服人数" },
-    { "id": "accuracy", "label": "回答准确率" },
-    { "id": "repeats", "label": "重复咨询量" }
+    {
+      "id": "backlog",
+      "label": "工单积压"
+    },
+    {
+      "id": "outsourced",
+      "label": "外包客服人数"
+    },
+    {
+      "id": "accuracy",
+      "label": "回答准确率"
+    },
+    {
+      "id": "repeats",
+      "label": "重复咨询量"
+    }
   ],
   "links": [
-    { "from": "backlog", "to": "outsourced", "polarity": "+", "evidence": "每次积压一高就加外包" },
-    { "from": "outsourced", "to": "backlog", "polarity": "-", "evidence": "积压当周会下降" },
-    { "from": "outsourced", "to": "accuracy", "polarity": "-", "evidence": "外包不熟悉产品，回答常常不准确" },
-    { "from": "accuracy", "to": "repeats", "polarity": "-", "delay": true, "evidence": "得不到解决会再次来问，一两周后重复咨询增多" },
-    { "from": "repeats", "to": "backlog", "polarity": "+", "evidence": "工单总量反而更高" }
+    {
+      "from": "backlog",
+      "to": "outsourced",
+      "polarity": "+",
+      "evidence": "每次积压一高就加外包"
+    },
+    {
+      "from": "outsourced",
+      "to": "backlog",
+      "polarity": "-",
+      "evidence": "积压当周会下降"
+    },
+    {
+      "from": "outsourced",
+      "to": "accuracy",
+      "polarity": "-",
+      "evidence": "外包不熟悉产品，回答常常不准确"
+    },
+    {
+      "from": "accuracy",
+      "to": "repeats",
+      "polarity": "-",
+      "delay": true,
+      "evidence": "得不到解决会再次来问，一两周后重复咨询增多"
+    },
+    {
+      "from": "repeats",
+      "to": "backlog",
+      "polarity": "+",
+      "evidence": "工单总量反而更高"
+    }
   ],
   "loops": [
-    { "id": "B1", "name": "加外包压积压", "type": "B", "path": ["backlog", "outsourced"], "archetype": "Fixes that Fail" },
-    { "id": "R1", "name": "外包错答制造回流", "type": "R", "path": ["backlog", "outsourced", "accuracy", "repeats"], "archetype": "Fixes that Fail" }
+    {
+      "id": "B1",
+      "name": "加外包压积压",
+      "type": "B",
+      "path": [
+        "backlog",
+        "outsourced"
+      ],
+      "archetype": "Fixes that Fail"
+    },
+    {
+      "id": "R1",
+      "name": "外包错答制造回流",
+      "type": "R",
+      "path": [
+        "backlog",
+        "outsourced",
+        "accuracy",
+        "repeats"
+      ],
+      "archetype": "Fixes that Fail"
+    }
   ],
   "interventions": [
     {
@@ -36,6 +95,35 @@
       "action": "外包回答前接入标准答案库，错答由老客服回填答案库",
       "falsifiedIf": "四周内外包回答准确率提升但重复咨询量没有下降",
       "stopWhen": "重复咨询量回到加外包前水平，或四周后无变化"
+    }
+  ],
+  "conclusion": "在外包回答前接入标准答案库，切断错答制造的回流（I1）",
+  "checklist": [
+    {
+      "model": "inversion",
+      "finding": "保证失败的做法是继续加外包且不管回答质量，I1 正好反着做",
+      "changesConclusion": false
+    },
+    {
+      "model": "incentives",
+      "finding": "外包按工单条数结算，重复咨询对供应商有利，供应商没有动力用答案库降重复",
+      "changesConclusion": true,
+      "revision": "I1 同时把外包结算改为按一次解决率计费，否则答案库会被消极执行"
+    },
+    {
+      "model": "second-order",
+      "finding": "答案库接入后老客服要回填答案，短期内他们的工单处理会更慢（R1 回路的延迟）",
+      "changesConclusion": false
+    },
+    {
+      "model": "base-rate",
+      "finding": "同类公司接入知识库后重复咨询的下降幅度没有可查数据，Unknown",
+      "changesConclusion": false
+    },
+    {
+      "model": "margin-of-safety",
+      "finding": "答案库是增量改动，四周无效可撤回，损失可承受",
+      "changesConclusion": false
     }
   ]
 }

@@ -6,6 +6,7 @@ Causal Loop Diagram conventions follow Sterman, *Business Dynamics* (2000), ch. 
 
 ```json
 {
+  "lens": "cld",
   "title": "…",
   "goal": "…",
   "selection": {
@@ -15,7 +16,9 @@ Causal Loop Diagram conventions follow Sterman, *Business Dynamics* (2000), ch. 
   "variables": [{ "id": "backlog", "label": "Ticket backlog" }],
   "links": [{ "from": "backlog", "to": "outsourced", "polarity": "+", "delay": false, "evidence": "…" }],
   "loops": [{ "id": "B1", "name": "…", "type": "B", "path": ["backlog", "outsourced"], "archetype": "Fixes that Fail" }],
-  "interventions": [{ "id": "I1", "target": "R1", "leverage": 6, "action": "…", "falsifiedIf": "…", "stopWhen": "…" }]
+  "interventions": [{ "id": "I1", "target": "R1", "leverage": 6, "action": "…", "falsifiedIf": "…", "stopWhen": "…" }],
+  "conclusion": "Top intervention point, one sentence",
+  "checklist": []
 }
 ```
 

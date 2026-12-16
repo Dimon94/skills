@@ -109,7 +109,10 @@
 - **LLM Cascade**：按成本与能力阶梯调度模型的策略；满足盈亏平衡门槛时优先派低成本执行模型，有界重试或切换 `fallbacks` 仍失败时熔断升级回强模型接管。
 - **Straggler**：同一并行 **Wave** 中耗时显著高于其余切片、迫使整波在批合入栅栏前原地等待的拖尾慢切片。
 - **Local Action Check vs. Integration Gate**：将叶执行单元的局部校验（只验证当前切片声明的输入与行为，不依赖外层分支名或整仓状态）与集成边界的仓库级门禁（分支规范、治理、结构与全量构建）显式分层。
-- **Methodology Selection**：分析复杂局面前，按参与方、局面类型和问题结构选定思维框架（TOC、CLD 或两者），不适用时直接拒绝；由 `system-lens` 的判定表执行。
+- **Methodology Selection**：分析复杂局面前，按参与方、局面类型和问题结构选定一个 **Lens**（TOC、CLD、两者或 SSM），不适用时直接拒绝；由 `system-lens` 的判定表执行。
+- **Lens**：`system-lens` 里搭建案例结构的主框架（TOC、CLD、SSM），每案只选一个（`both` 时 CLD 后接 TOC）。
+- **Checklist Model**：Lens 产出主结论后逐项拿来证伪它的跨学科模型（反演、激励、二阶效应、基础比率、安全边际）。
+- **Accommodation**：SSM 产出的候选变更，几方世界观都能接受；只能由各方本人确认，模型产出时一律待确认。
 - **Intervention Point**：CLD 模型里选定的干预目标（变量或回路），带 Meadows 杠杆等级、证伪条件与停止条件。
 
 ## 词条详情
@@ -475,12 +478,24 @@
 : _Avoid_: 双写一阵子、过渡兼容（无删除终点时）。
 
 **Methodology Selection**
-: 分析复杂局面前先判定用哪种思维框架。`system-lens` 按三个维度（参与方 unitary/pluralist/coercive，取自 Jackson & Keys SOSM；局面 clear/complicated/complex/chaotic/confused，取自 Cynefin；问题结构 single-constraint/feedback/both/unknown）查 **Decision Table**，拒绝行在前、首条命中：参与方不一致、局面失控、局面不明、因果已明确或结构证据不足时直接拒绝，其余分到 TOC（`toc-causal`）、CLD 或两者。选定结果连同切换条件一起报告；它只决定用哪个框架，不替代框架本身的分析。
+: 分析复杂局面前先判定用哪种思维框架。`system-lens` 按三个维度（参与方 unitary/pluralist/coercive 取自 Jackson & Keys SOSM，另加 unknown 表示有分歧但无协商证据；局面 clear/complicated/complex/chaotic/confused，取自 Cynefin；问题结构 single-constraint/feedback/both/unknown）查 **Decision Table**，拒绝行在前、首条命中：一方压制分歧（coercive）、局面失控、局面不明或因果已明确时直接拒绝；参与方对问题认识不同且有愿意协商的证据（pluralist）分到 SSM，没有该证据（unknown）拒绝；其余在结构证据不足时拒绝，否则分到 TOC（`toc-causal`）、CLD 或两者。选定结果连同切换条件一起报告；它只决定用哪个框架，不替代框架本身的分析。
 : _Avoid_: 框架路由（口语可用，不作术语）、元方法、多维模型思考。
 
 **Intervention Point**
 : CLD 模型中 `interventions[]` 的一项：`target` 指向一个变量或回路，`leverage` 取 Meadows 杠杆列表 12（参数）到 1（超越范式）的位置，必带 `falsifiedIf`（时间窗内能推翻回路推理的可观察结果）与 `stopWhen`。10–12 级必须写 `leverageWhy`。与 TOC 的 Injection 区分：Injection 打破冲突云的假设，Intervention Point 改变回路的强度、延迟、信息流或规则。
 : _Avoid_: 杠杆点（指 Meadows 列表本身时用 Leverage Points）、抓手、发力点。
+
+**Lens**
+: `system-lens` 中负责搭建案例结构的主框架，当前为 TOC（委托 `toc-causal`）、CLD 与 SSM。每案由 **Methodology Selection** 选定一个（`both` 为 CLD 后接 TOC 的固定组合），产出一句主结论 `conclusion` 供 **Checklist Model** 证伪。与 **Checklist Model** 区分：Lens 决定案例怎么建模，Checklist Model 只检查结论，不建模。
+: _Avoid_: 思维框架（泛指，会把 TOC 与反演混为一谈）、视角、方法论（泛指）。
+
+**Checklist Model**
+: 来自芒格“多元思维模型格栅”的启发，在 `system-lens` 中落地为固定清单：`inversion`、`incentives`、`second-order`、`base-rate`、`margin-of-safety`。每个 Lens 记录必须逐项给出 `finding` 与 `changesConclusion`，改变结论时写 `revision`；缺项、重复或未知项由 `check` 拒绝。清单形式是本仓的落地选择，不是芒格原话。
+: _Avoid_: 思维模型（泛指）、栅栏、心智模型。
+
+**Accommodation**
+: SSM（Checkland）中让持不同世界观的参与方都能接受并行动的变更，不要求达成共识。`system-lens` 中记录接受方、反对方与 `status: pending-confirmation`；模型不能把候选写成已确认。用户报告各方确认后，才能以 unitary 重新做 **Methodology Selection**，新记录用 `reroutedFrom` 指回该 SSM 版本。
+: _Avoid_: 共识、方案（泛指）、妥协。
 
 ## 待确认词汇
 

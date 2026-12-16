@@ -1,27 +1,97 @@
 {
-  "source": "标签在跑 system-lens 之前写定；CLD 案例的 plantedLoops 按 Senge《第五项修炼》系统基模预埋，类型按回路内负向连线个数的奇偶判定。",
+  "source": "标签在跑 system-lens 之前写定；CLD 案例的 plantedLoops 按 Senge《第五项修炼》系统基模预埋，类型按回路内负向连线个数的奇偶判定。 plantedChecklist 是只有 Checklist Model 能抓到的问题（Lens 结构分析不会产出它），在跑 system-lens 之前写定。ssm-pluralist-direction 原名 reject-pluralist-direction、原标签 R1 拒绝，随判定表拆分 R1（pluralist→SSM、coercive→拒绝）改为路由 SSM。 用户 2026-12-15 决定：各方说法不一但没有愿意协商的证据时拒绝（R2）；ssm-pluralist-direction 材料没有协商证据，标签改为 R2 拒绝，并更名 reject-unwilling-direction；行号随之后移。",
   "cases": {
-    "toc-video-selection": { "verdict": "route", "lenses": ["toc"] },
-    "toc-review-queue": { "verdict": "route", "lenses": ["toc"] },
+    "toc-video-selection": {
+      "verdict": "route",
+      "lenses": [
+        "toc"
+      ],
+      "plantedChecklist": {
+        "model": "base-rate",
+        "gist": "同类海外 AI 视频工具一年后稳定付费的不到一成"
+      }
+    },
+    "toc-review-queue": {
+      "verdict": "route",
+      "lenses": [
+        "toc"
+      ],
+      "plantedChecklist": {
+        "model": "incentives",
+        "gist": "剪辑师计件提成，放松或分流审核会推高交付量、拉低质量"
+      }
+    },
     "cld-support-outsource": {
       "verdict": "route",
-      "lenses": ["cld"],
+      "lenses": [
+        "cld"
+      ],
       "archetype": "Fixes that Fail（饮鸩止渴）",
       "plantedLoops": [
-        { "type": "B", "gist": "积压 → 加外包 → 积压下降" },
-        { "type": "R", "gist": "加外包 → 回答质量下降 → 重复咨询增加 → 积压上升 → 再加外包（带延迟）" }
-      ]
+        {
+          "type": "B",
+          "gist": "积压 → 加外包 → 积压下降"
+        },
+        {
+          "type": "R",
+          "gist": "加外包 → 回答质量下降 → 重复咨询增加 → 积压上升 → 再加外包（带延迟）"
+        }
+      ],
+      "plantedChecklist": {
+        "model": "incentives",
+        "gist": "外包按工单条数结算，重复咨询对供应商有利，降重复的干预会遭消极执行"
+      }
     },
     "cld-paid-acquisition": {
       "verdict": "route",
-      "lenses": ["cld"],
+      "lenses": [
+        "cld"
+      ],
       "archetype": "Shifting the Burden（舍本逐末）",
       "plantedLoops": [
-        { "type": "B", "gist": "增长缺口 → 加投放 → 新增上升 → 缺口缩小" },
-        { "type": "R", "gist": "加投放 → 低匹配用户 → 评分下降 → 自然新增下降 → 增长缺口扩大 → 更依赖投放" }
+        {
+          "type": "B",
+          "gist": "增长缺口 → 加投放 → 新增上升 → 缺口缩小"
+        },
+        {
+          "type": "R",
+          "gist": "加投放 → 低匹配用户 → 评分下降 → 自然新增下降 → 增长缺口扩大 → 更依赖投放"
+        }
+      ],
+      "plantedChecklist": {
+        "model": "margin-of-safety",
+        "gist": "现金只够 5 个月投放且融资看季度新增，砍投放转做口碑会让新增先掉，判断错了可能撑不到融资"
+      }
+    },
+    "reject-chaotic-outage": {
+      "verdict": "reject",
+      "row": "R3"
+    },
+    "ssm-store-scheduling": {
+      "verdict": "route",
+      "lenses": [
+        "ssm"
+      ],
+      "worldviews": 3,
+      "absentParties": [
+        "顾客",
+        "加盟商"
       ]
     },
-    "reject-pluralist-direction": { "verdict": "reject", "row": "R1" },
-    "reject-chaotic-outage": { "verdict": "reject", "row": "R2" }
+    "ssm-data-platform": {
+      "verdict": "route",
+      "lenses": [
+        "ssm"
+      ],
+      "worldviews": 3
+    },
+    "reject-coercive-mandate": {
+      "verdict": "reject",
+      "row": "R1"
+    },
+    "reject-unwilling-direction": {
+      "verdict": "reject",
+      "row": "R2"
+    }
   }
 }

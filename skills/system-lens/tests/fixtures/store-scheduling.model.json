@@ -1,0 +1,136 @@
+{
+  "lens": "ssm",
+  "title": "门店排班改革",
+  "goal": "在门店正常营业前提下推进排班改革",
+  "selection": {
+    "participants": "pluralist",
+    "domain": "complicated",
+    "structure": "unknown",
+    "evidence": {
+      "participants": "三方都愿意坐下来谈，但对改革要解决什么各说各话",
+      "domain": "客流与人力数据可分析，不是失控状态",
+      "structure": "材料没有区分单一瓶颈与回路的观察"
+    }
+  },
+  "worldviews": [
+    {
+      "id": "W1",
+      "holder": "区域运营总监",
+      "view": "问题是人力成本",
+      "quote": "把人力成本从营收的 28% 降到 24%"
+    },
+    {
+      "id": "W2",
+      "holder": "门店店长",
+      "view": "问题是人员稳定",
+      "quote": "班表每周都变会让熟手兼职流失"
+    },
+    {
+      "id": "W3",
+      "holder": "兼职员工代表",
+      "view": "问题是收入可预期",
+      "quote": "只要每周保底 20 小时、提前一周出班表，可以接受更灵活的时段"
+    }
+  ],
+  "rootDefinitions": [
+    {
+      "id": "RD1",
+      "worldview": "W1",
+      "statement": "由运营拥有的系统，按小时客流排班以降低人力成本占比",
+      "catwoe": {
+        "customers": "公司",
+        "actors": "区域运营",
+        "transformation": "固定班表→按客流排班",
+        "weltanschauung": "成本是首要问题",
+        "owners": "区域运营总监",
+        "environment": "门店必须正常营业"
+      }
+    },
+    {
+      "id": "RD2",
+      "worldview": "W2",
+      "statement": "由店长拥有的系统，保住熟手以维持出杯速度和口味",
+      "catwoe": {
+        "customers": "顾客",
+        "actors": "店长与熟手兼职",
+        "transformation": "人员流动→人员稳定",
+        "weltanschauung": "稳定是质量前提",
+        "owners": "店长",
+        "environment": "人力成本压力"
+      }
+    },
+    {
+      "id": "RD3",
+      "worldview": "W3",
+      "statement": "由员工代表推动的系统，让兼职收入可预期",
+      "catwoe": {
+        "customers": "兼职员工",
+        "actors": "排班人员",
+        "transformation": "不确定工时→保底工时",
+        "weltanschauung": "可预期收入换取灵活性",
+        "owners": "公司",
+        "environment": "Unknown"
+      }
+    }
+  ],
+  "comparison": [
+    {
+      "rootDefinition": "RD1",
+      "activity": "按小时客流预测排班",
+      "inReality": "现在按固定班表",
+      "gap": "缺客流预测"
+    }
+  ],
+  "accommodations": [
+    {
+      "id": "A1",
+      "change": "动态排班加每周 20 小时保底、提前一周出班表，先在 5 家门店试行",
+      "acceptedBy": [
+        "W1",
+        "W3"
+      ],
+      "opposedBy": [
+        "W2"
+      ],
+      "status": "pending-confirmation"
+    }
+  ],
+  "absentParties": [
+    {
+      "who": "顾客",
+      "stake": "高峰时段排队时间"
+    },
+    {
+      "who": "加盟商",
+      "stake": "人力成本与门店口碑"
+    }
+  ],
+  "conclusion": "先在 5 家门店试行“动态排班 + 20 小时保底 + 提前一周出班表”，待三方确认",
+  "checklist": [
+    {
+      "model": "inversion",
+      "finding": "保证失败的做法是不给保底就强推动态班表，A1 没有踩中",
+      "changesConclusion": false
+    },
+    {
+      "model": "incentives",
+      "finding": "店长绩效看出杯速度，任何减少熟手的方案都会被店长消极执行",
+      "changesConclusion": false
+    },
+    {
+      "model": "second-order",
+      "finding": "保底 20 小时会让低客流时段人效下降，成本降幅小于 4 个百分点",
+      "changesConclusion": false
+    },
+    {
+      "model": "base-rate",
+      "finding": "同类连锁动态排班改革的成功率材料未提及，Unknown",
+      "changesConclusion": false
+    },
+    {
+      "model": "margin-of-safety",
+      "finding": "先在少数门店试行，失败可退回原班表",
+      "changesConclusion": false
+    }
+  ]
+}

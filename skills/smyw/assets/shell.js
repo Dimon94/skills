@@ -850,7 +850,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     if (!iaFrame || !p) { lastDocKey = null; updateStageSlot(true); return; }
     const side = p.html ? 'after' : state.interactSide;
     closeInteractPortal();
-    softReloadIframe(iaFrame, frameUrl(p, side));
+    softReloadIframe(iaFrame, frameUrl(p, side) + (isPrototypeMode() ? '&__smyw_interact=1' : ''));
   }
 
   function syncInteractRuntime(pageFilter, onlyFrame) {
@@ -5058,7 +5058,13 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         h('button', { title: '返回画布 (Esc)', onclick: () => setMode('canvas') }, ic('x', 13), protoMode ? '并排画布' : '退出')
       ),
       h('div', { class: 'ia-body' },
-        h('iframe', { name: `smyw:${side}:${p.id}`, 'data-smyw-frame': side, 'data-smyw-page': p.id, 'data-smyw-interact': '1', src: frameUrl(p, side) })
+        h('iframe', {
+          name: `smyw:${side}:${p.id}`,
+          'data-smyw-frame': side,
+          'data-smyw-page': p.id,
+          'data-smyw-interact': '1',
+          src: frameUrl(p, side) + (protoMode ? '&__smyw_interact=1' : '')
+        })
       )
     );
   }

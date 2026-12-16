@@ -12,6 +12,7 @@
   const PANEL_ID = params.get('panel') || (nameMatch && nameMatch[3] ? nameMatch[3] : '');
   // Isolated present-mode preview (floating portal layer opened by the Shell's Trigger Router fallback)
   const IS_PRESENT = params.get('present') === '1' || pageParams.get('__smyw_present') === '1';
+  const IS_INTERACT_PROTO = pageParams.get('__smyw_interact') === '1' && !PANEL_ID;
   const HAS_CSS = params.get('css') === '1';
   const HAS_PATCH = params.get('patch') === '1';
   const VER = params.get('v') || '1';
@@ -21,6 +22,14 @@
   docStyle.id = '__smyw_doc_css';
   docStyle.textContent = `
     [data-smyw-chrome] { display: none !important; }
+    html.__smyw_interact_pad body { padding-top: 56px !important; box-sizing: border-box !important; }
+    html.__smyw_center_interact, html.__smyw_center_interact body { min-height: 100vh !important; box-sizing: border-box !important; }
+    html.__smyw_center_interact body {
+      display: flex !important; flex-direction: column !important;
+      justify-content: center !important; align-items: center !important;
+      padding-top: 56px !important; padding-bottom: 24px !important;
+    }
+    html.__smyw_center_interact body > *:not(#__smyw_host) { width: 100%; }
     html.__smyw_diff [data-smyw-chg="removed"],
     html.__smyw_diff [data-smyw-user-chg="removed"] { opacity: .42 !important; text-decoration: line-through !important; }
     html:not(.__smyw_diff) [data-smyw-chg="removed"],
@@ -2726,6 +2735,26 @@
       })();
     }
   });
+
+  if (IS_INTERACT_PROTO) {
+    const syncInteractCenter = () => {
+      if (!document.body) return;
+      document.documentElement.classList.add('__smyw_interact_pad');
+      document.documentElement.classList.remove('__smyw_center_interact');
+      let maxBottom = 0;
+      for (const ch of document.body.children) {
+        if (ch.id === '__smyw_host' || /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(ch.tagName)) continue;
+        const st = getComputedStyle(ch);
+        if (st.display === 'none' || st.position === 'fixed' || st.position === 'absolute') continue;
+        maxBottom = Math.max(maxBottom, ch.getBoundingClientRect().height);
+      }
+      if (maxBottom > 0 && maxBottom < window.innerHeight - 88) {
+        document.documentElement.classList.add('__smyw_center_interact');
+      }
+    };
+    window.addEventListener('load', () => { syncInteractCenter(); setTimeout(syncInteractCenter, 120); });
+    window.addEventListener('resize', syncInteractCenter);
+  }
 
   window.__smyw = {
     side: SIDE, page: PAGE_ID, panel: PANEL_ID,

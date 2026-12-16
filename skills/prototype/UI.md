@@ -64,7 +64,7 @@ Behavior:
 
 ### 6. Observe and Hand Over
 
-Screenshot every variant and drive its primary interactions, saving screenshots named by variant in the scratch directory. Hand the user the URL, `?variant=` keys, and screenshots—or mount directly in `smyw` to collect DOM click annotations and freeze a visual comparison baseline upon confirmation. When an interactive H5 prototype has multiple states, density presets, or overlays (`modal` / `drawer` / `popover`), declare every reachable view via `smyw-views` per [smyw](../smyw/SKILL.md#interactive-prototype-views-smyw-views) so every case renders on the review canvas. The most useful feedback is often "B's header with C's sidebar"—that is the design the user actually wants.
+Screenshot every variant and drive its primary interactions, saving screenshots named by variant in the scratch directory. Hand the user the URL, `?variant=` keys, and screenshots—or mount directly in `smyw` to collect DOM click annotations and freeze a visual comparison baseline upon confirmation. When mounting an interactive H5 prototype in `smyw`, wrap standalone stress-test or drill bars (**Preview Chrome**) in `data-smyw-chrome`, expose **Fixture State** switches via `smyw-controls`, and declare real product **Wireflow** overlays via `smyw-views` per [smyw](../smyw/SKILL.md#interactive-prototype-views-and-controls). The most useful feedback is often "B's header with C's sidebar"—that is the design the user actually wants.
 
 ### 7. Record the Answer
 

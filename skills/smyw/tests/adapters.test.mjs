@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPlan } from '../scripts/lib.mjs';
-import { extractPrototypeVariants, extractPrototypeViews, detectCollapsedInteractiveUi } from '../scripts/adapters.mjs';
+import { extractPrototypeVariants, extractPrototypeViews, extractPrototypeControls, detectCollapsedInteractiveUi } from '../scripts/adapters.mjs';
 import { startLiveServer } from '../scripts/serve.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -569,6 +569,91 @@ test('prototype 适配器：含隐藏弹窗或交互多态却折叠为单画板�
     writeFileSync(join(dir, 'index.html'), optOutHtml);
     const allowed = loadPlan(dir, { adapter: 'prototype' });
     assert.deepEqual(allowed.errors, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('prototype 适配器：解析 smyw-controls、拦截指向 Preview Chrome 的 Wireflow，并验证壳层与 inject.js 隔离契约', async () => {
+  const dir = makeTempDir('proto-controls');
+  try {
+    writeFileSync(
+      join(dir, 'index.html'),
+      [
+        '<!doctype html><html><head><title>纯净设计面</title></head><body>',
+        '<div class="bar" data-smyw-chrome>',
+        '  <button data-preset="5">5</button><button data-preset="12">12</button><button data-preset="20">20</button>',
+        '  <button id="btn-quiet">Quiet</button>',
+        '</div>',
+        '<main class="frame">',
+        '  <button id="btn-open-roster">Open Roster</button>',
+        '  <div id="roster" role="dialog" style="display:none">Roster</div>',
+        '</main>',
+        '<script type="application/json" id="smyw-controls">',
+        JSON.stringify([
+          { id: 'preset', label: '规模压测', kind: 'select', param: 'preset', default: '12', options: [{ value: '5', label: '5 Bots' }, { value: '12', label: '12 Bots' }, { value: '20', label: '20 Bots' }] },
+          { id: 'reduced', label: '降级动效', kind: 'toggle', param: 'reduced', onValue: '1', offValue: '0', default: '0' },
+          { id: 'quiet', label: 'Quiet Run', kind: 'action', action: 'click:#btn-quiet' }
+        ]),
+        '</script>',
+        '<script type="application/json" id="smyw-views">',
+        JSON.stringify([
+          {
+            id: 'main',
+            name: '主工作台',
+            panels: [
+              { id: 'roster', name: '名册浮层', kind: 'popover', fromSelector: '#btn-open-roster', triggerLabel: '打开名册', query: 'roster=open', extract: '#roster', width: 360 }
+            ]
+          }
+        ]),
+        '</script>',
+        '<script>new URLSearchParams(location.search);</script>',
+        '</body></html>'
+      ].join('\n')
+    );
+
+    const ctrl = extractPrototypeControls(readFileSync(join(dir, 'index.html'), 'utf8'));
+    assert.deepEqual(ctrl.errors, []);
+    assert.equal(ctrl.controls.length, 3);
+
+    const loaded = loadPlan(dir, { adapter: 'prototype' });
+    assert.deepEqual(loaded.errors, []);
+    assert.equal(loaded.plan.controls.length, 3);
+
+    const srv = await startLiveServer({ planPath: dir, adapter: 'prototype' });
+    try {
+      const shellHtml = await (await fetch(`${srv.baseUrl}/__smyw/`)).text();
+      assert.match(shellHtml, /\/__smyw\/shell\.js\?v=/);
+      assert.match(shellHtml, /\/__smyw\/shell\.css\?v=/);
+
+      const injectJs = await (await fetch(`${srv.baseUrl}/__smyw/inject.js`)).text();
+      assert.match(injectJs, /\[data-smyw-chrome\]/);
+      assert.match(injectJs, /\[data-smyw-panel-keep="ancestor"\]\s*>\s*\*:not\(\[data-smyw-panel-keep\]\)/);
+      assert.match(injectJs, /smyw:run-action/);
+    } finally {
+      await srv.close();
+    }
+
+    // 反例：Wireflow 的 fromSelector 指向 data-smyw-chrome 内部控件必须 fail-close
+    const badChromeWire = [
+      '<!doctype html><html><body>',
+      '<div class="bar" data-smyw-chrome><button id="btn-debug-20" data-preset="20">20</button></div>',
+      '<main><button id="real-btn">Real</button></main>',
+      '<script type="application/json" id="smyw-views">',
+      JSON.stringify([
+        {
+          id: 'main',
+          name: '主工作台',
+          panels: [
+            { id: 'p20', name: '20 Bots', kind: 'state', fromSelector: '#btn-debug-20', triggerLabel: '切20', query: 'preset=20' }
+          ]
+        }
+      ]),
+      '</script><script>new URLSearchParams(location.search);</script></body></html>'
+    ].join('\n');
+    writeFileSync(join(dir, 'index.html'), badChromeWire);
+    const blocked = loadPlan(dir, { adapter: 'prototype' });
+    assert.ok(blocked.errors.some((e) => /Preview Chrome|data-smyw-chrome/.test(e)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -2,7 +2,7 @@
 // L3
 //   COORD: skills/smyw/scripts/adapters.mjs
 //   INPUT: 输入路径（plan.json / UI 原型 HTML 或目录 / /statechart .mmd 或目录 / decisions.tsv 或目录）与可选 --adapter
-//   OUTPUT: detectAdapter、loadAdapterInput、extractHtmlMetaVersion、extractPrototypeVariants、extractPrototypeViews、detectCollapsedInteractiveUi、computePrototypeFingerprint、reconcilePrototypeVersion、freezeVisualBaseline、renderAuditHtml
+//   OUTPUT: detectAdapter、loadAdapterInput、extractHtmlMetaVersion、extractPrototypeVariants、extractPrototypeViews、extractPrototypeControls、detectCollapsedInteractiveUi、computePrototypeFingerprint、reconcilePrototypeVersion、freezeVisualBaseline、renderAuditHtml
 //   POS: smyw 三适配器零仪式挂载层（ADR 0026）：将 UI 原型、/statechart、decisions.tsv 统一投影为审阅壳合同，
 //        不改动旧 plan.json / spec-preview 兼容路径
 //   TEST: node --test skills/smyw/tests/adapters.test.mjs
@@ -211,8 +211,161 @@ export function extractPrototypeVariants(html) {
 
 const VIEW_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const STATE_SWITCH_ATTRS = ['preset', 'state', 'tab', 'view', 'mode', 'scene', 'filter'];
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+const CONTROL_KINDS = new Set(['select', 'toggle', 'action']);
 
-function validateViewPanels(panels, viewLabel, errors) {
+function extractPreviewChromeSlices(html) {
+  const text = String(html || '');
+  const slices = [];
+  const tagRe = /<(\/?)([A-Za-z][A-Za-z0-9:-]*)\b([^>]*)>/g;
+  let chromeDepth = 0;
+  let chromeStart = -1;
+  let m;
+  while ((m = tagRe.exec(text))) {
+    const isClose = m[1] === '/';
+    const tag = m[2].toLowerCase();
+    const attrs = m[3] || '';
+    const selfClosing = /\/\s*$/.test(attrs) || VOID_TAGS.has(tag);
+    if (!isClose) {
+      if (chromeDepth > 0) {
+        if (!selfClosing) chromeDepth++;
+      } else if (/\bdata-smyw-chrome(?:\s*=|(?=[\s/>]|$))/i.test(attrs)) {
+        if (selfClosing) {
+          slices.push({ start: m.index, end: tagRe.lastIndex, html: m[0] });
+        } else {
+          chromeDepth = 1;
+          chromeStart = m.index;
+        }
+      }
+    } else if (chromeDepth > 0) {
+      chromeDepth--;
+      if (chromeDepth === 0 && chromeStart >= 0) {
+        slices.push({ start: chromeStart, end: tagRe.lastIndex, html: text.slice(chromeStart, tagRe.lastIndex) });
+        chromeStart = -1;
+      }
+    }
+  }
+  return slices;
+}
+
+function stripPreviewChrome(html) {
+  const text = String(html || '');
+  const slices = extractPreviewChromeSlices(text);
+  if (!slices.length) return text;
+  let out = '';
+  let pos = 0;
+  for (const s of slices) {
+    out += text.slice(pos, s.start);
+    pos = s.end;
+  }
+  return out + text.slice(pos);
+}
+
+function extractChromeTokens(html) {
+  const slices = extractPreviewChromeSlices(html);
+  const ids = new Set();
+  const dataAttrs = new Set();
+  for (const s of slices) {
+    for (const m of s.html.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)) ids.add(m[1].trim());
+    for (const m of s.html.matchAll(/\b(data-[A-Za-z0-9_-]+)\s*=\s*["']([^"']+)["']/gi)) {
+      dataAttrs.add(`${m[1].toLowerCase()}=${m[2].trim()}`);
+    }
+  }
+  return { ids, dataAttrs };
+}
+
+function selectorTargetsPreviewChrome(selector, chromeTokens) {
+  if (!selector || (!chromeTokens.ids.size && !chromeTokens.dataAttrs.size)) return false;
+  if (/\[data-smyw-chrome/i.test(selector)) return true;
+  for (const m of selector.matchAll(/#([A-Za-z0-9_-]+)/g)) {
+    if (chromeTokens.ids.has(m[1])) return true;
+  }
+  for (const m of selector.matchAll(/\[(data-[A-Za-z0-9_-]+)\s*=\s*["']?([^"'\]]+)["']?\]/gi)) {
+    if (chromeTokens.dataAttrs.has(`${m[1].toLowerCase()}=${m[2].trim()}`)) return true;
+  }
+  return false;
+}
+
+export function extractPrototypeControls(html) {
+  const text = String(html || '');
+  const match = /<script\b[^>]*\bid\s*=\s*["']smyw-controls["'][^>]*>([\s\S]*?)<\/script>/i.exec(text);
+  if (!match) return { found: false, controls: [], errors: [] };
+
+  let parsed;
+  try {
+    parsed = JSON.parse(match[1].trim());
+  } catch (err) {
+    return { found: true, controls: [], errors: [`<script id="smyw-controls"> JSON 解析失败：${err.message}`] };
+  }
+
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return { found: true, controls: [], errors: ['<script id="smyw-controls"> 必须是非空 JSON 数组'] };
+  }
+
+  const controls = [];
+  const errors = [];
+  const seenIds = new Set();
+  let usesParam = false;
+
+  for (let i = 0; i < parsed.length; i++) {
+    const item = parsed[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      errors.push(`smyw-controls[${i}] 必须是对象`);
+      continue;
+    }
+    const id = String(item.id || '').trim();
+    const label = String(item.label || '').trim();
+    const kind = String(item.kind || 'select').trim();
+    if (!VIEW_ID_RE.test(id)) errors.push(`smyw-controls[${i}] 缺少合法 id`);
+    else if (seenIds.has(id)) errors.push(`smyw-controls 中存在重复 id「${id}」`);
+    else seenIds.add(id);
+
+    if (!label) errors.push(`smyw-controls[${i}]（${id || '未命名'}）缺少 label`);
+    if (!CONTROL_KINDS.has(kind)) errors.push(`smyw-controls[${i}]（${id}）的 kind 仅支持 select | toggle | action`);
+
+    if (kind === 'select') {
+      const param = String(item.param || '').trim();
+      if (!param) errors.push(`smyw-controls[${i}]（${id}）缺少 param`);
+      else usesParam = true;
+      const options = Array.isArray(item.options)
+        ? item.options.filter((o) => o && typeof o === 'object' && String(o.value ?? '').trim() && String(o.label || '').trim())
+        : [];
+      if (options.length < 2) errors.push(`smyw-controls[${i}]（${id}）的 select 至少需要 2 个有效 options`);
+      controls.push({
+        id, label, kind, param,
+        default: String(item.default ?? (options[0]?.value ?? '')),
+        options: options.map((o) => ({ value: String(o.value), label: String(o.label) }))
+      });
+    } else if (kind === 'toggle') {
+      const param = String(item.param || '').trim();
+      if (!param) errors.push(`smyw-controls[${i}]（${id}）缺少 param`);
+      else usesParam = true;
+      controls.push({
+        id, label, kind, param,
+        onValue: String(item.onValue ?? '1'),
+        offValue: String(item.offValue ?? '0'),
+        default: String(item.default ?? item.offValue ?? '0')
+      });
+    } else if (kind === 'action') {
+      const action = String(item.action || '').trim();
+      const query = typeof item.query === 'string' ? item.query.trim().replace(/^\?/, '') : '';
+      if (!action && !query) errors.push(`smyw-controls[${i}]（${id}）的 action 控件须声明 action 或 query`);
+      if (query) usesParam = true;
+      controls.push({ id, label, kind, ...(action ? { action } : {}), ...(query ? { query } : {}) });
+    }
+  }
+
+  if (usesParam) {
+    const htmlWithoutManifest = text.slice(0, match.index) + text.slice(match.index + match[0].length);
+    if (!/\b(?:URLSearchParams|location\.search)\b/.test(htmlWithoutManifest)) {
+      errors.push('smyw-controls 声明了 param/query，但 HTML 未读取 URLSearchParams / location.search，宿主工具栏切换不会生效');
+    }
+  }
+
+  return { found: true, controls, errors };
+}
+
+function validateViewPanels(panels, viewLabel, errors, chromeTokens) {
   const validPanels = [];
   const byId = new Map();
   let usesQuery = false;
@@ -240,6 +393,9 @@ function validateViewPanels(panels, viewLabel, errors) {
     const afterAction = String(pn.afterAction || '').trim();
     const query = typeof pn.query === 'string' ? pn.query.trim().replace(/^\?/, '') : '';
     if (!fromSelector) errors.push(`${viewLabel}.panels[${j}]（${pnId}）缺少 fromSelector，无法画出触发连线`);
+    else if (chromeTokens && selectorTargetsPreviewChrome(fromSelector, chromeTokens)) {
+      errors.push(`Wireflow 校验失败：${viewLabel} 面板 #${pnId} 的 fromSelector「${fromSelector}」指向了 Preview Chrome（data-smyw-chrome）内的调试控件；Wireflow 仅允许绑定真实产品控件（SUT），压测/切态/演练请改用 <script type="application/json" id="smyw-controls"> 挂到 smyw 宿主工具栏`);
+    }
     if (!triggerLabel) errors.push(`${viewLabel}.panels[${j}]（${pnId}）缺少 triggerLabel，连线缺少跳转标签`);
     if (!afterAction && !query) errors.push(`${viewLabel}.panels[${j}]（${pnId}）须声明 afterAction 或 query 以渲染目标状态`);
     if (query) usesQuery = true;
@@ -292,6 +448,7 @@ export function extractPrototypeViews(html) {
   const views = [];
   const errors = [];
   const seenIds = new Set();
+  const chromeTokens = extractChromeTokens(text);
   let usesQuery = false;
   let totalPanels = 0;
   let hasVariants = false;
@@ -324,7 +481,7 @@ export function extractPrototypeViews(html) {
       view.changes = item.changes.filter((c) => c && typeof c === 'object' && String(c.id || '').trim());
     }
     if (Array.isArray(item.panels) && item.panels.length > 0) {
-      const res = validateViewPanels(item.panels, viewLabel, errors);
+      const res = validateViewPanels(item.panels, viewLabel, errors, chromeTokens);
       if (res.usesQuery) usesQuery = true;
       if (res.validPanels.length) {
         view.panels = res.validPanels;
@@ -360,8 +517,8 @@ function hasSingleViewOptOut(html) {
   return false;
 }
 
-export function detectCollapsedInteractiveUi(html) {
-  const text = String(html || '');
+export function detectCollapsedInteractiveUi(html, { ignoreChrome = false } = {}) {
+  const text = ignoreChrome ? stripPreviewChrome(html) : String(html || '');
   const signals = [];
 
   if (/\brole\s*=\s*["'](?:alert)?dialog["']/i.test(text) || /\baria-modal\s*=\s*["']true["']/i.test(text) || /<dialog\b/i.test(text)) {
@@ -415,6 +572,7 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
   });
 
   const pages = [];
+  const controls = [];
   const baselineInputs = [];
   const errors = [];
   let explicitVersion = null;
@@ -427,6 +585,11 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
       explicitVersion = explicitVersion === null ? metaVersion : Math.max(explicitVersion, metaVersion);
     }
     const baseId = file.replace(/\.html?$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-').toLowerCase();
+    const declaredControls = extractPrototypeControls(html);
+    if (declaredControls.found) {
+      for (const err of declaredControls.errors) errors.push(`${file}: ${err}`);
+      for (const c of declaredControls.controls) controls.push(c);
+    }
     const declared = extractPrototypeViews(html);
     baselineInputs.push({ id: baseId, file, sha256: sha256File(full) });
 
@@ -469,10 +632,10 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
     } else {
       pages.push({ id: baseId, name: title, path: `/${file}`, html: file, sourceFile: file });
       if (!hasSingleViewOptOut(html)) {
-        const signals = detectCollapsedInteractiveUi(html);
+        const signals = detectCollapsedInteractiveUi(html, { ignoreChrome: declaredControls.found });
         if (signals.length > 0) {
           errors.push(
-            `${file}: 检测到未展开的交互态/浮层（${signals.join('；')}），但仅生成 1 张画板；请在 HTML 内声明 <script type="application/json" id="smyw-views"> 并按 URLSearchParams(location.search) 渲染所有可达状态与浮层（或拆分为多 HTML / ?variant=）；若确认仅单态，请加 <meta name="smyw-single-view" content="true">`
+            `${file}: 检测到未展开的交互态/浮层（${signals.join('；')}），但仅生成 1 张画板；请在 HTML 内声明 <script type="application/json" id="smyw-views"> 并按 URLSearchParams(location.search) 渲染所有可达状态与浮层（压测与演练控件标 data-smyw-chrome 并用 smyw-controls 声明）；若确认仅单态，请加 <meta name="smyw-single-view" content="true">`
           );
         }
       }
@@ -489,6 +652,7 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
     adapter: 'prototype',
     target: '.',
     pages,
+    controls,
     flows: [],
     backend: []
   };

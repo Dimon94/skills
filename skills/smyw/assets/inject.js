@@ -20,6 +20,7 @@
   const docStyle = document.createElement('style');
   docStyle.id = '__smyw_doc_css';
   docStyle.textContent = `
+    [data-smyw-chrome] { display: none !important; }
     html.__smyw_diff [data-smyw-chg="removed"],
     html.__smyw_diff [data-smyw-user-chg="removed"] { opacity: .42 !important; text-decoration: line-through !important; }
     html:not(.__smyw_diff) [data-smyw-chg="removed"],
@@ -2333,7 +2334,8 @@
     }
     ps.textContent = `
       html, body { background: #fff !important; min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
-      body > *:not([data-smyw-panel-keep]) { display: none !important; }
+      body > *:not([data-smyw-panel-keep]),
+      [data-smyw-panel-keep="ancestor"] > *:not([data-smyw-panel-keep]) { display: none !important; }
       [data-smyw-panel-keep="ancestor"] {
         position: static !important; inset: auto !important; display: block !important;
         width: 100% !important; height: auto !important; min-height: 0 !important; max-height: none !important;
@@ -2710,6 +2712,18 @@
       watchedAnchors = Array.isArray(d.anchors) ? d.anchors : [];
       lastAnchorsJson = '';
       scheduleLayout();
+    } else if (d.type === 'smyw:run-action' && d.action) {
+      (async () => {
+        for (const step of parsePlanSteps(String(d.action))) {
+          const node = await waitForEl(step.sel, 1000);
+          if (!node) continue;
+          if (step.kind === 'open') node.classList.add('open');
+          else fireSynthClick(node);
+          await delay(40);
+        }
+        scheduleSizeReport();
+        scheduleLayout();
+      })();
     }
   });
 

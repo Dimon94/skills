@@ -137,6 +137,18 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
   function prototypePages() {
     return isPrototypeMode() && Array.isArray(PLAN.pages) ? PLAN.pages : [];
   }
+  function prototypeControls() {
+    return isPrototypeMode() && Array.isArray(PLAN.controls) ? PLAN.controls : [];
+  }
+  const protoControlsState = {};
+  function initProtoControlsState() {
+    for (const c of prototypeControls()) {
+      if (c.param && protoControlsState[c.param] === undefined && c.default !== undefined) {
+        protoControlsState[c.param] = String(c.default);
+      }
+    }
+  }
+  initProtoControlsState();
   function prototypeBadge(p, idx) {
     if (p && p.variant) return String(p.variant);
     return String(idx + 1);
@@ -194,6 +206,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     syncFrameSelectionClasses();
     renderLeftPanel();
     renderRightPanel();
+    renderProtoControlsBar();
     renderToolbar();
     if (state.tab === 'feedback') updateStageSlot(true);
     if (focus && state.selectedPrototype && state.selectedPrototype.mode === 'single' && state.tab === 'canvas' && state.mode === 'canvas') {
@@ -740,6 +753,9 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       const qs = page.path && page.path.includes('?') ? page.path.slice(page.path.indexOf('?') + 1) : '';
       const merged = new URLSearchParams(qs);
       if (page.variant && !merged.has('variant')) merged.set('variant', page.variant);
+      for (const [k, v] of Object.entries(protoControlsState)) {
+        if (v !== undefined && v !== null && String(v) !== '') merged.set(k, String(v));
+      }
       if (panel && panel.query) {
         const pqs = new URLSearchParams(String(panel.query).replace(/^\?/, ''));
         for (const [k, v] of pqs.entries()) merged.set(k, v);
@@ -1161,6 +1177,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     }
     renderLeftPanel();
     renderRightPanel();
+    renderProtoControlsBar();
     renderToolbar();
     showToast(restoredOrigRelink ? '已恢复为原触发按钮' : (op.desc || '已应用修改'), true);
   }
@@ -1457,6 +1474,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     postToFrames({ type: 'smyw:set-picking', on: state.picking }, null);
     renderLeftPanel();
     renderRightPanel();
+    renderProtoControlsBar();
     renderToolbar();
     if (state.tab === 'canvas') { updateStageSlot(false); syncCanvasUi(); }
   }
@@ -1476,6 +1494,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     postToFrames({ type: 'smyw:set-editing', on: state.editing }, 'after');
     renderLeftPanel();
     renderRightPanel();
+    renderProtoControlsBar();
     renderToolbar();
     if (state.tab === 'canvas') {
       updateStageSlot(false);
@@ -4046,6 +4065,88 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     }
   }
 
+  function reloadProtoControlFrames() {
+    if (state.mode === 'interact') {
+      softReloadInteractFrame();
+    } else {
+      softReloadCanvasInPlace();
+    }
+  }
+
+  function setProtoControl(param, val) {
+    protoControlsState[param] = String(val);
+    renderProtoControlsBar();
+    reloadProtoControlFrames();
+  }
+
+  function runProtoControlAction(ctrl) {
+    if (ctrl.query) {
+      const pqs = new URLSearchParams(String(ctrl.query).replace(/^\?/, ''));
+      for (const [k, v] of pqs.entries()) protoControlsState[k] = v;
+      renderProtoControlsBar();
+      reloadProtoControlFrames();
+      return;
+    }
+    if (ctrl.action) {
+      postToFrames({ type: 'smyw:run-action', action: ctrl.action }, 'after');
+      showToast(`已执行：${ctrl.label}`);
+    }
+  }
+
+  function resetProtoControls() {
+    for (const k of Object.keys(protoControlsState)) delete protoControlsState[k];
+    initProtoControlsState();
+    renderProtoControlsBar();
+    reloadProtoControlFrames();
+  }
+
+  function renderProtoControlsBar() {
+    const slot = document.getElementById('smyw-proto-controls');
+    if (!slot) return;
+    const ctrls = prototypeControls();
+    if (!ctrls.length || state.tab !== 'canvas') {
+      slot.style.display = 'none';
+      return;
+    }
+    initProtoControlsState();
+    slot.style.display = 'flex';
+    const isDirty = ctrls.some((c) => c.param && String(protoControlsState[c.param] ?? '') !== String(c.default ?? ''));
+    const items = [];
+    ctrls.forEach((c, idx) => {
+      if (idx > 0) items.push(h('div', { class: 'pc-sep' }));
+      if (c.kind === 'select') {
+        const cur = String(protoControlsState[c.param] ?? c.default ?? '');
+        items.push(h('div', { class: 'pc-grp' },
+          h('span', { class: 'pc-lbl' }, c.label),
+          h('div', { class: 'pc-seg' },
+            ...(c.options || []).map((opt) => h('button', {
+              class: 'pc-btn' + (cur === String(opt.value) ? ' on' : ''),
+              onclick: () => setProtoControl(c.param, opt.value)
+            }, opt.label))
+          )
+        ));
+      } else if (c.kind === 'toggle') {
+        const onVal = String(c.onValue ?? '1');
+        const offVal = String(c.offValue ?? '0');
+        const isOn = String(protoControlsState[c.param] ?? c.default ?? offVal) === onVal;
+        items.push(h('button', {
+          class: 'pc-btn pc-tog' + (isOn ? ' on' : ''),
+          onclick: () => setProtoControl(c.param, isOn ? offVal : onVal)
+        }, c.label, isOn ? ' · 开' : ' · 关'));
+      } else if (c.kind === 'action') {
+        items.push(h('button', {
+          class: 'pc-btn pc-act',
+          onclick: () => runProtoControlAction(c)
+        }, ic('play', 11), c.label));
+      }
+    });
+    if (isDirty) {
+      items.push(h('div', { class: 'pc-sep' }));
+      items.push(h('button', { class: 'pc-btn pc-reset', title: '重置全部原型控制项', onclick: resetProtoControls }, ic('rotate', 12), '重置'));
+    }
+    mount(slot, ...items);
+  }
+
   // ---- Signature Figma UI3 Bottom-Center Floating Toolbar ----
   function renderToolbar() {
     const slot = document.getElementById('smyw-toolbar');
@@ -6045,6 +6146,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       h('button', { class: 'f-reopen left', id: 'smyw-left-reopen', style: 'display:none', onclick: () => { state.leftCollapsed = false; persist(); renderLeftPanel(); } }, ic('panel-left', 15), '页面与改动'),
       h('aside', { class: 'f-panel f-right', id: 'smyw-right-panel' }),
       h('button', { class: 'f-reopen right', id: 'smyw-right-reopen', style: 'display:none', onclick: () => { setRightCollapsed(false); renderRightPanel(); } }, ic('panel-right', 15), '检查器'),
+      h('div', { class: 'proto-controls', id: 'smyw-proto-controls', style: 'display:none' }),
       h('div', { class: 'toolbar', id: 'smyw-toolbar' })
     ));
   }
@@ -6150,6 +6252,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     updateStageSlot(false);
     renderLeftPanel();
     renderRightPanel();
+    renderProtoControlsBar();
     renderToolbar();
     renderToast();
   }

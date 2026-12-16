@@ -599,10 +599,13 @@ export async function startLiveServer(opts = {}) {
       // 1. smyw Review Shell & Internal Assets (/__smyw/*)
       if (p === '/__smyw' || p === '/__smyw/') {
         const tpl = readFileSync(join(assetsDir, 'shell.html'), 'utf8');
-        const boot = { ...review(), token, key: planKey, savedEdits: loadSavedEdits(), driver };
+        const verTag = encodeURIComponent(codeVersion || String(rev));
+        const boot = { ...review(), token, key: planKey, savedEdits: loadSavedEdits(), driver, codeVersion };
         const html = tpl
           .replace('__TITLE__', () => escapeHtml((currentPlan.title || 'smyw') + ' · 变更预览'))
-          .replace('__BOOT__', () => escJson(boot));
+          .replace('__BOOT__', () => escJson(boot))
+          .replace('/__smyw/shell.css', `/__smyw/shell.css?v=${verTag}`)
+          .replace('/__smyw/shell.js', `/__smyw/shell.js?v=${verTag}`);
         const buf = Buffer.from(html, 'utf8');
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': buf.length });
         res.end(buf);

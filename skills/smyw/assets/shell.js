@@ -18,7 +18,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
   const ACTOR_SHORT = { user: '用', frontend: '前', backend: '后', db: '库', external: '外', system: '系' };
   const ACTOR_ORDER = ['user', 'frontend', 'backend', 'db', 'external', 'system'];
   const KIND_LBL = { service: '服务', api: '接口', model: '数据表', job: '定时任务', config: '配置', field: '字段', index: '索引', function: '函数' };
-  const PANEL_KIND_LBL = { modal: '弹窗', drawer: '抽屉', popover: '浮层', subpage: '子页面', panel: '次级面板' };
+  const PANEL_KIND_LBL = { modal: '弹窗', drawer: '抽屉', popover: '浮层', subpage: '子页面', state: '状态', panel: '次级面板' };
   const QUICK_TAGS = [
     '方向对，微调即可', '和现有页面不统一', '流程太复杂', '信息密度过高',
     '缺边界状态', '视觉层次不清', '操作路径太长', '文案不够清晰', '缺少错误/空态提示'
@@ -142,7 +142,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     return String(idx + 1);
   }
   function isMultiPrototype() {
-    return prototypePages().length > 1;
+    return prototypePages().filter((p) => p && p.variant).length > 1;
   }
   function artboardSplitLabel(p, side) {
     const chgCnt = Array.isArray(p.changes) ? p.changes.length : 0;
@@ -740,6 +740,10 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       const qs = page.path && page.path.includes('?') ? page.path.slice(page.path.indexOf('?') + 1) : '';
       const merged = new URLSearchParams(qs);
       if (page.variant && !merged.has('variant')) merged.set('variant', page.variant);
+      if (panel && panel.query) {
+        const pqs = new URLSearchParams(String(panel.query).replace(/^\?/, ''));
+        for (const [k, v] of pqs.entries()) merged.set(k, v);
+      }
       for (const [k, v] of q.entries()) merged.set(k, v);
       const file = page.html.split('/').pop();
       return `/__smyw/local/${encodeURIComponent(page.id)}/${encodeURIComponent(file)}?${merged.toString()}`;
@@ -4419,9 +4423,10 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     const collapsed = !!state.collapsedBranches[pn.id];
     const chg = pn.change || 'added';
     const kindLbl = PANEL_KIND_LBL[pn.kind] || '面板';
-    const w = Math.max(300, Math.min(780, Number(pn.width) || 440));
+    const w = Math.max(300, Math.min(1200, Number(pn.width) || 440));
     const ht = state.panelHeights[`${page.id}:${pn.id}`] || Number(pn.height) || 240;
     const hasBefore = !!(pn.beforeAction || pn.beforePath || (pn.path && chg === 'modified'));
+    const showBefore = hasBefore || !page.html;
 
     const beforeSide = hasBefore
       ? h('div', { class: 'pn-mini before', style: `width:${w}px` },
@@ -4477,7 +4482,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
           }
         }, '批注')
       ),
-      h('div', { class: 'pn-compare' }, beforeSide, afterSide)
+      h('div', { class: 'pn-compare' }, showBefore ? beforeSide : null, afterSide)
     );
   }
 
@@ -4829,7 +4834,8 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     ensureWireSvgLayers(wireSvg);
     const cls = 'stage' + (!state.picking && !state.editing ? ' pan-mode' : '') + (state.picking ? ' is-picking' : '') + (state.editing ? ' is-editing' : '') + (state.spacePan ? ' space-pan' : '');
 
-    const pagesClass = 'cv-pages' + (isPrototypeMode() && pages.length > 1 ? ' is-prototype-row' : '');
+    const useVariantRow = isMultiPrototype() && !pages.some((p) => effectivePanels(p).length > 0);
+    const pagesClass = 'cv-pages' + (useVariantRow ? ' is-prototype-row' : '');
     return h('main', { class: cls, id: 'cv-vp' },
       h('div', { class: 'cv-world', id: 'cv-world' }, wireSvg, h('div', { class: pagesClass }, ...groups))
     );

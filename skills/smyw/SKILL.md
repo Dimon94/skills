@@ -28,21 +28,61 @@ node <skill_dir>/scripts/serve.mjs <prototype-dir|statechart-dir|decisions.tsv|p
 
 ## Interactive Prototype Views (`smyw-views`)
 
-In `prototype` mode, reviewers annotate directly on canvas artboards; UI hidden behind JS clicks is invisible to review. Surface every reachable UI state, density/scale preset, empty/error/expanded state, and overlay (`dialog` / `modal` / `drawer` / `popover`) as its own artboard or `panels[]` entry:
+In `prototype` mode, render interactive H5 prototypes as a **Wireflow tree** (matching `plan.json` canvas layout), not a flat strip of pages. Keep primary screens at top level (vertical stack) and branch every triggered overlay (`modal` / `drawer` / `popover`), expanded view, or interactive state (`state` / `subpage`) to the right under `panels[]` with trigger connectors, arrow labels, and optional `parent` nesting:
 
 ```html
 <script type="application/json" id="smyw-views">
 [
-  { "id": "default", "name": "默认态 (12 Bots)", "query": "preset=12" },
-  { "id": "scale-20", "name": "满载溢出态 (20 Bots)", "query": "preset=20" },
-  { "id": "roster-open", "name": "Roster 搜索浮层展开", "query": "preset=12&roster=open" }
+  {
+    "id": "main",
+    "name": "主工作台默认态 (12 Bots)",
+    "query": "preset=12",
+    "viewport": 960,
+    "changes": [
+      { "id": "chg-dock", "type": "added", "title": "左动右叠分栏 Dock" }
+    ],
+    "panels": [
+      {
+        "id": "roster",
+        "name": "Bot 名册搜索弹层",
+        "kind": "popover",
+        "fromSelector": "#btn-open-roster",
+        "triggerLabel": "点击 Open Roster / +N",
+        "query": "preset=12&roster=open",
+        "extract": "#roster",
+        "width": 360
+      },
+      {
+        "id": "roster-running",
+        "name": "名册 · Running 筛选",
+        "kind": "state",
+        "parent": "roster",
+        "fromSelector": "[data-rfilter='running']",
+        "triggerLabel": "切 Running Tab",
+        "query": "preset=12&roster=open&rfilter=running",
+        "extract": "#roster",
+        "width": 360
+      },
+      {
+        "id": "scale-20",
+        "name": "20 Bots 满载溢出态",
+        "kind": "state",
+        "fromSelector": "[data-preset='20']",
+        "triggerLabel": "切换 20 Bots",
+        "query": "preset=20",
+        "width": 860
+      }
+    ]
+  }
 ]
 </script>
 ```
 
-- Read `new URLSearchParams(location.search)` on page load so each `query` renders its exact target state immediately; each entry also accepts optional `viewport`, `variant`, and `panels[]` (same schema as `plan.json` `panels[]`).
-- `--check` fails closed when a single-artboard HTML contains hidden overlays (`role="dialog"`, `<dialog>`, or hidden `.modal`/`.drawer`/`.popover`/`.roster`) or multi-state switchers (`data-preset`, `data-state`, `data-tab`, `data-view`, `data-mode`, `data-scene`, `data-filter`), or when `smyw-views` declares `query` without reading `URLSearchParams` / `location.search`. Add `<meta name="smyw-single-view" content="true">` only for genuinely single-state pages.
-- Done when: `--check` exits `0` and every interactive UI state and overlay in the prototype appears on the canvas ready for DOM annotation.
+- **Trigger connectors & nesting**: Every `panels[]` entry requires `id`, `name`, `fromSelector` (exact selector of the triggering button on the main page or parent panel), `triggerLabel` (label drawn on the Wireflow arrow), and `afterAction` or `query` (with `URLSearchParams(location.search)` read on load). Use `extract` to isolate modals/drawers/popovers, `parent` for depth-2/3 sub-flows, and optional `changes[]` (paired with `data-smyw-id`) for numbered pins.
+- **Fail-close `--check` gates**:
+  - Single-artboard HTML containing hidden overlays (`role="dialog"`, `<dialog>`, or hidden `.modal`/`.drawer`/`.popover`/`.roster`) or multi-state switchers (`data-preset`, `data-state`, `data-tab`, `data-view`, `data-mode`, `data-scene`, `data-filter`) fails unless expanded via `smyw-views` or opted out via `<meta name="smyw-single-view" content="true">`.
+  - Flat-dumping `>= 4` non-variant top-level views with `0` `panels[]`, missing `fromSelector`/`triggerLabel`/`afterAction`-or-`query`, dangling/cyclic `parent`, or `query` without reading `URLSearchParams`/`location.search` all fail closed.
+- Done when: `--check` exits `0` and the canvas displays primary screens on the left with every reachable overlay and interactive state branching right along labeled Wireflow connectors.
 
 ## Same-Origin Reverse Proxy Workflow (`plan` Compatibility Mode)
 

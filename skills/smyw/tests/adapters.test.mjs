@@ -384,7 +384,7 @@ test('daemon：已运行的服务代码版本落后时，按原端口换新进�
   }
 });
 
-test('prototype 适配器：通过 smyw-views 展开多状态与浮层画板，保留 query、viewport 与 panels', async () => {
+test('prototype 适配器：通过 smyw-views 构建主页面 + 多级 Wireflow panels[] 树与 changes[]', async () => {
   const dir = makeTempDir('proto-views');
   try {
     writeFileSync(
@@ -392,12 +392,49 @@ test('prototype 适配器：通过 smyw-views 展开多状态与浮层画板，�
       [
         '<!doctype html><html><head><title>分栏 Dock 原型</title></head><body>',
         '<div role="dialog" id="roster" style="display:none">Roster</div>',
+        '<button id="open-roster">Open Roster</button>',
         '<button data-preset="5">5 Bots</button><button data-preset="12">12 Bots</button><button data-preset="20">20 Bots</button>',
         '<script type="application/json" id="smyw-views">',
         JSON.stringify([
-          { id: 'scale-5', name: '5 Bots · 轻量态', query: 'preset=5', viewport: 960 },
-          { id: 'scale-12', name: '12 Bots · 默认态', query: 'preset=12', panels: [{ id: 'roster', name: 'Roster 搜索浮层', kind: 'popover', fromSelector: '#open-roster', afterAction: 'click:#open-roster', extract: '#roster' }] },
-          { id: 'scale-20', name: '20 Bots · 满载溢出', query: 'preset=20' }
+          {
+            id: 'main',
+            name: '12 Bots · 主工作台默认态',
+            query: 'preset=12',
+            viewport: 960,
+            changes: [{ id: 'chg-dock', type: 'added', title: '无装饰左动右叠分栏 Dock' }],
+            panels: [
+              {
+                id: 'roster',
+                name: 'Bot 名册搜索弹层',
+                kind: 'popover',
+                fromSelector: '#open-roster',
+                triggerLabel: '点击 Open Roster',
+                query: 'preset=12&roster=open',
+                extract: '#roster',
+                width: 360
+              },
+              {
+                id: 'roster-running',
+                name: '名册 · Running 筛选',
+                kind: 'state',
+                parent: 'roster',
+                fromSelector: '[data-rfilter="running"]',
+                triggerLabel: '切 Running Tab',
+                query: 'preset=12&roster=open&rfilter=running',
+                extract: '#roster',
+                width: 360
+              },
+              {
+                id: 'scale-20',
+                name: '20 Bots · 满载溢出态',
+                kind: 'state',
+                fromSelector: '[data-preset="20"]',
+                triggerLabel: '切换 20 Bots',
+                query: 'preset=20',
+                width: 860
+              }
+            ]
+          }
         ]),
         '</script>',
         '<script>const p = new URLSearchParams(location.search); document.body.dataset.active = p.get("preset") || "12";</script>',
@@ -407,31 +444,31 @@ test('prototype 适配器：通过 smyw-views 展开多状态与浮层画板，�
 
     const parsed = extractPrototypeViews(readFileSync(join(dir, 'index.html'), 'utf8'));
     assert.deepEqual(parsed.errors, []);
-    assert.equal(parsed.views.length, 3);
+    assert.equal(parsed.views.length, 1);
+    assert.equal(parsed.views[0].panels.length, 3);
 
     const loaded = loadPlan(dir, { adapter: 'prototype' });
     assert.deepEqual(loaded.errors, []);
-    assert.equal(loaded.plan.pages.length, 3);
-    assert.deepEqual(loaded.plan.pages.map((p) => p.id), ['index-scale-5', 'index-scale-12', 'index-scale-20']);
-    assert.deepEqual(loaded.plan.pages.map((p) => p.path), [
-      '/index.html?preset=5',
-      '/index.html?preset=12',
-      '/index.html?preset=20'
-    ]);
+    assert.equal(loaded.plan.pages.length, 1);
+    assert.equal(loaded.plan.pages[0].id, 'index-main');
+    assert.equal(loaded.plan.pages[0].path, '/index.html?preset=12');
     assert.equal(loaded.plan.pages[0].viewport, 960);
-    assert.equal(loaded.plan.pages[1].panels.length, 1);
-    assert.equal(loaded.plan.pages[1].panels[0].id, 'roster');
+    assert.equal(loaded.plan.pages[0].changes.length, 1);
+    assert.equal(loaded.plan.pages[0].panels.length, 3);
+    assert.equal(loaded.plan.pages[0].panels[1].parent, 'roster');
 
     const srv = await startLiveServer({ planPath: dir, adapter: 'prototype' });
     try {
       const shellRes = await fetch(`${srv.baseUrl}/__smyw/`);
       const shellHtml = await shellRes.text();
       assert.equal(shellRes.status, 200);
-      assert.match(shellHtml, /index-scale-5/);
-      assert.match(shellHtml, /index-scale-12/);
-      assert.match(shellHtml, /index-scale-20/);
+      assert.match(shellHtml, /index-main/);
+      assert.match(shellHtml, /roster-running/);
 
-      const pageRes = await fetch(`${srv.baseUrl}/__smyw/local/index-scale-20/index.html?preset=20`);
+      const shellJs = await (await fetch(`${srv.baseUrl}/__smyw/shell.js`)).text();
+      assert.match(shellJs, /panel\.query/);
+
+      const pageRes = await fetch(`${srv.baseUrl}/__smyw/local/index-main/index.html?preset=20`);
       assert.equal(pageRes.status, 200);
       assert.match(await pageRes.text(), /\/__smyw\/inject\.js/);
     } finally {
@@ -442,7 +479,7 @@ test('prototype 适配器：通过 smyw-views 展开多状态与浮层画板，�
   }
 });
 
-test('prototype 适配器：smyw-views 非法 JSON、重复 id 或声明 query 但未读取 URL 参数时 fail-close', () => {
+test('prototype 适配器：smyw-views 非法 JSON、平铺无 Wireflow、悬空/成环 parent 或缺触发器时 fail-close', () => {
   const dir = makeTempDir('proto-views-bad');
   try {
     writeFileSync(
@@ -465,6 +502,40 @@ test('prototype 适配器：smyw-views 非法 JSON、重复 id 或声明 query �
     );
     const noQueryReader = loadPlan(dir, { adapter: 'prototype' });
     assert.ok(noQueryReader.errors.some((e) => /URLSearchParams|location\.search/.test(e)));
+
+    const flatDump = [
+      '<!doctype html><html><body><script type="application/json" id="smyw-views">',
+      JSON.stringify([
+        { id: 'v1', name: '态1', query: 's=1' },
+        { id: 'v2', name: '态2', query: 's=2' },
+        { id: 'v3', name: '态3', query: 's=3' },
+        { id: 'v4', name: '态4', query: 's=4' }
+      ]),
+      '</script><script>new URLSearchParams(location.search);</script></body></html>'
+    ].join('');
+    writeFileSync(join(dir, 'index.html'), flatDump);
+    const flatRes = loadPlan(dir, { adapter: 'prototype' });
+    assert.ok(flatRes.errors.some((e) => /平铺|panels\[\]/.test(e)));
+
+    const badPanels = [
+      '<!doctype html><html><body><script type="application/json" id="smyw-views">',
+      JSON.stringify([
+        {
+          id: 'main',
+          name: '主页',
+          panels: [
+            { id: 'p1', name: '缺触发器', query: 's=1' },
+            { id: 'p2', name: '成环A', parent: 'p3', fromSelector: '#a', triggerLabel: 'A', afterAction: 'click:#a' },
+            { id: 'p3', name: '成环B', parent: 'p2', fromSelector: '#b', triggerLabel: 'B', afterAction: 'click:#b' }
+          ]
+        }
+      ]),
+      '</script><script>new URLSearchParams(location.search);</script></body></html>'
+    ].join('');
+    writeFileSync(join(dir, 'index.html'), badPanels);
+    const panelErr = loadPlan(dir, { adapter: 'prototype' });
+    assert.ok(panelErr.errors.some((e) => /fromSelector/.test(e)));
+    assert.ok(panelErr.errors.some((e) => /循环/.test(e)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

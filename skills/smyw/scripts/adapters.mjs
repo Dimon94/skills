@@ -212,6 +212,67 @@ export function extractPrototypeVariants(html) {
 const VIEW_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const STATE_SWITCH_ATTRS = ['preset', 'state', 'tab', 'view', 'mode', 'scene', 'filter'];
 
+function validateViewPanels(panels, viewLabel, errors) {
+  const validPanels = [];
+  const byId = new Map();
+  let usesQuery = false;
+
+  for (let j = 0; j < panels.length; j++) {
+    const pn = panels[j];
+    if (!pn || typeof pn !== 'object' || Array.isArray(pn)) {
+      errors.push(`${viewLabel}.panels[${j}] 必须是对象`);
+      continue;
+    }
+    const pnId = String(pn.id || '').trim();
+    const pnName = String(pn.name || '').trim();
+    if (!VIEW_ID_RE.test(pnId)) {
+      errors.push(`${viewLabel}.panels[${j}] 缺少合法 id`);
+      continue;
+    }
+    if (byId.has(pnId)) {
+      errors.push(`${viewLabel}.panels 中存在重复 id「${pnId}」`);
+      continue;
+    }
+    if (!pnName) errors.push(`${viewLabel}.panels[${j}]（${pnId}）缺少 name`);
+
+    const fromSelector = String(pn.fromSelector || '').trim();
+    const triggerLabel = String(pn.triggerLabel || '').trim();
+    const afterAction = String(pn.afterAction || '').trim();
+    const query = typeof pn.query === 'string' ? pn.query.trim().replace(/^\?/, '') : '';
+    if (!fromSelector) errors.push(`${viewLabel}.panels[${j}]（${pnId}）缺少 fromSelector，无法画出触发连线`);
+    if (!triggerLabel) errors.push(`${viewLabel}.panels[${j}]（${pnId}）缺少 triggerLabel，连线缺少跳转标签`);
+    if (!afterAction && !query) errors.push(`${viewLabel}.panels[${j}]（${pnId}）须声明 afterAction 或 query 以渲染目标状态`);
+    if (query) usesQuery = true;
+
+    const normalized = { ...pn, id: pnId, name: pnName, fromSelector, triggerLabel };
+    if (query) normalized.query = query;
+    byId.set(pnId, normalized);
+    validPanels.push(normalized);
+  }
+
+  for (const pn of validPanels) {
+    if (!pn.parent) continue;
+    const parentId = String(pn.parent).trim();
+    if (!byId.has(parentId)) {
+      errors.push(`Wireflow 校验失败：${viewLabel} 面板 #${pn.id} 的 parent「${parentId}」未在同页 panels[] 中定义`);
+      continue;
+    }
+    const visited = new Set([pn.id]);
+    let cur = parentId;
+    while (cur) {
+      if (visited.has(cur)) {
+        errors.push(`Wireflow 校验失败：${viewLabel} 面板 #${pn.id} 的 parent 链存在循环引用`);
+        break;
+      }
+      visited.add(cur);
+      const next = byId.get(cur);
+      cur = next && next.parent ? String(next.parent).trim() : '';
+    }
+  }
+
+  return { validPanels, usesQuery };
+}
+
 export function extractPrototypeViews(html) {
   const text = String(html || '');
   const match = /<script\b[^>]*\bid\s*=\s*["']smyw-views["'][^>]*>([\s\S]*?)<\/script>/i.exec(text);
@@ -232,6 +293,8 @@ export function extractPrototypeViews(html) {
   const errors = [];
   const seenIds = new Set();
   let usesQuery = false;
+  let totalPanels = 0;
+  let hasVariants = false;
 
   for (let i = 0; i < parsed.length; i++) {
     const item = parsed[i];
@@ -241,30 +304,40 @@ export function extractPrototypeViews(html) {
     }
     const id = String(item.id || '').trim();
     const name = String(item.name || '').trim();
+    const viewLabel = `smyw-views[${i}]（${id || '未命名'}）`;
     if (!VIEW_ID_RE.test(id)) errors.push(`smyw-views[${i}] 缺少合法 id（仅允许字母/数字/_/-）`);
     else if (seenIds.has(id)) errors.push(`smyw-views 中存在重复 id「${id}」`);
     else seenIds.add(id);
 
-    if (!name) errors.push(`smyw-views[${i}]（${id || '未命名'}）缺少 name`);
+    if (!name) errors.push(`${viewLabel} 缺少 name`);
 
     const rawQuery = typeof item.query === 'string' ? item.query.trim().replace(/^\?/, '') : '';
     if (rawQuery) usesQuery = true;
 
     const view = { id, name, query: rawQuery };
-    if (typeof item.variant === 'string' && item.variant.trim()) view.variant = item.variant.trim();
+    if (typeof item.variant === 'string' && item.variant.trim()) {
+      view.variant = item.variant.trim();
+      hasVariants = true;
+    }
     if (Number.isFinite(item.viewport) && item.viewport > 0) view.viewport = Math.round(item.viewport);
+    if (Array.isArray(item.changes) && item.changes.length > 0) {
+      view.changes = item.changes.filter((c) => c && typeof c === 'object' && String(c.id || '').trim());
+    }
     if (Array.isArray(item.panels) && item.panels.length > 0) {
-      const validPanels = [];
-      for (const pn of item.panels) {
-        if (!pn || typeof pn !== 'object' || !String(pn.id || '').trim() || !String(pn.name || '').trim()) {
-          errors.push(`smyw-views[${i}].panels 中存在缺少 id 或 name 的条目`);
-          continue;
-        }
-        validPanels.push(pn);
+      const res = validateViewPanels(item.panels, viewLabel, errors);
+      if (res.usesQuery) usesQuery = true;
+      if (res.validPanels.length) {
+        view.panels = res.validPanels;
+        totalPanels += res.validPanels.length;
       }
-      if (validPanels.length) view.panels = validPanels;
     }
     views.push(view);
+  }
+
+  if (views.length >= 4 && totalPanels === 0 && !hasVariants) {
+    errors.push(
+      `smyw-views 将 ${views.length} 个非变体视图全部平铺为顶层画板且未声明 panels[] Wireflow 跳转关系；请只保留主场景作为顶层视图，将触发弹层、抽屉、展开态与交互状态挂到对应主页面的 panels[]（含 fromSelector、triggerLabel、afterAction/query、可选 parent 与 extract）`
+    );
   }
 
   if (usesQuery) {
@@ -372,6 +445,7 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
           page.variantLabel = v.name;
         }
         if (v.viewport) page.viewport = v.viewport;
+        if (v.changes) page.changes = v.changes;
         if (v.panels) page.panels = v.panels;
         pages.push(page);
       }

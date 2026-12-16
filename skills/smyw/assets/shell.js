@@ -4100,6 +4100,69 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     reloadProtoControlFrames();
   }
 
+  const PC_UI_KEY = `${STORAGE_KEY}:pc-ui`;
+  const protoControlsUi = (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem(PC_UI_KEY) || '{}');
+      return {
+        open: typeof s.open === 'boolean' ? s.open : false,
+        x: Number.isFinite(s.x) ? s.x : null,
+        y: Number.isFinite(s.y) ? s.y : null
+      };
+    } catch {
+      return { open: false, x: null, y: null };
+    }
+  })();
+  function saveProtoControlsUi() {
+    try { localStorage.setItem(PC_UI_KEY, JSON.stringify(protoControlsUi)); } catch {}
+  }
+  function applyProtoControlsPos(slot) {
+    if (!slot) return;
+    if (protoControlsUi.x !== null && protoControlsUi.y !== null) {
+      const maxX = Math.max(8, window.innerWidth - (slot.offsetWidth || 220) - 8);
+      const maxY = Math.max(8, window.innerHeight - (slot.offsetHeight || 44) - 8);
+      const x = Math.min(maxX, Math.max(8, protoControlsUi.x));
+      const y = Math.min(maxY, Math.max(8, protoControlsUi.y));
+      slot.style.left = `${x}px`;
+      slot.style.top = `${y}px`;
+      slot.style.bottom = 'auto';
+    } else {
+      slot.style.left = '16px';
+      slot.style.top = 'auto';
+      slot.style.bottom = '16px';
+    }
+  }
+  function startProtoControlsDrag(ev, slot) {
+    if (ev.button !== 0 || ev.target.closest('button')) return;
+    ev.preventDefault();
+    const rect = slot.getBoundingClientRect();
+    const startX = ev.clientX;
+    const startY = ev.clientY;
+    const origLeft = rect.left;
+    const origTop = rect.top;
+    let moved = false;
+    slot.classList.add('is-dragging');
+    const onMove = (e) => {
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true;
+      const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+      const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+      protoControlsUi.x = Math.min(maxX, Math.max(8, Math.round(origLeft + dx)));
+      protoControlsUi.y = Math.min(maxY, Math.max(8, Math.round(origTop + dy)));
+      applyProtoControlsPos(slot);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      slot.classList.remove('is-dragging');
+      if (moved) saveProtoControlsUi();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
   function renderProtoControlsBar() {
     const slot = document.getElementById('smyw-proto-controls');
     if (!slot) return;
@@ -4110,13 +4173,36 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     }
     initProtoControlsState();
     slot.style.display = 'flex';
+    slot.classList.toggle('is-open', protoControlsUi.open);
     const isDirty = ctrls.some((c) => c.param && String(protoControlsState[c.param] ?? '') !== String(c.default ?? ''));
-    const items = [];
-    ctrls.forEach((c, idx) => {
-      if (idx > 0) items.push(h('div', { class: 'pc-sep' }));
+
+    const head = h('div', {
+      class: 'pc-head',
+      title: '按住拖动可移动位置',
+      onpointerdown: (e) => startProtoControlsDrag(e, slot)
+    },
+      h('span', { class: 'pc-grip', 'aria-hidden': 'true' }, '⋮⋮'),
+      h('span', { class: 'pc-title' }, `原型控制 (${ctrls.length})`),
+      isDirty ? h('button', { class: 'pc-btn pc-reset', title: '重置全部控制项', onclick: resetProtoControls }, ic('rotate', 11), '重置') : null,
+      h('button', {
+        class: 'pc-btn pc-toggle-open',
+        title: protoControlsUi.open ? '收起控制面板' : '展开控制面板',
+        onclick: () => { protoControlsUi.open = !protoControlsUi.open; saveProtoControlsUi(); renderProtoControlsBar(); }
+      }, protoControlsUi.open ? '收起' : '展开')
+    );
+
+    if (!protoControlsUi.open) {
+      mount(slot, head);
+      applyProtoControlsPos(slot);
+      return;
+    }
+
+    const rows = [];
+    const actions = [];
+    ctrls.forEach((c) => {
       if (c.kind === 'select') {
         const cur = String(protoControlsState[c.param] ?? c.default ?? '');
-        items.push(h('div', { class: 'pc-grp' },
+        rows.push(h('div', { class: 'pc-row' },
           h('span', { class: 'pc-lbl' }, c.label),
           h('div', { class: 'pc-seg' },
             ...(c.options || []).map((opt) => h('button', {
@@ -4129,22 +4215,27 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         const onVal = String(c.onValue ?? '1');
         const offVal = String(c.offValue ?? '0');
         const isOn = String(protoControlsState[c.param] ?? c.default ?? offVal) === onVal;
-        items.push(h('button', {
-          class: 'pc-btn pc-tog' + (isOn ? ' on' : ''),
-          onclick: () => setProtoControl(c.param, isOn ? offVal : onVal)
-        }, c.label, isOn ? ' · 开' : ' · 关'));
+        rows.push(h('div', { class: 'pc-row' },
+          h('span', { class: 'pc-lbl' }, c.label),
+          h('button', {
+            class: 'pc-btn pc-tog' + (isOn ? ' on' : ''),
+            onclick: () => setProtoControl(c.param, isOn ? offVal : onVal)
+          }, isOn ? '已开启' : '已关闭')
+        ));
       } else if (c.kind === 'action') {
-        items.push(h('button', {
+        actions.push(h('button', {
           class: 'pc-btn pc-act',
           onclick: () => runProtoControlAction(c)
         }, ic('play', 11), c.label));
       }
     });
-    if (isDirty) {
-      items.push(h('div', { class: 'pc-sep' }));
-      items.push(h('button', { class: 'pc-btn pc-reset', title: '重置全部原型控制项', onclick: resetProtoControls }, ic('rotate', 12), '重置'));
-    }
-    mount(slot, ...items);
+
+    const body = h('div', { class: 'pc-body' },
+      ...rows,
+      actions.length ? h('div', { class: 'pc-actions' }, ...actions) : null
+    );
+    mount(slot, head, body);
+    applyProtoControlsPos(slot);
   }
 
   // ---- Signature Figma UI3 Bottom-Center Floating Toolbar ----

@@ -326,32 +326,45 @@ html, body, #app {
 }
 .chat-send:hover { background: var(--accent-hover); }
 
-/* ---- Prototype Host Controls Bar (Canvas vs. Controls Separation) ---- */
+/* ---- Prototype Host Controls Panel (Draggable & Collapsible) ---- */
 .proto-controls {
-  position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 32;
-  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
-  max-width: calc(100vw - 420px); overflow-x: auto; scrollbar-width: none;
-  padding: 5px 10px; border-radius: 11px;
+  position: fixed; left: 16px; bottom: 16px; z-index: 36;
+  display: flex; flex-direction: column;
+  width: max-content; max-width: min(360px, calc(100vw - 32px));
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(12px);
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+  user-select: none;
 }
-.proto-controls::-webkit-scrollbar { display: none; }
-.pc-grp { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.pc-lbl { font-size: 11px; font-weight: 600; color: #64748b; white-space: nowrap; }
-.pc-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 7px; background: #f1f5f9; }
-.pc-sep { width: 1px; height: 16px; background: rgba(15, 23, 42, 0.1); flex-shrink: 0; }
+.proto-controls.is-dragging { box-shadow: 0 16px 36px rgba(15, 23, 42, 0.2); opacity: 0.96; }
+.pc-head {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+  cursor: grab;
+}
+.proto-controls.is-dragging .pc-head { cursor: grabbing; }
+.proto-controls.is-open .pc-head { border-bottom: 1px solid rgba(15, 23, 42, 0.08); }
+.pc-grip { font-size: 12px; color: #94a3b8; letter-spacing: -1px; }
+.pc-title { font-size: 12px; font-weight: 600; color: #1e293b; margin-right: auto; white-space: nowrap; }
+.pc-body {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px;
+  max-height: min(60vh, 420px); overflow-y: auto;
+}
+.pc-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pc-lbl { font-size: 11.5px; font-weight: 600; color: #64748b; white-space: nowrap; }
+.pc-seg { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 7px; background: #f1f5f9; }
+.pc-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; border-top: 1px solid rgba(15, 23, 42, 0.06); }
 .pc-btn {
   appearance: none; border: 1px solid transparent; background: transparent; color: #334155;
   font-size: 11.5px; font-weight: 500; padding: 3px 8px; border-radius: 6px;
-  cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
+  cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
 }
-.pc-btn:hover { background: rgba(15, 23, 42, 0.05); color: #0f172a; }
+.pc-btn:hover { background: rgba(15, 23, 42, 0.06); color: #0f172a; }
 .pc-btn.on { background: #ffffff; color: #0d99ff; border-color: rgba(13, 153, 255, 0.25); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); font-weight: 600; }
-.pc-tog, .pc-act, .pc-reset { border-color: rgba(15, 23, 42, 0.1); background: #f8fafc; }
+.pc-tog, .pc-act, .pc-reset, .pc-toggle-open { border-color: rgba(15, 23, 42, 0.1); background: #f8fafc; }
 .pc-tog.on { background: #eff6ff; color: #0d99ff; border-color: rgba(13, 153, 255, 0.35); }
-.pc-act:hover { border-color: rgba(13, 153, 255, 0.35); color: #0d99ff; background: #f0f9ff; }
+.pc-act:hover, .pc-toggle-open:hover { border-color: rgba(13, 153, 255, 0.35); color: #0d99ff; background: #f0f9ff; }
 
 /* ---- Signature Figma UI3 Bottom-Center Floating Toolbar ---- */
 .toolbar {

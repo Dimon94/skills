@@ -85,7 +85,7 @@ function verifyDispatch({ dispatch, evidence }, head, gaps) {
   if (dispatch?.mode === 'waived' && text(dispatch.decision) && equal(evidence, [])) return;
   const briefs = dispatch?.briefs;
   if (dispatch?.mode !== 'split' || !Array.isArray(briefs) || !briefs.length || !Array.isArray(evidence)) {
-    gaps.push({ kind: 'missing-slice', actual: '缺完整派发清单、回执或免拆票决定', rerun: [] });
+    gaps.push({ kind: 'missing-slice', actual: '缺完整派发清单与回执，或缺单会话实现说明', rerun: [] });
     return;
   }
   for (const brief of briefs) {

@@ -36,7 +36,7 @@ Add failure modes matching the change as additional acceptance criteria:
 - **Persistent writes**: partial failure, restart recovery, legacy data versions.
 - **Multi-step state, retries, cancellation, or irreversible side effects**: check against the spec's Business Flow state diagram; if none exists, draw one and include it in the delivery summary for user confirmation.
 
-Freeze all original scenarios, oracle source blobs, and either the dispatch manifest or the no-split waiver per [Delivery Contract](../to-tickets/references/delivery-contract.md#freeze-and-handback). Approve the command and timeout that assert all outcomes from each original scenario's Seam. Mark commands safe to rerun in an exported copy as `local`. Mark external operations as `external` and separately approve read-only readback commands. The Tech Lead holds this plan; execution slices return only slice evidence.
+Freeze all original scenarios, oracle source blobs, and either the dispatch manifest or the single-lane record per [Delivery Contract](../to-tickets/references/delivery-contract.md#freeze-and-handback). Approve the command and timeout that assert all outcomes from each original scenario's Seam. Mark commands safe to rerun in an exported copy as `local`. Mark external operations as `external` and separately approve read-only readback commands. The Tech Lead holds this plan; execution slices return only slice evidence.
 
 Exit criteria: fixed-point SHA recorded; every "must" and "must not" in the spec mapped to an acceptance criterion; every criterion has an Independent Oracle or is handed to the user for confirmation; all applicable failure modes listed.
 

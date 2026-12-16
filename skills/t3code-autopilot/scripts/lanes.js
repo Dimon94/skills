@@ -182,7 +182,7 @@ function topCallbackPrompt(owner, stage) {
   const base = `需要父总控 "${owner}" 裁决、终审或收口时，在本线程执行 ${HANDOFF_COMMAND} <${[...HANDOFF_REASONS].join('|')}> --summary "<一句话>" [--preview <smyw URL>]，由哨兵送达。等待自己的下级时保持静默。仅通过账本交接向父总控回报。`;
   const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} ${MMF_DISPATCH} 只有 plan.json 的 breakeven 证明并行墙钟短于本会话直做时，才按 worker-dispatch 拆成互不相交的均衡叶切片（单份 plan.json + gate validate-plan/render-prompt/merge-wave），叶工作树仅跑 Local Action Check（禁止在 t3/* 分支跑 check-git.sh 等仓级钩子），所有 Integration Gate 在 MMF 集成分支统一执行。本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 mmf_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后跑独立 verifier 验真（Verifiable Attestation）并按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），用 awaiting_merge 交接。总控送审并经 smyw 人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
+    return `${base}${routing} ${MMF_DISPATCH} 只有 plan.json 的 breakeven 证明并行墙钟短于本会话直做时，才按 worker-dispatch 拆成互不相交的均衡叶切片（单份 plan.json + gate validate-plan/render-prompt/merge-wave），叶工作树仅跑 Local Action Check（禁止在 t3/* 分支跑 check-git.sh 等仓级钩子），所有 Integration Gate 在 MMF 集成分支统一执行。本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 mmf_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后跑独立 verifier 验真（Verifiable Attestation）并生成经 implement.js 校验通过的验收计划 JSON，按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），执行 ap handoff --reason awaiting_merge --mmf-plan <abs-path> [--compare <abs-path>] --summary "<一句话>" 交接。总控送审并经人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
   }
   return base + routing;
 }
@@ -329,11 +329,13 @@ function readWake(lane) {
     throw new Error(error);
   }
   const pending = wake.pending_handoff;
+  const validOptionalPath = (value) => value === undefined || value === null || (typeof value === 'string' && Boolean(value.trim()));
   const validPending = wake.event_seq === wake.acked_seq
     ? pending === null
     : pending?.seq === wake.event_seq && HANDOFF_REASONS.has(pending.reason)
       && typeof pending.summary === 'string' && pending.summary.trim() && validTimestamp(pending.at)
-      && (pending.preview === null || (typeof pending.preview === 'string' && PREVIEW_URL_RE.test(pending.preview)));
+      && (pending.preview === null || (typeof pending.preview === 'string' && PREVIEW_URL_RE.test(pending.preview)))
+      && validOptionalPath(pending.mmf_plan) && validOptionalPath(pending.compare);
   if (!validPending) throw new Error(error);
   return wake;
 }
@@ -350,7 +352,7 @@ function canHandoff(lane) {
     || isSignoffEscalated(lane);
 }
 
-function recordHandoff(ledger, id, { reason, summary, preview = null, now = new Date().toISOString() }) {
+function recordHandoff(ledger, id, { reason, summary, preview = null, mmfPlan = null, compare = null, now = new Date().toISOString() }) {
   const lane = herdrLedger.requireLane(ledger, id);
   if (!canHandoff(lane)) throw new Error(`lane "${id}" 当前不可交接；请确认本线程仍有活跃 lane`);
   if (!HANDOFF_REASONS.has(reason)) throw new Error(`handoff 需要 --reason <${[...HANDOFF_REASONS].join('|')}>`);
@@ -359,10 +361,25 @@ function recordHandoff(ledger, id, { reason, summary, preview = null, now = new 
   if (preview !== null && (typeof preview !== 'string' || !PREVIEW_URL_RE.test(preview))) {
     throw new Error('handoff --preview 需要有效的 http(s) URL');
   }
+  const normalizedPlan = mmfPlan === null || mmfPlan === undefined ? null : (typeof mmfPlan === 'string' ? mmfPlan.trim() : '');
+  if (mmfPlan !== null && mmfPlan !== undefined && !normalizedPlan) {
+    throw new Error('handoff --mmf-plan 需要有效的验收计划文件路径');
+  }
+  const normalizedCompare = compare === null || compare === undefined ? null : (typeof compare === 'string' ? compare.trim() : '');
+  if (compare !== null && compare !== undefined && !normalizedCompare) {
+    throw new Error('handoff --compare 需要有效的对比页文件路径');
+  }
+  if (isMmf(lane) && reason === 'awaiting_merge' && !normalizedPlan && !lane.dispatch?.planFile) {
+    throw new Error('MMF awaiting_merge 交接需要 --mmf-plan <implement {input, record} JSON 路径>；请先生成并通过 implement.js 校验后再交接');
+  }
   const wake = readWake(lane);
   if (wake.event_seq === Number.MAX_SAFE_INTEGER) throw new Error(`lane "${id}" 的交接序号已达上限`);
   if (!validTimestamp(now)) throw new Error('handoff 需要有效时间');
-  const event = { seq: wake.event_seq + 1, reason, summary: text, preview, at: now };
+  const event = {
+    seq: wake.event_seq + 1, reason, summary: text, preview, at: now,
+    ...(normalizedPlan ? { mmf_plan: normalizedPlan } : {}),
+    ...(normalizedCompare ? { compare: normalizedCompare } : {}),
+  };
   lane.wake = wake;
   wake.event_seq = event.seq;
   wake.pending_handoff = event;
@@ -622,6 +639,8 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
       out.needs_attention.push({
         lane_id: lane.id, issue: lane.issue, stage: lane.stage, event_seq: handoff.seq,
         reason: handoff.reason, summary: handoff.summary, preview: handoff.preview,
+        ...(handoff.mmf_plan ? { mmf_plan: handoff.mmf_plan } : {}),
+        ...(handoff.compare ? { compare: handoff.compare } : {}),
       });
     } else if (card) {
       continue;
@@ -839,7 +858,9 @@ function decide(lane, target, facts) {
   const blocked = () => ({ kind: 'blocked', blocks });
   const advance = delivery => ({ kind: 'advance', delivery });
   const noop = { kind: 'noop' };
-  const submit = `ap set-stage --id ${lane.id} --stage awaiting_merge --mmf-plan ${shellArg(facts.planFile, 'MMF_PLAN')} --compare ${shellArg(facts.compare?.file || previous?.compare?.file, 'COMPARE')}`;
+  const elasticNoCompareHint = isElasticSpec(facts.spec) && facts.spec?.hasUi !== true && !facts.compare && !previous?.compare?.file;
+  const compareArg = elasticNoCompareHint ? '' : ` --compare ${shellArg(facts.compare?.file || previous?.compare?.file, 'COMPARE')}`;
+  const submit = `ap set-stage --id ${lane.id} --stage awaiting_merge --mmf-plan ${shellArg(facts.planFile, 'MMF_PLAN')}${compareArg}`;
   const add = (gate, missing, owner, recover = facts.recover || submit, gaps) =>
     blocks.push({ gate, missing, owner, recover, ...(gaps && { gaps }) });
   if (previous?.closedAt || lane.status === 'done') {

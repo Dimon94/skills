@@ -1345,7 +1345,7 @@ test('PROBE-D1 先生成对比、带参数送审、人工确认后登记 merge_c
   assert.deepEqual(h.writes(), [['DD-850', 'review'], ['DD-850', 'done']]);
 });
 
-test('UI MMF 会话内确认经 merge_signoff resolve 即可登记 merge_confirmed，送审前的确认不算', () => {
+test('UI MMF 会话内确认经 merge_signoff resolve 即可登记 merge_confirmed，送审前的确认不算', async () => {
   const h = startMmf();
   const e = evidence(h);
   e.approve(Date.now() - 60_000);
@@ -1353,6 +1353,7 @@ test('UI MMF 会话内确认经 merge_signoff resolve 即可登记 merge_confirm
   h.run('resolve', '--id', 'm2');
   assert.equal(e.submit().stage, 'awaiting_merge');
   blocked(e.confirm, 'merge-confirmed');
+  await new Promise(resolve => setTimeout(resolve, 5));
   h.run('escalate', '--id', 'm2', '--kind', 'merge_signoff', '--preview', 'http://127.0.0.1:4321', '--reason', '对比页已探活');
   h.run('resolve', '--id', 'm2');
   assert.equal(e.confirm().stage, 'merge_confirmed');
@@ -2608,4 +2609,45 @@ test('worker-dispatch bridge: 单张子票拆为多个并行 Dev 切片时，先
 
   h.runAs('mmf-2', 'set-stage', '--id', 'dd965-s2', '--stage', 'done');
   assert.equal(doneCount(), beforeDone + 1);
+});
+
+test('MMF awaiting_merge 交接强制校验 --mmf-plan 并透传结构化路径给 set-stage，已送审重交接允许省略', () => {
+  const h = harness();
+  const mmfPlan = planAndRegisterMmf(h, { issue: 'DD-850' });
+  assert.match(mmfPlan.callback_prompt, /--mmf-plan/);
+  deliverUnsplit(h, mmfPlan, 'DD-850');
+  const { plan, compare } = evidence(h);
+  const badPlan = path.join(path.dirname(plan), 'bad-plan.json');
+  write(badPlan, { input: {} });
+
+  const before = readText(h.ledger);
+  assert.throws(() => h.runAs('mmf-2', 'handoff', '--reason', 'awaiting_merge', '--summary', 'MR #17 已就绪'), /--mmf-plan/);
+  assert.throws(() => h.runAs('mmf-2', 'handoff', '--reason', 'awaiting_merge', '--mmf-plan', '/tmp/nonexistent-plan.json', '--summary', 'MR #17'), /input\.mmf/);
+  assert.throws(() => h.runAs('mmf-2', 'handoff', '--reason', 'awaiting_merge', '--mmf-plan', badPlan, '--summary', 'MR #17'), /input\.mmf/);
+  assert.throws(() => h.runAs('mmf-2', 'handoff', '--reason', 'awaiting_merge', '--mmf-plan', plan, '--compare', '/tmp/nonexistent-compare.json', '--summary', 'MR #17'), /--compare/);
+  assert.equal(readText(h.ledger), before);
+
+  const handed = h.runAs('mmf-2', 'handoff', '--reason', 'awaiting_merge', '--mmf-plan', plan, '--compare', compare, '--summary', 'MR #17 待送审').output;
+  assert.equal(handed.mmf_plan, path.resolve(plan));
+  assert.equal(handed.compare, path.resolve(compare));
+
+  const polled = h.run('poll').output;
+  assert.equal(polled.needs_attention[0].mmf_plan, path.resolve(plan));
+  assert.equal(polled.needs_attention[0].compare, path.resolve(compare));
+
+  const submitted = h.run('set-stage', '--id', 'm2', '--stage', 'awaiting_merge').output;
+  assert.equal(submitted.stage, 'awaiting_merge');
+  assert.equal(submitted.dispatch.planFile, path.resolve(plan));
+
+  h.run('escalate', '--id', 'm2', '--kind', 'merge_signoff', '--reason', '等待人工合入确认');
+  const rehanded = h.runAs('mmf-2', 'handoff', '--reason', 'awaiting_merge', '--summary', '用户已在页面确认，请 resolve').output;
+  assert.equal(rehanded.reason, 'awaiting_merge');
+  assert.equal('mmf_plan' in rehanded, false);
+});
+
+test('独立 Fix awaiting_merge 交接不要求 --mmf-plan', () => {
+  const h = harness();
+  seedFix(h);
+  const handed = h.runAs('fix', 'handoff', '--reason', 'awaiting_merge', '--summary', '修复已就绪').output;
+  assert.equal(handed.reason, 'awaiting_merge');
 });

@@ -304,8 +304,33 @@ function handoff(ledger, flags, env) {
   }
   const [{ id }] = matches;
   const { reason, summary, preview } = flags;
-  const event = lanes.recordHandoff(ledger, id, { reason, summary, preview });
-  return { lane_id: id, event_seq: event.seq, reason: event.reason };
+  let mmfPlan = null;
+  if (flags['mmf-plan'] !== undefined) {
+    if (typeof flags['mmf-plan'] !== 'string' || !flags['mmf-plan'].trim()) {
+      throw new Error('handoff --mmf-plan 需要有效的验收计划文件路径');
+    }
+    mmfPlan = path.resolve(flags['mmf-plan']);
+    const payload = readJson(mmfPlan);
+    if (!payload || typeof payload?.input?.mmf !== 'string' || !payload.input.mmf.trim()) {
+      throw new Error(`handoff --mmf-plan 无效或缺少 input.mmf：${mmfPlan}`);
+    }
+  }
+  let compare = null;
+  if (flags.compare !== undefined) {
+    if (typeof flags.compare !== 'string' || !flags.compare.trim()) {
+      throw new Error('handoff --compare 需要有效的对比页文件路径');
+    }
+    compare = path.resolve(flags.compare);
+    if (!readJson(compare)) {
+      throw new Error(`handoff --compare 文件不存在或不是有效 JSON：${compare}`);
+    }
+  }
+  const event = lanes.recordHandoff(ledger, id, { reason, summary, preview, mmfPlan, compare });
+  return {
+    lane_id: id, event_seq: event.seq, reason: event.reason,
+    ...(event.mmf_plan ? { mmf_plan: event.mmf_plan } : {}),
+    ...(event.compare ? { compare: event.compare } : {}),
+  };
 }
 
 function gitHead(tree) {
@@ -613,7 +638,10 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
   if (facts.treeHead) facts.requiredChecks = deps.requiredChecks(lane.tree, facts.treeHead);
   if (lane.tree) facts.aelCloseout = (deps.aelCloseout ?? collectAelCloseout)(lane.tree, facts.spec, env);
   Object.assign(facts, collectReviews(ledger, lane));
-  const file = target === 'merge_confirmed' ? binding?.planFile : flags['mmf-plan'] || binding?.planFile;
+  const pendingHandoff = lane.wake?.pending_handoff?.reason === 'awaiting_merge' ? lane.wake.pending_handoff : null;
+  const file = target === 'merge_confirmed'
+    ? binding?.planFile
+    : flags['mmf-plan'] || pendingHandoff?.mmf_plan || binding?.planFile;
   facts.planFile = typeof file === 'string' && path.resolve(file);
   const payload = readJson(facts.planFile);
   const manifest = payload?.input?.dispatch;
@@ -631,7 +659,7 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
     const receipt = gates.find(g => g?.name === 'Standards' && g.base === facts.treeHead && g.status === 'n/a');
     facts.standardsReceipt = standardsExemption(receipt?.detail);
   }
-  const compareFile = flags.compare || lane.delivery?.compare?.file;
+  const compareFile = flags.compare || pendingHandoff?.compare || lane.delivery?.compare?.file;
   const bind = target === 'awaiting_merge' && !lane.delivery?.reviewedAt;
   facts.compare = readComparison(compareFile, bind ? lanes.evidenceKey(facts) : null);
   if (target === 'merge_confirmed') {

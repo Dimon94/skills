@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadPlan } from '../scripts/lib.mjs';
-import { extractPrototypeVariants } from '../scripts/adapters.mjs';
+import { extractPrototypeVariants, extractPrototypeViews, detectCollapsedInteractiveUi } from '../scripts/adapters.mjs';
 import { startLiveServer } from '../scripts/serve.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -380,6 +380,125 @@ test('daemon：已运行的服务代码版本落后时，按原端口换新进�
     assert.equal(alive(first.pid), false, '旧进程须退出');
   } finally {
     if (current) process.kill(current.pid);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('prototype 适配器：通过 smyw-views 展开多状态与浮层画板，保留 query、viewport 与 panels', async () => {
+  const dir = makeTempDir('proto-views');
+  try {
+    writeFileSync(
+      join(dir, 'index.html'),
+      [
+        '<!doctype html><html><head><title>分栏 Dock 原型</title></head><body>',
+        '<div role="dialog" id="roster" style="display:none">Roster</div>',
+        '<button data-preset="5">5 Bots</button><button data-preset="12">12 Bots</button><button data-preset="20">20 Bots</button>',
+        '<script type="application/json" id="smyw-views">',
+        JSON.stringify([
+          { id: 'scale-5', name: '5 Bots · 轻量态', query: 'preset=5', viewport: 960 },
+          { id: 'scale-12', name: '12 Bots · 默认态', query: 'preset=12', panels: [{ id: 'roster', name: 'Roster 搜索浮层', kind: 'popover', fromSelector: '#open-roster', afterAction: 'click:#open-roster', extract: '#roster' }] },
+          { id: 'scale-20', name: '20 Bots · 满载溢出', query: 'preset=20' }
+        ]),
+        '</script>',
+        '<script>const p = new URLSearchParams(location.search); document.body.dataset.active = p.get("preset") || "12";</script>',
+        '</body></html>'
+      ].join('\n')
+    );
+
+    const parsed = extractPrototypeViews(readFileSync(join(dir, 'index.html'), 'utf8'));
+    assert.deepEqual(parsed.errors, []);
+    assert.equal(parsed.views.length, 3);
+
+    const loaded = loadPlan(dir, { adapter: 'prototype' });
+    assert.deepEqual(loaded.errors, []);
+    assert.equal(loaded.plan.pages.length, 3);
+    assert.deepEqual(loaded.plan.pages.map((p) => p.id), ['index-scale-5', 'index-scale-12', 'index-scale-20']);
+    assert.deepEqual(loaded.plan.pages.map((p) => p.path), [
+      '/index.html?preset=5',
+      '/index.html?preset=12',
+      '/index.html?preset=20'
+    ]);
+    assert.equal(loaded.plan.pages[0].viewport, 960);
+    assert.equal(loaded.plan.pages[1].panels.length, 1);
+    assert.equal(loaded.plan.pages[1].panels[0].id, 'roster');
+
+    const srv = await startLiveServer({ planPath: dir, adapter: 'prototype' });
+    try {
+      const shellRes = await fetch(`${srv.baseUrl}/__smyw/`);
+      const shellHtml = await shellRes.text();
+      assert.equal(shellRes.status, 200);
+      assert.match(shellHtml, /index-scale-5/);
+      assert.match(shellHtml, /index-scale-12/);
+      assert.match(shellHtml, /index-scale-20/);
+
+      const pageRes = await fetch(`${srv.baseUrl}/__smyw/local/index-scale-20/index.html?preset=20`);
+      assert.equal(pageRes.status, 200);
+      assert.match(await pageRes.text(), /\/__smyw\/inject\.js/);
+    } finally {
+      await srv.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('prototype 适配器：smyw-views 非法 JSON、重复 id 或声明 query 但未读取 URL 参数时 fail-close', () => {
+  const dir = makeTempDir('proto-views-bad');
+  try {
+    writeFileSync(
+      join(dir, 'index.html'),
+      '<!doctype html><html><body><script type="application/json" id="smyw-views">{bad json</script></body></html>'
+    );
+    const badJson = loadPlan(dir, { adapter: 'prototype' });
+    assert.ok(badJson.errors.some((e) => /smyw-views.*JSON/i.test(e)));
+
+    writeFileSync(
+      join(dir, 'index.html'),
+      '<!doctype html><html><body><script type="application/json" id="smyw-views">[{"id":"dup","name":"A"},{"id":"dup","name":"B"}]</script></body></html>'
+    );
+    const dupId = loadPlan(dir, { adapter: 'prototype' });
+    assert.ok(dupId.errors.some((e) => /重复/.test(e)));
+
+    writeFileSync(
+      join(dir, 'index.html'),
+      '<!doctype html><html><body><script type="application/json" id="smyw-views">[{"id":"a","name":"A","query":"state=a"},{"id":"b","name":"B","query":"state=b"}]</script></body></html>'
+    );
+    const noQueryReader = loadPlan(dir, { adapter: 'prototype' });
+    assert.ok(noQueryReader.errors.some((e) => /URLSearchParams|location\.search/.test(e)));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('prototype 适配器：含隐藏弹窗或交互多态却折叠为单画板时 fail-close，smyw-single-view 可显式豁免', () => {
+  const dir = makeTempDir('proto-collapsed');
+  try {
+    const collapsedHtml = [
+      '<!doctype html><html><head><title>单画板多交互</title></head><body>',
+      '<button data-preset="5">5</button><button data-preset="12">12</button><button data-preset="20">20</button>',
+      '<div class="roster" role="dialog" style="display:none">Roster</div>',
+      '</body></html>'
+    ].join('\n');
+    assert.ok(detectCollapsedInteractiveUi(collapsedHtml).length >= 2);
+
+    writeFileSync(join(dir, 'index.html'), collapsedHtml);
+    const blocked = loadPlan(dir, { adapter: 'prototype' });
+    assert.ok(blocked.errors.some((e) => /smyw-views/.test(e)));
+
+    const stateOnlyHtml = [
+      '<!doctype html><html><body>',
+      '<button data-state="idle">idle</button><button data-state="thinking">thinking</button><button data-state="error">error</button>',
+      '</body></html>'
+    ].join('\n');
+    writeFileSync(join(dir, 'index.html'), stateOnlyHtml);
+    const blockedState = loadPlan(dir, { adapter: 'prototype' });
+    assert.ok(blockedState.errors.some((e) => /data-state/.test(e)));
+
+    const optOutHtml = stateOnlyHtml.replace('<body>', '<head><meta name="smyw-single-view" content="true"></head><body>');
+    writeFileSync(join(dir, 'index.html'), optOutHtml);
+    const allowed = loadPlan(dir, { adapter: 'prototype' });
+    assert.deepEqual(allowed.errors, []);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

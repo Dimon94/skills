@@ -2,7 +2,7 @@
 // L3
 //   COORD: skills/smyw/scripts/adapters.mjs
 //   INPUT: 输入路径（plan.json / UI 原型 HTML 或目录 / /statechart .mmd 或目录 / decisions.tsv 或目录）与可选 --adapter
-//   OUTPUT: detectAdapter、loadAdapterInput、extractHtmlMetaVersion、computePrototypeFingerprint、reconcilePrototypeVersion、freezeVisualBaseline、renderAuditHtml
+//   OUTPUT: detectAdapter、loadAdapterInput、extractHtmlMetaVersion、extractPrototypeVariants、extractPrototypeViews、detectCollapsedInteractiveUi、computePrototypeFingerprint、reconcilePrototypeVersion、freezeVisualBaseline、renderAuditHtml
 //   POS: smyw 三适配器零仪式挂载层（ADR 0026）：将 UI 原型、/statechart、decisions.tsv 统一投影为审阅壳合同，
 //        不改动旧 plan.json / spec-preview 兼容路径
 //   TEST: node --test skills/smyw/tests/adapters.test.mjs
@@ -209,6 +209,109 @@ export function extractPrototypeVariants(html) {
   return [...map.values()];
 }
 
+const VIEW_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const STATE_SWITCH_ATTRS = ['preset', 'state', 'tab', 'view', 'mode', 'scene', 'filter'];
+
+export function extractPrototypeViews(html) {
+  const text = String(html || '');
+  const match = /<script\b[^>]*\bid\s*=\s*["']smyw-views["'][^>]*>([\s\S]*?)<\/script>/i.exec(text);
+  if (!match) return { found: false, views: [], errors: [] };
+
+  let parsed;
+  try {
+    parsed = JSON.parse(match[1].trim());
+  } catch (err) {
+    return { found: true, views: [], errors: [`<script id="smyw-views"> JSON 解析失败：${err.message}`] };
+  }
+
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return { found: true, views: [], errors: ['<script id="smyw-views"> 必须是非空 JSON 数组'] };
+  }
+
+  const views = [];
+  const errors = [];
+  const seenIds = new Set();
+  let usesQuery = false;
+
+  for (let i = 0; i < parsed.length; i++) {
+    const item = parsed[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      errors.push(`smyw-views[${i}] 必须是对象`);
+      continue;
+    }
+    const id = String(item.id || '').trim();
+    const name = String(item.name || '').trim();
+    if (!VIEW_ID_RE.test(id)) errors.push(`smyw-views[${i}] 缺少合法 id（仅允许字母/数字/_/-）`);
+    else if (seenIds.has(id)) errors.push(`smyw-views 中存在重复 id「${id}」`);
+    else seenIds.add(id);
+
+    if (!name) errors.push(`smyw-views[${i}]（${id || '未命名'}）缺少 name`);
+
+    const rawQuery = typeof item.query === 'string' ? item.query.trim().replace(/^\?/, '') : '';
+    if (rawQuery) usesQuery = true;
+
+    const view = { id, name, query: rawQuery };
+    if (typeof item.variant === 'string' && item.variant.trim()) view.variant = item.variant.trim();
+    if (Number.isFinite(item.viewport) && item.viewport > 0) view.viewport = Math.round(item.viewport);
+    if (Array.isArray(item.panels) && item.panels.length > 0) {
+      const validPanels = [];
+      for (const pn of item.panels) {
+        if (!pn || typeof pn !== 'object' || !String(pn.id || '').trim() || !String(pn.name || '').trim()) {
+          errors.push(`smyw-views[${i}].panels 中存在缺少 id 或 name 的条目`);
+          continue;
+        }
+        validPanels.push(pn);
+      }
+      if (validPanels.length) view.panels = validPanels;
+    }
+    views.push(view);
+  }
+
+  if (usesQuery) {
+    const htmlWithoutManifest = text.slice(0, match.index) + text.slice(match.index + match[0].length);
+    if (!/\b(?:URLSearchParams|location\.search)\b/.test(htmlWithoutManifest)) {
+      errors.push('smyw-views 声明了 query 参数，但 HTML 未读取 URLSearchParams / location.search，各画板会渲染为同一默认态');
+    }
+  }
+
+  return { found: true, views, errors };
+}
+
+function hasSingleViewOptOut(html) {
+  const text = String(html || '');
+  for (const m of text.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/\bname\s*=\s*["']smyw-single-view["']/i.test(tag)) continue;
+    if (/\bcontent\s*=\s*["']\s*(?:true|1|yes)\s*["']/i.test(tag)) return true;
+  }
+  return false;
+}
+
+export function detectCollapsedInteractiveUi(html) {
+  const text = String(html || '');
+  const signals = [];
+
+  if (/\brole\s*=\s*["'](?:alert)?dialog["']/i.test(text) || /\baria-modal\s*=\s*["']true["']/i.test(text) || /<dialog\b/i.test(text)) {
+    signals.push('存在 dialog/modal 弹层');
+  } else if (/\.(?:modal|drawer|popover|roster|sheet|dialog)\b[^{]*\{[^}]*\bdisplay\s*:\s*none\b/i.test(text)) {
+    signals.push('存在默认隐藏的 modal/drawer/popover/roster 浮层');
+  }
+
+  for (const attr of STATE_SWITCH_ATTRS) {
+    const values = new Set();
+    const re = new RegExp(`\\bdata-${attr}\\s*=\\s*["']([^"']+)["']`, 'gi');
+    for (const m of text.matchAll(re)) {
+      const val = m[1].trim();
+      if (val) values.add(val);
+    }
+    if (values.size >= 2) {
+      signals.push(`data-${attr} (${[...values].slice(0, 5).join('/')})`);
+    }
+  }
+
+  return signals;
+}
+
 function loadPrototypeAdapter(inputPath, emptySpec) {
   const abs = resolve(inputPath);
   const st = statSync(abs);
@@ -240,6 +343,7 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
 
   const pages = [];
   const baselineInputs = [];
+  const errors = [];
   let explicitVersion = null;
   for (const file of htmlFiles) {
     const full = join(planDir, file);
@@ -250,8 +354,31 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
       explicitVersion = explicitVersion === null ? metaVersion : Math.max(explicitVersion, metaVersion);
     }
     const baseId = file.replace(/\.html?$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-').toLowerCase();
-    const variants = extractPrototypeVariants(html);
+    const declared = extractPrototypeViews(html);
     baselineInputs.push({ id: baseId, file, sha256: sha256File(full) });
+
+    if (declared.found) {
+      for (const err of declared.errors) errors.push(`${file}: ${err}`);
+      for (const v of declared.views) {
+        const page = {
+          id: `${baseId}-${v.id.toLowerCase()}`,
+          name: v.name,
+          path: v.query ? `/${file}?${v.query}` : `/${file}`,
+          html: file,
+          sourceFile: file
+        };
+        if (v.variant) {
+          page.variant = v.variant;
+          page.variantLabel = v.name;
+        }
+        if (v.viewport) page.viewport = v.viewport;
+        if (v.panels) page.panels = v.panels;
+        pages.push(page);
+      }
+      continue;
+    }
+
+    const variants = extractPrototypeVariants(html);
     if (variants.length > 1) {
       for (const v of variants) {
         const displayName = v.label || `${title} · 方案 ${v.key}`;
@@ -267,6 +394,14 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
       }
     } else {
       pages.push({ id: baseId, name: title, path: `/${file}`, html: file, sourceFile: file });
+      if (!hasSingleViewOptOut(html)) {
+        const signals = detectCollapsedInteractiveUi(html);
+        if (signals.length > 0) {
+          errors.push(
+            `${file}: 检测到未展开的交互态/浮层（${signals.join('；')}），但仅生成 1 张画板；请在 HTML 内声明 <script type="application/json" id="smyw-views"> 并按 URLSearchParams(location.search) 渲染所有可达状态与浮层（或拆分为多 HTML / ?variant=）；若确认仅单态，请加 <meta name="smyw-single-view" content="true">`
+          );
+        }
+      }
     }
   }
 
@@ -274,7 +409,7 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
   const plan = {
     id: `prototype-${basename(planDir)}`,
     title: `${basename(planDir)} · UI 原型审阅`,
-    summary: '零仪式挂载 UI 原型（支持并排变体对比、DOM 点选批注与确认后视觉基线冻结）',
+    summary: '零仪式挂载 UI 原型（支持多状态与变体并排、DOM 点选批注与确认后视觉基线冻结）',
     version: explicitVersion ?? 1,
     stage: 'prototype',
     adapter: 'prototype',
@@ -295,9 +430,11 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
     baselineInputs,
     explicitVersion,
     prototypeFingerprint,
-    errors: [],
+    errors,
     warnings: [],
-    summary: `✔ prototype 适配器已挂载 ${pages.length} 个视图（${htmlFiles.length} 个 HTML 文件）`
+    summary: errors.length
+      ? `✖ prototype 适配器校验失败：${errors.length} 个错误（${pages.length} 个视图）`
+      : `✔ prototype 适配器已挂载 ${pages.length} 个视图（${htmlFiles.length} 个 HTML 文件）`
   };
 }
 

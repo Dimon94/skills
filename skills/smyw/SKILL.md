@@ -9,7 +9,7 @@ metadata:
 
 `smyw` hosts three zero-ceremony human visual/decision review sources sharing the same point-and-annotate UI, Markdown audit export, and confirmation workflow (plus a standalone manual `plan.json` reverse-proxy mode outside MMF delivery gates):
 
-1. **UI Prototype (`prototype` adapter)**: Mounts a `prototype/UI.md` scratch directory or HTML file (including `moodboard.html`, `index.html`, and `?variant=` side-by-side variants), supports DOM point-and-annotate, auto-increments version on HTML content changes (or honors `<meta name="smyw-version" content="N">`), and automatically freezes `.live-inbox/visual-baseline-v<N>.json` upon plan confirmation.
+1. **UI Prototype (`prototype` adapter)**: Mounts a `prototype/UI.md` scratch directory or HTML file (expanding `<script type="application/json" id="smyw-views">` views, `?variant=` structural variants, and multi-HTML files onto side-by-side canvas artboards), supports DOM point-and-annotate, auto-increments version on HTML content changes (or honors `<meta name="smyw-version" content="N">`), and automatically freezes `.live-inbox/visual-baseline-v<N>.json` upon plan confirmation.
 2. **`/statechart` Statecharts & Decision Tables (`statechart` adapter)**: Mounts a directory containing `.mmd`, `report.md`, and `decision-table.md` (or a standalone `.mmd` file), projecting Violation Overlays (`breaks` / `mayBreak` / `repeats`), Counterexample Traces, and row-level Decision Table annotations.
 3. **Morning Decision Audit (`audit` adapter)**: Mounts `decisions.tsv` (and optional `Attention.md`), rendering `Attention` exception digests and expandable per-row evidence pointers (read-only within the same directory), with row-level annotation and export.
 4. **Standalone Same-Origin Reverse Proxy (`plan` adapter, manual only)**: Given a `plan.json`, overlays live-page incremental patches for ad-hoc UI reviews outside the MMF delivery gate.
@@ -25,6 +25,24 @@ node <skill_dir>/scripts/serve.mjs <prototype-dir|statechart-dir|decisions.tsv|p
 ```
 
 `--daemon` reuses a running server only when its `codeVersion` matches the smyw code on disk; after an smyw upgrade the next `--daemon` call replaces the stale process on the same port, so open review URLs stay valid. Approval files carry a `smyw-binding` digest of the reviewed bytes (format owned by `scripts/approval.mjs`); files without one, or bound to other bytes, read as unapproved and the page asks the user to confirm again.
+
+## Interactive Prototype Views (`smyw-views`)
+
+In `prototype` mode, reviewers annotate directly on canvas artboards; UI hidden behind JS clicks is invisible to review. Surface every reachable UI state, density/scale preset, empty/error/expanded state, and overlay (`dialog` / `modal` / `drawer` / `popover`) as its own artboard or `panels[]` entry:
+
+```html
+<script type="application/json" id="smyw-views">
+[
+  { "id": "default", "name": "默认态 (12 Bots)", "query": "preset=12" },
+  { "id": "scale-20", "name": "满载溢出态 (20 Bots)", "query": "preset=20" },
+  { "id": "roster-open", "name": "Roster 搜索浮层展开", "query": "preset=12&roster=open" }
+]
+</script>
+```
+
+- Read `new URLSearchParams(location.search)` on page load so each `query` renders its exact target state immediately; each entry also accepts optional `viewport`, `variant`, and `panels[]` (same schema as `plan.json` `panels[]`).
+- `--check` fails closed when a single-artboard HTML contains hidden overlays (`role="dialog"`, `<dialog>`, or hidden `.modal`/`.drawer`/`.popover`/`.roster`) or multi-state switchers (`data-preset`, `data-state`, `data-tab`, `data-view`, `data-mode`, `data-scene`, `data-filter`), or when `smyw-views` declares `query` without reading `URLSearchParams` / `location.search`. Add `<meta name="smyw-single-view" content="true">` only for genuinely single-state pages.
+- Done when: `--check` exits `0` and every interactive UI state and overlay in the prototype appears on the canvas ready for DOM annotation.
 
 ## Same-Origin Reverse Proxy Workflow (`plan` Compatibility Mode)
 

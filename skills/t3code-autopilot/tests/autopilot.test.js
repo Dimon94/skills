@@ -8,7 +8,7 @@ const path = require('node:path');
 const { runCli, defaultDeps } = require('../scripts/autopilot.js');
 const { execFileSync, spawnSync } = require('node:child_process');
 const sha = bytes => require('node:crypto').createHash('sha256').update(bytes).digest('hex');
-const { groupId, ackHandoff, pollLanes } = require('../scripts/lanes.js');
+const { groupId, ackHandoff, pollLanes, STAGE_SPEC } = require('../scripts/lanes.js');
 const { runSentinel } = require('../../herdr-autopilot/scripts/watch.js');
 
 const EPIC_OWNER = 'epic-controller';
@@ -166,11 +166,16 @@ function dispatchUnsplit(h, mmf, issue, thread) {
   h.runAs(thread, 'set-stage', '--id', id, '--stage', 'done', '--keep-tree', '--reason', '已集成并保留证据');
 }
 
-function planAndRegisterMmf(h, { id = 'm2', issue = 'DD-778', threadId = 'mmf-2', seq = '2', extra = {}, readOnly = false, repo = '/repo' } = {}) {
+function planAndRegisterMmf(h, { id = 'm2', issue = 'DD-778', threadId = 'mmf-2', seq = '2', task = 'backend', extra = {}, readOnly = false, repo = '/repo' } = {}) {
   const epic = h.deps.parentOf(issue) ?? issue;
-  const plan = h.run('plan', '--stage', 'mmf', '--seq', seq, '--issue', issue, '--epic', epic, '--label', 'Bot与总线', '--group-label', '经营MVP').output;
+  const plan = h.run('plan', '--stage', 'mmf', '--task', task, '--seq', seq, '--issue', issue, '--epic', epic, '--label', 'Bot与总线', '--group-label', '经营MVP').output;
   h.threads[EPIC_OWNER] = topThread(plan.group.id, `[Coord] ${epic} 经营MVP`);
-  h.threads[threadId] = topThread(plan.group.id, plan.title, { firstUserText: plan.callback_prompt, ...extra });
+  h.threads[threadId] = topThread(plan.group.id, plan.title, {
+    firstUserText: plan.callback_prompt,
+    providerInstanceId: plan.launch_args.modelSelection.instanceId,
+    model: plan.launch_args.modelSelection.model,
+    ...extra,
+  });
   const where = readOnly ? ['--read-only'] : ['--repo', repo, '--base', 'main'];
   h.run('register', '--plan-id', plan.plan_id, '--id', id, '--task-id', 't1', '--child', threadId, '--issue', issue, '--epic', epic, '--stage', 'mmf', '--seq', seq, ...where);
   return plan;
@@ -394,8 +399,8 @@ test('DD-862 malformed-watermark rejects damaged reads and writes, including seq
 });
 
 test('同一分组键在任何账本里都得到同一个确定性 UUID 与规范分组名', () => {
-  const a = harness().run('plan', '--stage', 'mmf', '--seq', '1', '--issue', 'DD-766', '--epic', 'DD-725', '--label', '宿主能力面', '--group-label', '经营MVP').output;
-  const b = harness().run('plan', '--stage', 'mmf', '--seq', '1', '--issue', 'DD-766', '--epic', 'DD-725', '--label', '宿主能力面', '--group-label', '经营MVP').output;
+  const a = harness().run('plan', '--stage', 'mmf', '--task', 'backend', '--seq', '1', '--issue', 'DD-766', '--epic', 'DD-725', '--label', '宿主能力面', '--group-label', '经营MVP').output;
+  const b = harness().run('plan', '--stage', 'mmf', '--task', 'backend', '--seq', '1', '--issue', 'DD-766', '--epic', 'DD-725', '--label', '宿主能力面', '--group-label', '经营MVP').output;
   assert.equal(a.group.id, b.group.id);
   assert.equal(a.group.id, groupId('epic', 'DD-725'));
   assert.match(a.group.id, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -513,7 +518,7 @@ test('[反例2] 拒绝同一 Epic 出现第二个总控线程，但允许已登�
   const plan = planAndRegisterMmf(h);
   // 历史反例：第二个总控线程（mcp:launch:3a68...）试图对同一 Epic DD-725 派发
   assert.throws(
-    () => h.runAs('second-controller', 'plan', '--stage', 'mmf', '--seq', '3', '--issue', 'DD-790', '--epic', 'DD-725', '--label', '第二总控'),
+    () => h.runAs('second-controller', 'plan', '--stage', 'mmf', '--task', 'backend', '--seq', '3', '--issue', 'DD-790', '--epic', 'DD-725', '--label', '第二总控'),
     /已由总控/,
   );
   // 正例：已登记的 MMF 顶层会话 mmf-2 在同一 Epic 分组内派生 Dev SubAgent
@@ -527,10 +532,14 @@ test('[反例2] 拒绝同一 Epic 出现第二个总控线程，但允许已登�
 
 test('[反例3] 拒绝总控自身未入组，或单总控混跑两个分组', () => {
   const h = harness();
-  const plan = h.run('plan', '--stage', 'mmf', '--seq', '1', '--issue', 'DD-766', '--epic', 'DD-725', '--label', '宿主能力面', '--group-label', '经营MVP').output;
+  const plan = h.run('plan', '--stage', 'mmf', '--task', 'backend', '--seq', '1', '--issue', 'DD-766', '--epic', 'DD-725', '--label', '宿主能力面', '--group-label', '经营MVP').output;
   // 历史反例：keyveil 总控 a1fd85a8 group: null
   h.threads[EPIC_OWNER] = topThread(null, '[Coord] DD-725 经营MVP');
-  h.threads['mmf-1'] = topThread(plan.group.id, plan.title, { firstUserText: plan.callback_prompt });
+  h.threads['mmf-1'] = topThread(plan.group.id, plan.title, {
+    firstUserText: plan.callback_prompt,
+    providerInstanceId: plan.launch_args.modelSelection.instanceId,
+    model: plan.launch_args.modelSelection.model,
+  });
   assert.throws(
     () => h.run('register', '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'DD-766', '--epic', 'DD-725', '--stage', 'mmf', '--seq', '1', '--read-only'),
     /总控线程.*不在分组/,
@@ -546,7 +555,7 @@ test('[反例3] 拒绝总控自身未入组，或单总控混跑两个分组', (
 
 test('[反例4] 拒绝错用启动方式（MMF 用 delegate_task / Dev 用 t3_thread_launch）和自由发挥命名', () => {
   const h = harness();
-  const plan = h.run('plan', '--stage', 'mmf', '--seq', '2', '--issue', 'DD-778', '--epic', 'DD-725', '--label', 'Bot与总线', '--group-label', '经营MVP').output;
+  const plan = h.run('plan', '--stage', 'mmf', '--task', 'backend', '--seq', '2', '--issue', 'DD-778', '--epic', 'DD-725', '--label', 'Bot与总线', '--group-label', '经营MVP').output;
   h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Coord] DD-725 经营MVP');
 
   // MMF 错用 delegate_task（有 parentThreadId）
@@ -564,7 +573,11 @@ test('[反例4] 拒绝错用启动方式（MMF 用 delegate_task / Dev 用 t3_th
   );
 
   // 登记正常 MMF 后，Dev 错用顶层会话（parentThreadId 为 null）
-  h.threads['mmf-2'] = topThread(plan.group.id, plan.title, { firstUserText: plan.callback_prompt });
+  h.threads['mmf-2'] = topThread(plan.group.id, plan.title, {
+    firstUserText: plan.callback_prompt,
+    providerInstanceId: plan.launch_args.modelSelection.instanceId,
+    model: plan.launch_args.modelSelection.model,
+  });
   h.run('register', '--plan-id', plan.plan_id, '--id', 'm2', '--task-id', 't1', '--child', 'mmf-2', '--issue', 'DD-778', '--epic', 'DD-725', '--stage', 'mmf', '--seq', '2', '--read-only');
   h.threads['dev-as-top'] = topThread(plan.group.id, '[Dev] DD-785 路由总线');
   assert.throws(
@@ -690,14 +703,29 @@ test('连续自动回复第 4 次熔断，别的总控线程的 lane 只计数�
   assert.throws(() => h.runAs('other', 'escalate', '--id', 'm2', '--kind', 'irreversible', '--reason', 'x'), /不归本线程/);
 
   h.runAs('new-owner', 'adopt', '--id', 'm2', '--from', EPIC_OWNER);
-  assert.equal(h.runAs('new-owner', 'plan', '--stage', 'mmf', '--seq', '3', '--issue', 'DD-800', '--epic', 'DD-725', '--label', '后续切片').output.group.owner_thread, 'new-owner');
+  assert.equal(h.runAs('new-owner', 'plan', '--stage', 'mmf', '--task', 'backend', '--seq', '3', '--issue', 'DD-800', '--epic', 'DD-725', '--label', '后续切片').output.group.owner_thread, 'new-owner');
+});
+
+test('Architectural Fitness Function: 写代码阶段不得隐式默认绑定 planning，mmf 必须显式传 Execution Profile', () => {
+  for (const stage of ['mmf', 'dev', 'fix', 'repair']) {
+    assert.equal(STAGE_SPEC[stage].task, null, `${stage} 不得隐式默认绑定模型角色`);
+  }
+  const h = harness();
+  assert.throws(
+    () => h.run('plan', '--stage', 'mmf', '--seq', '1', '--issue', 'JB-972', '--epic', 'JB-959', '--label', '真实视频模型', '--group-label', '海外首单'),
+    /需要显式 --task/,
+  );
+  const plan = h.run('plan', '--stage', 'mmf', '--task', 'backend', '--seq', '1', '--issue', 'JB-972', '--epic', 'JB-959', '--label', '真实视频模型', '--group-label', '海外首单').output;
+  assert.equal(plan.model_route.key, 'work.backend');
+  assert.equal(plan.model_route.agent, 'codex');
+  assert.equal(plan.model_route.model, 'gpt-6.2-sol');
 });
 
 test('S7 MMF 与 Fix 计划只要求 handoff，拒绝旧启动消息，接受新合同', () => {
   for (const stage of ['mmf', 'fix']) {
     const h = harness();
-    const args = ['--stage', stage, '--issue', 'DD-778',
-      ...(stage === 'mmf' ? ['--epic', 'DD-725'] : ['--task', 'backend'])];
+    const args = ['--stage', stage, '--issue', 'DD-778', '--task', 'backend',
+      ...(stage === 'mmf' ? ['--epic', 'DD-725'] : [])];
     const plan = h.run('plan', ...args, '--label', '变更审查', '--group-label', '变更审查').output;
     assert.match(plan.callback_prompt, /ap handoff --reason/);
     assert.doesNotMatch(plan.callback_prompt, /t3_thread_send/);
@@ -1065,7 +1093,7 @@ test('S6 仅五类强制升级可通知，换类各一次，熔断后同类升�
 
 test('[反例8] 调度者发起调度前未按规范改名时 register 拒绝；plan 输出 owner_title，改名后放行，已登记 MMF 派 SubAgent 不受影响', () => {
   const h = harness();
-  const plan = h.run('plan', '--stage', 'mmf', '--seq', '1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '命令行 M2-CLI', '--group-label', 'M2并行替换').output;
+  const plan = h.run('plan', '--stage', 'mmf', '--task', 'backend', '--seq', '1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '命令行 M2-CLI', '--group-label', 'M2并行替换').output;
   assert.equal(plan.owner_title, '[Coord] #182 M2并行替换');
   assert.doesNotMatch(plan.callback_prompt, /spec_review:\s*auto/);
   assert.doesNotMatch(plan.callback_prompt, /自动合入|Epic 最终 Review/);
@@ -1075,7 +1103,11 @@ test('[反例8] 调度者发起调度前未按规范改名时 register 拒绝；
 
   // 真实旧错误重放：总控入组但仍保留默认标题 "Resolve Wayfinder Issue 182..."
   h.threads[EPIC_OWNER] = topThread(plan.group.id, 'Resolve Wayfinder Issue 182');
-  h.threads['mmf-1'] = topThread(plan.group.id, plan.title, { firstUserText: plan.callback_prompt });
+  h.threads['mmf-1'] = topThread(plan.group.id, plan.title, {
+    firstUserText: plan.callback_prompt,
+    providerInstanceId: plan.launch_args.modelSelection.instanceId,
+    model: plan.launch_args.modelSelection.model,
+  });
   assert.throws(
     () => h.run('register', '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '1', '--read-only'),
     /t3_thread_update/,
@@ -1086,9 +1118,13 @@ test('[反例8] 调度者发起调度前未按规范改名时 register 拒绝；
   h.run('register', '--plan-id', plan.plan_id, '--id', 'm1', '--task-id', 't1', '--child', 'mmf-1', '--issue', 'https://github.com/Dimon94/keyveil/issues/182', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '1', '--read-only');
 
   // 纯调度会话改名为 [Coord] 后同样放行
-  const plan2 = h.run('plan', '--stage', 'mmf', '--seq', '2', '--issue', 'https://github.com/Dimon94/keyveil/issues/189', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '远端引擎 M2-SSH').output;
+  const plan2 = h.run('plan', '--stage', 'mmf', '--task', 'backend', '--seq', '2', '--issue', 'https://github.com/Dimon94/keyveil/issues/189', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--label', '远端引擎 M2-SSH').output;
   h.threads[EPIC_OWNER] = topThread(plan.group.id, plan2.owner_title);
-  h.threads['mmf-2'] = topThread(plan.group.id, plan2.title, { firstUserText: plan2.callback_prompt });
+  h.threads['mmf-2'] = topThread(plan.group.id, plan2.title, {
+    firstUserText: plan2.callback_prompt,
+    providerInstanceId: plan2.launch_args.modelSelection.instanceId,
+    model: plan2.launch_args.modelSelection.model,
+  });
   h.run('register', '--plan-id', plan2.plan_id, '--id', 'm2', '--task-id', 't2', '--child', 'mmf-2', '--issue', 'https://github.com/Dimon94/keyveil/issues/189', '--epic', 'https://github.com/Dimon94/keyveil/issues/182', '--stage', 'mmf', '--seq', '2', '--read-only');
 
   // 已登记的 MMF 顶层会话（[M1] ...）派生 Dev SubAgent 时，owner_title 为 null 且不要求改名为 [Epic]
@@ -1154,7 +1190,7 @@ test('MMF 按真实子票核对开发派发，漏派、只读审查和其他 MMF
 test('补登记用首轮的提示与选定模型，后续切换模型仍保留原工作树', () => {
   const h = harness();
   const root = path.dirname(h.ledger);
-  const plan = h.run('plan', '--stage', 'mmf', '--seq', '3', '--issue', 'DD-807',
+  const plan = h.run('plan', '--stage', 'mmf', '--task', 'planning', '--seq', '3', '--issue', 'DD-807',
     '--epic', 'DD-725', '--label', '经营工作台', '--group-label', '经营').output;
   h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Epic] DD-725 经营');
   const child = topThread(plan.group.id, plan.title, { threadId: 'child', runCount: 8,

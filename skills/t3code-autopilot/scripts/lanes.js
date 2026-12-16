@@ -58,7 +58,7 @@ const STAGE_SPEC = {
   proto:  { launch: 'top',      groupKind: 'map',  tag: 'Proto',  task: 'design' },
   search: { launch: 'subagent', groupKind: 'map',  tag: 'Search', task: 'research' },
   epic:   { launch: 'top',      groupKind: 'epic', tag: 'Epic',   task: 'planning' },
-  mmf:    { launch: 'top',      groupKind: 'epic', tag: 'MMF',    task: 'planning' },
+  mmf:    { launch: 'top',      groupKind: 'epic', tag: 'MMF',    task: null },
   dev:    { launch: 'subagent', groupKind: 'epic', tag: 'Dev',    task: null },
   merge:  { launch: 'subagent', groupKind: 'epic', tag: 'Merge',  task: 'backend' },
   test:   { launch: 'subagent', groupKind: 'epic', tag: 'Test',   task: 'testing' },

@@ -20,8 +20,37 @@ function route(r) {
   return `${r.agent}/${r.model}/${r.effort}`;
 }
 
+function resolveGroupPrimary(groupId, groups, visited = new Set()) {
+  if (!groupId || visited.has(groupId)) return null;
+  const group = groups?.[groupId];
+  if (!group || !Array.isArray(group.members)) return null;
+  visited.add(groupId);
+  const disabled = new Set(Array.isArray(group.off) ? group.off : []);
+  for (let i = 0; i < group.members.length; i += 1) {
+    if (disabled.has(i)) continue;
+    const member = group.members[i];
+    if (member && typeof member.group === "string") {
+      const nested = resolveGroupPrimary(member.group, groups, visited);
+      if (nested) return nested;
+    } else if (member && member.agent && member.model && member.effort) {
+      return member;
+    }
+  }
+  return null;
+}
+
+function workRoute(r, groups) {
+  if (typeof r?.group === "string") {
+    const group = groups?.[r.group];
+    const primary = resolveGroupPrimary(r.group, groups);
+    const mode = group?.routing ? `, ${group.routing}` : "";
+    return primary ? `${route(primary)} [pool:${r.group}${mode}]` : `pool:${r.group} (unavailable)`;
+  }
+  return route(r);
+}
+
 function lines(roles) {
-  const work = Object.entries(roles.work || {}).map(([type, r]) => `- work.${type}（${r.label || type}）→ ${route(r)}`);
+  const work = Object.entries(roles.work || {}).map(([type, r]) => `- work.${type}（${r.label || type}）→ ${workRoute(r, roles.groups)}`);
   const review = Object.entries(roles.review || {}).flatMap(([stage, axes]) =>
     Object.entries(axes).map(([axis, r]) => `- review.${stage}.${axis} → ${route(r)}`));
   return [...work, ...review];

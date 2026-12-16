@@ -17,7 +17,7 @@ Main script: `node scripts/autopilot.js <cmd>` (abbreviated `ap <cmd>` below); D
 
 ## Model Routing
 
-Before launching any top-level session, leaf Subagent, or cross-harness task, select the config role matching that work. Re-select on each dispatch when a Spec session transitions to ticket splitting, implementation, testing, or review. Config is maintained by `delivery-pipeline-setup` and read via `scripts/model-routing.js`.
+Before launching any top-level session, leaf Subagent, or cross-harness task, select the **Execution Profile** (`work.<id>`, backed by a **Model Pool** in `groups`) matching that work. Re-select on each dispatch when a session transitions to ticket splitting, implementation, testing, or review. Config is maintained by `delivery-pipeline-setup` and read via `scripts/model-routing.js`.
 
 - **Registered lanes**: Call `ap plan`, spread `...plan.launch_args` verbatim into the launch call, and pass `plan.plan_id` to `ap register`. `ap register` verifies the target thread's launch provider and model before advancing the issue. Resume already-registered lanes from their existing ledger entry.
 - **Ad-hoc tasks or cross-repo Coordinators**: Call `ap catalog` to inspect available `{id, label, hint}` work types, then call `ap model --launch <top|subagent> --task <type>`. For reviews, replace `--task` with `--review-scope <implementation|whole-change> --axis <standards|spec|verifier>`. Spread the returned `launch_args` verbatim into the launch tool, and step through returned `fallbacks[]` in order on provider unavailability or LLM Cascade fallback. For independent harness switches, use `delegate_task`'s `target`.
@@ -34,7 +34,7 @@ Each **Map**, **Epic**, and standalone **Fix** occupies its own session group bo
 | Map search/research | `search` | Leaf `delegate_task` | Same Map group | `[Search] <Key> <short>` | `<P>wayfinder <map URL> <ticket URL>` |
 | Map non-search ticket | `grill` / `proto` | Top `t3_thread_launch` | Same Map group | `[Grill\|Proto] <Key> <short>` | `<P>wayfinder <map URL> <ticket URL>` |
 | Epic Coordinator | `epic` | Top `t3_thread_launch` | `Epic <Key> <short>` | `[Epic] <Key> <short>` | `<P>to-epic <goal & ref>` |
-| MMF under Epic | `mmf` (with `--seq N`) | Top `t3_thread_launch` | Same Epic group | `[M<N>] <SpecKey> <short>` | `<P>to-mmf` → `<P>to-tickets` → dispatch Developers by Wave → `<P>dimon-mode` push PR |
+| MMF under Epic | `mmf` (with `--seq N --task <profile>`) | Top `t3_thread_launch` | Same Epic group | `[M<N>] <SpecKey> <short>` | `<P>to-mmf` → `<P>to-tickets` → dispatch Developers by Wave → `<P>dimon-mode` push PR |
 | Sub-ticket in MMF | `dev` / `merge` / `test` / `review` / `repair` | Leaf `delegate_task` | Same Epic group | `[Dev\|Merge\|Test\|Review\|Repair] <Key> <short>` | Execute single responsibility per ticket contract |
 | Standalone Bugfix | `fix` (with `--task`) | Top `t3_thread_launch` | `Fix <Key> <short>` | `[Fix] <Key> <short>` | `<P>dimon-mode` per `bug-fix.md` / `small-change.md` |
 
@@ -95,7 +95,7 @@ For standalone MMFs, pass the same coordinate to `--epic` and `--issue`; before 
      --label "<short-label>" [--group-label "<group-short>"] \
      [--task <task_type> | --review-scope <implementation|whole-change> --axis <verifier|standards|spec>]
    ```
-   Pass explicit task types for `dev`, `repair`, and `fix`. Pass explicit review scope and axis for `review`. Defaults: `test` → `testing`, `search` → `research`, `grill` / `proto` → `design`.
+   Pass explicit **Execution Profile** (`--task`) for every code-writing stage: `mmf`, `dev`, `repair`, and `fix`. Pass explicit review scope and axis for `review`. Defaults for non-coding stages: `map` / `epic` → `planning`, `test` → `testing`, `search` → `research`, `grill` / `proto` → `design`.
 2. **Group and rename Coordinator**: If this thread is not yet in `plan.group`, call `t3_thread_group({ action: "group", group: plan.group })`. If `plan.owner_title` is non-empty and this thread's title starts with neither the group role prefix (`[Map] ` / `[Epic] ` / `[Fix] `) nor `[Coord] `, also call `t3_thread_update({ action: "rename", title: plan.owner_title })`.
 3. **Launch and group**:
    - `plan.launch === "top"`: call `t3_thread_launch({ title: plan.title, ...plan.launch_args, workspaceStrategy, message })`, then call `t3_thread_group({ action: "group", threadId, group: plan.group })` on the new thread.

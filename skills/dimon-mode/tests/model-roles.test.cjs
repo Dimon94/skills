@@ -43,6 +43,37 @@ test("配置缺失时指向 setup", (t) => {
   assert.match(fire(box(t), "Agent").additionalContext, /delivery-pipeline-setup/);
 });
 
+test("支持 v11 groups（Model Pool）引用，跳过 off 成员并展开嵌套组", (t) => {
+  const b = box(t);
+  fs.writeFileSync(b.roles, JSON.stringify({
+    version: 11,
+    groups: {
+      base: {
+        label: "基础编码池",
+        routing: "order",
+        members: [
+          { agent: "codex", model: "gpt-disabled", effort: "low" },
+          { agent: "codex", model: "gpt-6.3-astra", effort: "medium" },
+        ],
+        off: [0],
+      },
+      coder: {
+        label: "主力编码池",
+        routing: "order",
+        members: [{ group: "base" }],
+        off: [],
+      },
+    },
+    work: {
+      backend: { group: "coder", label: "后端开发", hint: "服务端" },
+    },
+    review: {},
+  }));
+  const out = fire(b, "mcp__t3-code__delegate_task");
+  assert.match(out.additionalContext, /work\.backend（后端开发）→ codex\/gpt-6\.3-astra\/medium \[pool:coder, order\]/);
+  assert.doesNotMatch(out.additionalContext, /undefined/);
+});
+
 test("安装幂等、可检查、可卸载，保留他人配置", (t) => {
   const b = box(t);
   fs.writeFileSync(b.settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "other" }] }] } }));

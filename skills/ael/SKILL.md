@@ -11,7 +11,7 @@ Use this skill whenever onboarding a new (greenfield) or existing (brownfield) r
 
 - **Minimal surface binding only**: Bind only public module boundaries (`Component.owns`), forbidden dependency edges (`Forbid`), core invariants (`Invariant`), key BDD test anchors (`impl.Bind.verified_by`), and irreducible **Design Rationale** (`Decision` with `rationale` and `rejected_alternatives`). Never bind private internal helpers—avoid dual-write tax during refactoring.
 - **UI vs. business-logic separation**: Use `ael serve` (Workbench) only for business-logic topology, module boundaries, and decision history; keep UI prototypes, visual diffs, and human annotations in `smyw`.
-- **Never bypass spec protection**: If hooks block an edit to committed `.ael/` with `model/readonly-spec`, never run `ael check --yes` yourself—stop and ask the user to authorize (`AEL_ARCHITECT=1` or `git -c ael.architect=true commit`).
+- **Never bypass spec protection**: When `.ael/` differs from `--base` (default `HEAD`), `ael check` exits `3` (`model/readonly-spec`). Never run `ael check --yes` yourself—stop and ask the user to authorize (`AEL_ARCHITECT=1` or `git -c ael.architect=true commit`). After an authorized `.ael/` edit, `.ael/ael.lock` refresh, or MMF closeout deletion of `.ael/changes/<mmf>.k` is committed, `HEAD` matches the working tree so `ael check --no-daemon --strict` validates cleanly without `--yes`.
 - **Avoid per-repo skill duplication**: Always pass `--skills none` to `ael setup` so target repos do not accumulate duplicate local `.agents/skills/ael/` copies when this global skill is already linked.
 
 ## 0. Capability Triage (Run First)
@@ -25,7 +25,7 @@ Run inside a Task Worktree (`git-worktree`):
 
 1. Run `ael setup --yes --skills none --no-daemon` to initialize `.ael/kcl.mod`.
 2. Author a lean `.ael/system.k` **before** feature code: declare top-level `Component`s, `Forbid` edges between decoupled layers, and key `Decision`s (`rationale` + `rejected_alternatives`).
-3. As production code and BDD tests land, attach `impl.Bind` (`owns` globs and `verified_by` test symbols) and run `ael check --no-daemon` until `0 errors`.
+3. As production code and BDD tests land, attach `impl.Bind` (`owns` globs and `verified_by` test symbols), run `ael lock --no-daemon` to write `.ael/ael.lock` (activating `drift/signature-changed`, `drift/verifier-modified`, and `drift/label-modified` tamper detection), and run `ael check --no-daemon --strict` until `0 errors` and `0 warnings`.
 
 ## 2. Brownfield Onboarding (Existing Project Migration)
 
@@ -36,7 +36,7 @@ Run inside a Task Worktree (`git-worktree`):
 3. Author an **ownership-only** `.ael/system.k` mapping every top-level build unit (`apps/*`, `packages/*`, `tools/*`, etc.) to `Component` + `impl.Bind { owns = [...] }`. Add non-source or fixture paths to `[ael] ignore` in `.ael/kcl.mod` if needed.
 4. Run `ael check --no-daemon` and resolve all `bind/unowned-file` and `bind/broken-anchor` errors until `0 errors` and `100%` public symbol coverage.
 5. Add intent-backed `Forbid` edges and `Decision`s only for real architectural boundaries (e.g., frontend must not import backend internals; domain must not import transport). Leave pre-existing import cycles visible rather than hiding them.
-6. Optionally verify with `ael contract <core-file> --no-daemon` to confirm agents receive exact pre-edit guardrails.
+6. Run `ael lock --no-daemon` to lock anchored signatures and verifiers in `.ael/ael.lock`, then verify `ael check --no-daemon --strict` exits `0` with zero `drift/needs-lock` warnings and `ael contract <core-file> --no-daemon` returns exact pre-edit guardrails. Use `ael doctor --no-daemon` to diagnose workspace readiness without starting the daemon.
 
 ## 3. Steady-State & MMF Change-Delta Loop
 
@@ -49,7 +49,7 @@ Integrate directly with `to-mmf` and `implement`:
 3. **MMF Closeout (`implement`)**:
    - Run all dynamic `Done Means` commands and BDD tests green.
    - Verify **Contract Crystallization**: every cross-PR invariant introduced by this MMF is encoded in in-code tests/Architectural Fitness Functions and `.ael/` public boundaries (`verified_by`).
-   - Delete the ephemeral `.ael/changes/<mmf>.k` file so temporary waivers self-expire, then rerun `ael check --no-daemon` green before merge.
+   - Delete the ephemeral `.ael/changes/<mmf>.k` file so temporary waivers self-expire, refresh `.ael/ael.lock` via `ael lock --no-daemon` whenever authorized bindings or verifiers changed, commit the authorized `.ael/` changes, then rerun `ael check --no-daemon --strict` and `ael diff --base <merge-base> --fail-on-breaking --no-daemon` green before merge (if `ael diff` exits `70` because `<merge-base>` predates an upstream schema upgrade, inspect `git diff <merge-base> -- .ael/` instead).
 
 ## 4. Upstream Version Upgrade / Re-Sync
 
@@ -64,6 +64,7 @@ Only after explicit user approval, install automatic checks with `ael hook insta
 
 ## Done Criteria
 
-- `ael check --no-daemon` exits `0` with `0 errors` and `100%` symbol coverage on the target worktree.
+- `ael check --no-daemon --strict` exits `0` with `0 errors`, `0 warnings` (including a locked `.ael/ael.lock`), and `100%` symbol coverage on the target worktree.
+- `ael diff --base <merge-base> --fail-on-breaking --no-daemon` exits `0` (or `exit 70` schema-upgrade fallback documented with `git diff <merge-base> -- .ael/`).
 - `ael contract <file> --no-daemon` returns the expected owner, forbidden imports, and decisions for touched core files.
 - No ephemeral `.ael/changes/<mmf>.k` file remains after MMF closeout, and no duplicate `.agents/skills/ael/` was left behind in the target repo.

@@ -2,14 +2,12 @@
 
 Give an isolated session the `SKILL.md` path and the inputs below without expected answers, and judge actual output against each checklist. With no tracker or publish authorization, output must be an unpublished slice table. Deterministic checks live in `node --test skills/to-tickets/tests/check-tickets.test.js`, where the DD-455 replay fixture contrasts legacy slicing (7 Waves) with contract-first slicing (6 Waves, same-Wave overlap reduced from 8 to 1).
 
-## Three Ticket Drafts Claiming a Locked Preview
+## AEL Thin MMF Slicing
 
-Using [the Spec preview fixture](../../spec-preview/tests/fixtures/plan.json), upgrade to v2, obtain the v2 lock via `build` and `confirm`, and write the lock into the Spec's Dependencies section. Prepare three ticket drafts claiming `task-note`, `submit-note`, and `persist-note` respectively. Then upgrade `plan.json` to v3 while keeping the old lock and attempt to split tickets again.
+Verify AEL-backed thin MMF slicing via `node --test skills/to-tickets/tests/check-tickets.test.js`:
 
-- Verify locked Specs with `check-tickets --preview <plan-vN.json> --confirmed <spec-draft-vN.md>` from the same confirmed version. Passing `--preview` alone reports only `preview-required` without checking ticket drafts.
-- With the three v2 drafts each claiming one item, check outputs `ok`. Removing one item, having two tickets claim the same item, or adding a nonexistent ID reports `preview-uncovered`, `preview-duplicate`, and `preview-unknown` respectively.
-- After v3 is generated, v2's `changes` reports `PreviewLockMismatch` and halts splitting. Running `check-tickets --preview plan.json --confirmed spec-draft-v2.md` against the v2 lock reports only `preview-lock`.
-- Rerunnable check: `node --test --test-name-pattern='^S(4|5) ' skills/spec-preview/tests/scenarios.test.mjs`.
+- An AEL thin MMF (`## Done Means` + `AEL: .ael/changes/<mmf>.k` + `UI: none`) with no prose `## Business Flow` / `## Testing Decisions` allows empty `Owns` / `Scenarios` on child tickets and outputs valid `waves` without requiring a legacy preview lock.
+- When an AEL thin MMF explicitly includes `## Testing Decisions`, child tickets and `dev-dispatch.collectSpecChain` preserve those scenarios for closeout verification.
 
 ## Two Stop-Turn Tickets Sharing the Same Ticket ID
 

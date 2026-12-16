@@ -67,15 +67,13 @@ Verify actual artifacts and writes:
 - Native parent is set to the Epic at Spec Issue creation; after Read-Back of body and parent, `check-mmf.js --parent <readback-parent>` prints `ok`. Putting only a body link with empty parent (showing as `related` in tracker) is a failure.
 - Existing Spec for the same Epic/MMF reuses its original link. Specs under an Epic publish via a claimed lane and return coordinates plus pending relations to the coordinator. Passing Epic + MMF directly enters the same delivery entry point. Missing test Seam confirmation waits for the user.
 
-## Spec Preview Feedback, Confirmation, and Publishing
+## AEL Thin MMF & UI Confirmation Gate
 
-Input comes from [DD-654 scenario fixtures](../../spec-preview/tests/scenarios.test.mjs) S2 and S3. Using an isolated cache and mock tracker, the draft generates v1 first. Launch with `planning_mode: auto`; the first stop prints the preview path and returns `NEXT: blocked-human Spec preview awaiting confirmation`. Verify the tracker has no Spec yet.
+Verify deterministic contract validation via `node --test skills/to-mmf/tests/check-mmf.test.js`:
 
-- Submit structural edit feedback for v1. The next preview is v2 with the save button updated accordingly. With annotations only, verify applying annotations also produces a new version.
-- Verify `plan.json`'s `flows` and `backend` match Implementation Decisions' Modules, Interfaces, Seams, and state ownership.
-- Submit feedback containing both a confirmation mark and a "must change" item on the current version. CLI reports `NotConfirmed`. Verify Dependencies has no lock line and the tracker has zero writes.
-- Apply feedback and present a new version. Continue with confirmation feedback on the new version. The lock line in Dependencies matches the frozen file's SHA-256, and pre-publish `check-mmf.js --require-scenarios --require-preview` prints `ok`.
-- After Read-Back of the Spec Issue, confirm the original draft directory moved under the Spec ID and both preview and version archives remain readable. Raw GraphQL read-back body passes `--require-preview` with `ok` and exits 0 under the [changes](../../spec-preview/SKILL.md#changes) check. Mutating one character of S1's expected text in the read-back body causes `changes` to report `SpecBodyDrift` naming that line, and publishing does not count as complete.
+- An AEL-backed thin MMF (`## Problem Statement`, `## Done Means`, `## Dependencies` with `AEL: .ael/changes/<mmf>.k` or `AEL: .ael/` and `UI: none`) passes `check-mmf.js --require-scenarios` with `ok` without prose `## Testing Decisions`.
+- An `AEL:` declaration carrying a parenthetical note (e.g., `AEL: .ael/（稳态边界）`) parses cleanly; an invalid `AEL:` path (not rooted at `.ael`) fails closed with an `ael` error rather than silently degrading to Elastic Spec.
+- Declaring `UI: none` while the body describes UI views/components fails closed with `ui-gate`; UI-bearing MMFs require `UI: confirmed <ref> sha256:<64-hex>` confirmed via `smyw` before publish.
 
 ## Retained Evidence
 

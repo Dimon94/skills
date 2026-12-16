@@ -275,25 +275,23 @@ function checkAutopilotContractAlignment(report) {
       report("error", `skills/${rel}`, `残留已退役旧词 \`${hit[0]}\`；统一改用 mmf_signoff / mmf_align / mmf-align（历史账本映射仅限 legacy-ledger-acl.js）`);
     }
   }
-  const retiredDualLockTargets = [
-    "to-mmf/SKILL.md",
-    "to-tickets/SKILL.md",
-    "t3code-autopilot/SKILL.md",
-    "herdr-autopilot/SKILL.md",
-    "retro/SKILL.md",
-    "correct/SKILL.md",
-    "smyw/SKILL.md",
-    "git-rebase-main/references/closeout.md",
-  ];
-  for (const rel of retiredDualLockTargets) {
-    const full = path.join(skillsDir, rel);
-    if (!fs.existsSync(full)) continue;
-    const text = fs.readFileSync(full, "utf8");
-    const hit = /(?:compatibility\s+dual-lock|spec-preview\s+(?:confirm|changes|compare|corpus|delta|rekey)|spec-preview\/(?:SKILL\.md#changes|spec-preview\.mjs))/i.exec(text);
-    if (hit) {
-      report("error", `skills/${rel}`, `残留已退役的 spec-preview 双锁引导「${hit[0]}」；交付链路统一走 AEL/Elastic MMF + smyw 零仪式人审`);
+  const retiredDualLockPattern = /(?:compatibility\s+dual-lock|spec-preview\s+(?:confirm|changes|compare|corpus|delta|rekey)|spec-preview\/(?:SKILL\.md#changes|spec-preview\.mjs))/i;
+  const walkSkillMarkdown = (dir, relBase = "") => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (rel === "spec-preview" || entry.name === "tests" || entry.name === "test" || entry.name === "node_modules") continue;
+        walkSkillMarkdown(path.join(dir, entry.name), rel);
+      } else if (entry.isFile() && entry.name.endsWith(".md")) {
+        const text = fs.readFileSync(path.join(dir, entry.name), "utf8");
+        const hit = retiredDualLockPattern.exec(text);
+        if (hit) {
+          report("error", `skills/${rel}`, `残留已退役的 spec-preview 双锁引导「${hit[0]}」；交付链路统一走 AEL/Elastic MMF + smyw 零仪式人审`);
+        }
+      }
     }
-  }
+  };
+  walkSkillMarkdown(skillsDir);
 }
 
 function main() {

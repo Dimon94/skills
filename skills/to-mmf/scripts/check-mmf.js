@@ -74,7 +74,8 @@ const AEL_THIN_REQUIRED = [
   "Done Means",
   "Dependencies",
 ];
-const AEL_LINE = /^[\s>*-]*`?\**AEL\**`?\s*[:：]\**\s*`?(\.ael(?:\/[^\s`]+)?)`?\s*$/i;
+const AEL_RAW_LINE = /^[\s>*-]*`?\**AEL\**`?\s*[:：]\**\s*(.+?)\s*$/i;
+const AEL_PATH_TOKEN = /^`?(\.ael(?:\/[^\s`（）()—–]*)?)`?(?:$|[\s（(—–])/i;
 const EDGE_LINE = /^[\s>*-]*`?\**(Blocked by|Blocks)\**`?\s*[:：]/;
 const UI_LINE = /^[\s>*-]*`?\**UI\**`?\s*[:：]\**\s*`?(.+?)`?\s*$/i;
 const UI_NONE = /^none(?:\b|[\s（(—–-]|$)/i;
@@ -163,12 +164,22 @@ function readScenarios(sections, required = false) {
 
 // ---- 规则 ---------------------------------------------------------------
 const isElasticSpec = (sections) => sections.has("Done Means");
-const readAelPath = (sections) =>
+const readAelRaw = (sections) =>
   (sections.get("Dependencies") || "")
     .split("\n")
-    .map((line) => AEL_LINE.exec(line)?.[1]?.trim())
+    .map((line) => AEL_RAW_LINE.exec(line)?.[1]?.trim())
     .find(Boolean) || null;
+const readAelPath = (sections) => {
+  const raw = readAelRaw(sections);
+  return raw ? AEL_PATH_TOKEN.exec(raw)?.[1] || null : null;
+};
 const hasAelContract = (sections) => Boolean(readAelPath(sections));
+function checkAelLine(sections) {
+  if (!sections.has("Dependencies")) return [];
+  const raw = readAelRaw(sections);
+  if (!raw || AEL_PATH_TOKEN.test(raw)) return [];
+  return [["ael", `Dependencies 的 AEL: 须指向 .ael/ 或 .ael/changes/<mmf>.k（可附括号说明），当前为：${raw}`]];
+}
 const readUiGate = (sections) => {
   const uiValue = (sections.get("Dependencies") || "")
     .split("\n")
@@ -333,7 +344,7 @@ function checkParent(sections, parent) {
 function checkSpec(text, requireScenarios = false, parent, requirePreview = false) {
   const sections = splitSections(text);
   const needScenarioTable = requireScenarios && !(isElasticSpec(sections) && hasAelContract(sections));
-  return [...checkSections(sections), ...checkDoneMeans(sections), ...checkDependencies(sections), ...checkUiGate(sections), ...checkTraceability(sections), ...readScenarios(sections, needScenarioTable).errors,
+  return [...checkSections(sections), ...checkDoneMeans(sections), ...checkDependencies(sections), ...checkAelLine(sections), ...checkUiGate(sections), ...checkTraceability(sections), ...readScenarios(sections, needScenarioTable).errors,
     ...checkPaths(text), ...checkParent(sections, parent), ...(requirePreview ? checkPreview(sections) : [])];
 }
 

@@ -679,3 +679,73 @@ test('Mistake Class 2: UI: none 的 AEL thin MMF 支持 --no-preview 签核并�
   assert.equal(ledger.lanes.m1.merge_signoff?.status, 'approved');
   assert.ok(Date.parse(ledger.lanes.m1.merge_signoff?.approved_at) > 0);
 });
+
+test('AEL Closeout 实跑门禁、.ael/ specDigest 与可选场景保留', () => {
+  const { collectAelCloseout } = require('../scripts/autopilot.js');
+  const { collectSpecChain, aelTreeDigest } = require('../scripts/dev-dispatch.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ael-closeout-gate-'));
+  try {
+    // 1. 无 .ael/ 且未声明 AEL 时返回 null（不影响非 AEL 仓）
+    assert.equal(collectAelCloseout({ path: root }, { elastic: true }), null);
+
+    // 2. 声明了 AEL 但工作树缺 .ael/ 必须 fail-close
+    const missingDir = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' });
+    assert.equal(missingDir.ok, false);
+    assert.match(missingDir.reason, /缺少 \.ael\//);
+
+    // 3. 残留未溶解的 .ael/changes/<mmf>.k 必须 fail-close
+    fs.mkdirSync(path.join(root, '.ael', 'changes'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.ael', 'system.k'), 'v1\n');
+    fs.writeFileSync(path.join(root, '.ael', 'changes', 'mmf-1.k'), 'waiver\n');
+    const undissolved = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/changes/mmf-1.k' });
+    assert.equal(undissolved.ok, false);
+    assert.match(undissolved.reason, /未溶解.*\.ael\/changes\/mmf-1\.k/);
+
+    // 4. 删除临时 overlay 后，按真实 CLI 退出码判定（0 通过、3 报 readonly-spec、1 报 check 失败）
+    fs.rmSync(path.join(root, '.ael', 'changes', 'mmf-1.k'));
+    const fakeAel = path.join(root, 'fake-ael.sh');
+    fs.writeFileSync(fakeAel, '#!/bin/sh\necho "$FAKE_AEL_MSG" >&2\nexit "${FAKE_AEL_EXIT:-0}"\n', { mode: 0o755 });
+
+    const readonlyFail = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: fakeAel, FAKE_AEL_EXIT: '3' });
+    assert.equal(readonlyFail.ok, false);
+    assert.match(readonlyFail.reason, /model\/readonly-spec/);
+
+    const checkFail = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: fakeAel, FAKE_AEL_EXIT: '1', FAKE_AEL_MSG: 'drift/needs-lock' });
+    assert.equal(checkFail.ok, false);
+    assert.match(checkFail.reason, /drift\/needs-lock/);
+
+    const ok = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: fakeAel, FAKE_AEL_EXIT: '0' });
+    assert.deepEqual(ok, { ok: true });
+
+    // 5. .ael/ 内容变更必须驱动 specDigest 变化，避免 2-block Repair 收敛死锁
+    const d1 = aelTreeDigest(root);
+    fs.writeFileSync(path.join(root, '.ael', 'system.k'), 'v2\n');
+    const d2 = aelTreeDigest(root);
+    assert.ok(d1 && d2 && d1 !== d2);
+
+    // 6. AEL 薄 MMF 显式附带 Testing Decisions 时，collectSpecChain 不得丢弃场景表
+    const aelWithScenarios = `## Problem Statement
+约束跨域边界。
+## Done Means
+- done means ael check --strict 通过
+## Testing Decisions
+| id | covers | given | when | then | source | seam |
+| --- | --- | --- | --- | --- | --- | --- |
+| S1 | N/A | 初始状态 | 调用入口 | 返回成功 | 用户确认 | CLI |
+## Dependencies
+- Repo: demo
+- AEL: .ael/（稳态边界）
+- UI: none（纯后端）
+- Blocked by: 无
+- Blocks: 无
+`;
+    const chain = collectSpecChain('JB-961', { path: root, repo: root }, process.env, {
+      readIssue: () => ({ description: aelWithScenarios }),
+      childIssues: () => [],
+    });
+    assert.equal(chain.ael, '.ael/');
+    assert.deepEqual(chain.scenarios, ['S1']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

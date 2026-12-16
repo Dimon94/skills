@@ -225,6 +225,30 @@ function checkedWaves(directory, version, description, tickets, { elastic = fals
   }
 }
 
+function aelTreeDigest(treePath) {
+  if (!treePath) return null;
+  const aelDir = path.join(treePath, '.ael');
+  if (!fs.existsSync(aelDir) || !fs.statSync(aelDir).isDirectory()) return null;
+  const files = [];
+  const walk = (dir, prefix) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.gen' || entry.name === 'node_modules' || entry.name === '.git') continue;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full, rel);
+      else if (entry.isFile()) files.push([rel, full]);
+    }
+  };
+  walk(aelDir, '');
+  if (!files.length) return null;
+  files.sort((a, b) => a[0].localeCompare(b[0]));
+  const hash = crypto.createHash('sha256');
+  for (const [rel, full] of files) {
+    hash.update(rel).update('\0').update(fs.readFileSync(full)).update('\0');
+  }
+  return hash.digest('hex');
+}
+
 function collectSpecChain(spec, tree, env, deps, linearTransport) {
   const { description } = deps.readIssue(spec, linearTransport);
   if (!description) throw new Error(`未读到 ${spec} 正文`);
@@ -238,8 +262,12 @@ function collectSpecChain(spec, tree, env, deps, linearTransport) {
       throw rejectedEvidence(errors.map(([rule, message]) => `${rule}: ${message}`).join('; '), gate);
     }
     const uiGate = readUiGate(sections);
-    const scenarios = ael ? new Map() : readScenarios(sections, true).scenarios;
-    const specDigest = crypto.createHash('sha256').update(description).digest('hex');
+    const scenarios = readScenarios(sections, !ael).scenarios;
+    const aelDigest = ael && tree?.path ? aelTreeDigest(tree.path) : null;
+    const specDigest = crypto.createHash('sha256')
+      .update(description)
+      .update(aelDigest ? `\n--ael--\n${aelDigest}` : '')
+      .digest('hex');
     try {
       const children = deps.childIssues(spec).map(issueKey);
       assertSplitBasis(spec, sections, children);
@@ -307,4 +335,4 @@ function collectSpecChain(spec, tree, env, deps, linearTransport) {
   }
 }
 
-module.exports = { issueKey, parseDispatch, progress, verifyCompleted, collectSpecChain, readIssue, issueState };
+module.exports = { issueKey, parseDispatch, progress, verifyCompleted, collectSpecChain, aelTreeDigest, readIssue, issueState };

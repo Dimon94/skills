@@ -157,7 +157,7 @@ function defaultDeps() {
   return {
     showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues,
     resolveRole: resolveConfiguredRole, readCatalog: readConfiguredCatalog, ownedTree, retireTree,
-    verdict: collectVerdict, specChain: dispatch.collectSpecChain, gitHead, landed, merged, specDigest, requiredChecks: collectRequiredChecks,
+    verdict: collectVerdict, specChain: dispatch.collectSpecChain, aelCloseout: collectAelCloseout, gitHead, landed, merged, specDigest, requiredChecks: collectRequiredChecks,
     readIssue: dispatch.readIssue, parentOf: (issue, transport) => dispatch.readIssue(issue, transport).parent,
     issueState: dispatch.issueState,
     ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
@@ -335,7 +335,50 @@ function merged(tree, heads) {
 
 function specDigest(lane) {
   const { description } = dispatch.readIssue(lane.dispatch?.spec ?? lane.issue, lane.dispatch?.linearTransport);
-  return crypto.createHash('sha256').update(String(description ?? '')).digest('hex');
+  const aelDigest = lane.tree?.path ? dispatch.aelTreeDigest(lane.tree.path) : null;
+  return crypto.createHash('sha256')
+    .update(String(description ?? ''))
+    .update(aelDigest ? `\n--ael--\n${aelDigest}` : '')
+    .digest('hex');
+}
+
+function listAelChangeFiles(changesDir, prefix = '') {
+  if (!fs.existsSync(changesDir) || !fs.statSync(changesDir).isDirectory()) return [];
+  const found = [];
+  for (const entry of fs.readdirSync(changesDir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = path.join(changesDir, entry.name);
+    if (entry.isDirectory()) found.push(...listAelChangeFiles(full, rel));
+    else if (entry.isFile() && entry.name.endsWith('.k')) found.push(`.ael/changes/${rel}`);
+  }
+  return found.sort();
+}
+
+function collectAelCloseout(tree, spec, env = process.env) {
+  const treePath = tree?.path;
+  const aelDir = treePath ? path.join(treePath, '.ael') : null;
+  const hasAelDir = Boolean(aelDir && fs.existsSync(aelDir) && fs.statSync(aelDir).isDirectory());
+  if (!hasAelDir && !spec?.ael) return null;
+  if (!hasAelDir) {
+    return { ok: false, reason: 'MMF 声明了 AEL 契约，但目标工作树缺少 .ael/ 目录' };
+  }
+  const leftover = listAelChangeFiles(path.join(aelDir, 'changes'));
+  if (leftover.length) {
+    return { ok: false, reason: `存在未溶解的临时变更契约：${leftover.join(', ')}` };
+  }
+  const bin = env?.AEL_BIN || 'ael';
+  const run = spawnSync(bin, ['check', '--no-daemon', '--strict'], { cwd: treePath, encoding: 'utf8', env });
+  if (run.error) {
+    return { ok: false, reason: `无法执行 ${bin} check：${run.error.message}` };
+  }
+  if (run.status === 3) {
+    return { ok: false, reason: 'ael check 退出 3 (model/readonly-spec)：.ael/ 相对基线存在未授权改动，需人类确认或刷新 .ael/ael.lock' };
+  }
+  if (run.status !== 0) {
+    const firstLine = `${run.stderr || ''}\n${run.stdout || ''}`.split('\n').map(l => l.trim()).find(Boolean) || `exit ${run.status}`;
+    return { ok: false, reason: `ael check --no-daemon --strict 失败：${firstLine}` };
+  }
+  return { ok: true };
 }
 
 function readJson(file) {
@@ -568,6 +611,7 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
   if (target === 'dispatch' || facts.specReadError) return facts;
   facts.dispatchPending = binding ? dispatch.progress(ledger, lane).pending : [];
   if (facts.treeHead) facts.requiredChecks = deps.requiredChecks(lane.tree, facts.treeHead);
+  if (lane.tree) facts.aelCloseout = (deps.aelCloseout ?? collectAelCloseout)(lane.tree, facts.spec, env);
   Object.assign(facts, collectReviews(ledger, lane));
   const file = target === 'merge_confirmed' ? binding?.planFile : flags['mmf-plan'] || binding?.planFile;
   facts.planFile = typeof file === 'string' && path.resolve(file);
@@ -956,4 +1000,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { runCli, parseArgs, defaultDeps, verifyAttestationOnDisk };
+module.exports = { runCli, parseArgs, defaultDeps, verifyAttestationOnDisk, collectAelCloseout, specDigest };

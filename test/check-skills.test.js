@@ -173,6 +173,14 @@ test("Fitness Function: 交付 Skill 残留 spec_signoff 或 spec-preview 双锁
 
   fs.writeFileSync(path.join(root, "skills/t3code-autopilot/SKILL.md"), skill("t3code-autopilot", "Use `ap escalate --kind mmf_signoff` for MMF signoff."));
   fs.writeFileSync(path.join(root, "skills/retro/SKILL.md"), skill("retro", "Ingest `decisions.tsv` via `smyw --adapter audit`."));
+  fs.mkdirSync(path.join(root, "skills/code-review/references"), { recursive: true });
+  fs.writeFileSync(path.join(root, "skills/code-review/SKILL.md"), skill("code-review", "See [ref](references/preview-verdicts.md)."));
+  fs.writeFileSync(path.join(root, "skills/code-review/references/preview-verdicts.md"), "Pass verdicts to `spec-preview compare`.");
+  r = check(root);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /error\tskills\/code-review\/references\/preview-verdicts\.md\t残留已退役的 spec-preview 双锁引导/);
+
+  fs.writeFileSync(path.join(root, "skills/code-review/references/preview-verdicts.md"), "Present verdicts in `smyw`.");
   r = check(root);
   assert.equal(r.status, 0, r.stdout);
 });

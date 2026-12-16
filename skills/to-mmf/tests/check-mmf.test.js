@@ -278,4 +278,10 @@ ${DEPS}
   const nonAelMissingTesting = aelThin.replace('- AEL: .ael/changes/mmf-1.k\n', '');
   const nonAelRules = checkMmf(nonAelMissingTesting, true).map(([rule]) => rule);
   assert.ok(nonAelRules.includes('sections') && nonAelRules.includes('scenario'), JSON.stringify(nonAelRules));
+
+  const aelWithNote = aelThin.replace('- AEL: .ael/changes/mmf-1.k', '- AEL: .ael/（稳态边界）');
+  assert.deepEqual(checkMmf(aelWithNote, true), []);
+
+  const aelInvalidPath = aelThin.replace('- AEL: .ael/changes/mmf-1.k', '- AEL: specs/mmf-1.md');
+  assert.ok(checkMmf(aelInvalidPath, true).some(([rule]) => rule === 'ael'));
 });

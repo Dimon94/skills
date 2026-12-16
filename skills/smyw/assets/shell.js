@@ -3521,7 +3521,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
           ))
         ));
       }
-      const auditIssues = Object.values(state.styleAudit).flat();
+      const auditIssues = isPrototypeMode() ? [] : Object.values(state.styleAudit).flat();
       if (auditIssues.length) {
         const dedup = [];
         const seenCls = new Set();

@@ -1,0 +1,27 @@
+{
+  "source": "标签在跑 system-lens 之前写定；CLD 案例的 plantedLoops 按 Senge《第五项修炼》系统基模预埋，类型按回路内负向连线个数的奇偶判定。",
+  "cases": {
+    "toc-video-selection": { "verdict": "route", "lenses": ["toc"] },
+    "toc-review-queue": { "verdict": "route", "lenses": ["toc"] },
+    "cld-support-outsource": {
+      "verdict": "route",
+      "lenses": ["cld"],
+      "archetype": "Fixes that Fail（饮鸩止渴）",
+      "plantedLoops": [
+        { "type": "B", "gist": "积压 → 加外包 → 积压下降" },
+        { "type": "R", "gist": "加外包 → 回答质量下降 → 重复咨询增加 → 积压上升 → 再加外包（带延迟）" }
+      ]
+    },
+    "cld-paid-acquisition": {
+      "verdict": "route",
+      "lenses": ["cld"],
+      "archetype": "Shifting the Burden（舍本逐末）",
+      "plantedLoops": [
+        { "type": "B", "gist": "增长缺口 → 加投放 → 新增上升 → 缺口缩小" },
+        { "type": "R", "gist": "加投放 → 低匹配用户 → 评分下降 → 自然新增下降 → 增长缺口扩大 → 更依赖投放" }
+      ]
+    },
+    "reject-pluralist-direction": { "verdict": "reject", "row": "R1" },
+    "reject-chaotic-outage": { "verdict": "reject", "row": "R2" }
+  }
+}

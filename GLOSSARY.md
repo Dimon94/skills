@@ -109,6 +109,8 @@
 - **LLM Cascade**：按成本与能力阶梯调度模型的策略；满足盈亏平衡门槛时优先派低成本执行模型，有界重试或切换 `fallbacks` 仍失败时熔断升级回强模型接管。
 - **Straggler**：同一并行 **Wave** 中耗时显著高于其余切片、迫使整波在批合入栅栏前原地等待的拖尾慢切片。
 - **Local Action Check vs. Integration Gate**：将叶执行单元的局部校验（只验证当前切片声明的输入与行为，不依赖外层分支名或整仓状态）与集成边界的仓库级门禁（分支规范、治理、结构与全量构建）显式分层。
+- **Methodology Selection**：分析复杂局面前，按参与方、局面类型和问题结构选定思维框架（TOC、CLD 或两者），不适用时直接拒绝；由 `system-lens` 的判定表执行。
+- **Intervention Point**：CLD 模型里选定的干预目标（变量或回路），带 Meadows 杠杆等级、证伪条件与停止条件。
 
 ## 词条详情
 
@@ -471,6 +473,14 @@
 **Parallel Change**
 : 接口或数据格式不能一次切换时，按 expand（新旧并存）、migrate（迁移所有读写方）、contract（删旧格式）三步推进，每步都可单独验证与回退。参见 https://martinfowler.com/bliki/ParallelChange.html。与 **Version Skew Policy** 区分：前者是迁移顺序，后者是迁移期间的组合规则。
 : _Avoid_: 双写一阵子、过渡兼容（无删除终点时）。
+
+**Methodology Selection**
+: 分析复杂局面前先判定用哪种思维框架。`system-lens` 按三个维度（参与方 unitary/pluralist/coercive，取自 Jackson & Keys SOSM；局面 clear/complicated/complex/chaotic/confused，取自 Cynefin；问题结构 single-constraint/feedback/both/unknown）查 **Decision Table**，拒绝行在前、首条命中：参与方不一致、局面失控、局面不明、因果已明确或结构证据不足时直接拒绝，其余分到 TOC（`toc-causal`）、CLD 或两者。选定结果连同切换条件一起报告；它只决定用哪个框架，不替代框架本身的分析。
+: _Avoid_: 框架路由（口语可用，不作术语）、元方法、多维模型思考。
+
+**Intervention Point**
+: CLD 模型中 `interventions[]` 的一项：`target` 指向一个变量或回路，`leverage` 取 Meadows 杠杆列表 12（参数）到 1（超越范式）的位置，必带 `falsifiedIf`（时间窗内能推翻回路推理的可观察结果）与 `stopWhen`。10–12 级必须写 `leverageWhy`。与 TOC 的 Injection 区分：Injection 打破冲突云的假设，Intervention Point 改变回路的强度、延迟、信息流或规则。
+: _Avoid_: 杠杆点（指 Meadows 列表本身时用 Leverage Points）、抓手、发力点。
 
 ## 待确认词汇
 

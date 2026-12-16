@@ -103,6 +103,8 @@ function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
     gitHead: () => ({ head: HEAD, branch: 'feat/delivery' }),
     requiredChecks: () => [],
     landed: () => true,
+    merged: () => null,
+    specDigest: () => 'a'.repeat(64),
     parentOf: () => 'DD-725',
     issueState: issue => calls.sync.findLast(([id]) => id === issue)?.[1],
     specChain: spec => {
@@ -2196,7 +2198,8 @@ for (const [title, rounds] of [
   ['缺 prior 摘要', () => [{ head: HEAD, base: 'old' }]],
   ['跳过未关闭的阻塞轮直接接回更早一轮', (first, h) => {
     reviewRound(h, 'spec-r2', 'spec', { head: 'mid', base: 'old', prior: digestOf(first), outcome: 'block', openFindings: 1 });
-    return [{ id: 'spec-r3', head: HEAD, base: 'old', prior: digestOf(first), extra: ['--premise-reviewed'] }];
+    h.deps.specDigest = () => 'e'.repeat(64);
+    return [{ id: 'spec-r3', head: HEAD, base: 'old', prior: digestOf(first) }];
   }],
 ]) {
   test(`S3 增量复审断链阻断：${title}`, () => {
@@ -2291,16 +2294,67 @@ test('S3 同轴审查在途时不再派同一轮', () => {
     '--review-scope', 'whole-change', '--axis', 'spec', '--label', '独立审查'), /spec-r1 仍在进行/);
 });
 
-test('S3 同轴连续两轮 block 后拒绝直接派第 3 轮，带 --premise-reviewed 才放行', () => {
+function blockTwice(h, axis = 'spec') {
+  reviewRound(h, `${axis}-r1`, axis, { head: 'h1', outcome: 'block', openFindings: 1 });
+  reviewRound(h, `${axis}-r2`, axis, { head: 'h2', base: 'h1', prior: digestOf(`${path.resolve(h.ledger)}.${axis}-r1.json`), outcome: 'block', openFindings: 1 });
+}
+const REVIEW_PLAN = ['plan', '--stage', 'review', '--issue', 'DD-850', '--epic', 'DD-725',
+  '--review-scope', 'whole-change', '--axis', 'spec', '--label', '独立审查'];
+const REPAIR_PLAN = ['plan', '--stage', 'repair', '--issue', 'DD-850', '--epic', 'DD-725', '--task', 'backend', '--label', '修复'];
+
+test('S3 同轴在同一份 Spec 下连续两轮 block：第 3 轮复审和 Repair 都拒绝，Spec 改过才放行', () => {
   const h = startMmf();
-  reviewRound(h, 'spec-r1', 'spec', { head: 'h1', outcome: 'block', openFindings: 1 });
-  reviewRound(h, 'spec-r2', 'spec', { head: 'h2', base: 'h1', prior: digestOf(`${path.resolve(h.ledger)}.spec-r1.json`), outcome: 'block', openFindings: 1 });
-  const args = ['plan', '--stage', 'review', '--issue', 'DD-850', '--epic', 'DD-725',
-    '--review-scope', 'whole-change', '--axis', 'spec', '--label', '独立审查'];
-  assert.throws(() => h.runAs('mmf-2', ...args), /连续 2 轮 block[\s\S]*--premise-reviewed/);
-  const third = h.runAs('mmf-2', ...args, '--premise-reviewed').output;
+  blockTwice(h);
+  for (const args of [REVIEW_PLAN, REPAIR_PLAN]) {
+    assert.throws(() => h.runAs('mmf-2', ...args), /spec 轴在同一份 Spec 下已连续 2 轮 block[\s\S]*to-mmf/);
+  }
+  h.deps.specDigest = () => 'e'.repeat(64);
+  assert.doesNotThrow(() => h.runAs('mmf-2', ...REPAIR_PLAN));
+  const third = h.runAs('mmf-2', ...REVIEW_PLAN).output;
   assert.match(third.review_prompt, /增量复审[\s\S]*"base":"h2"/);
   assert.match(third.review_prompt, /超出边界/);
+});
+
+test('S3 Spec 改过后又连续两轮 block：再次停下，旧 Spec 下的轮次不重复计入', () => {
+  const h = startMmf();
+  blockTwice(h);
+  h.deps.specDigest = () => 'e'.repeat(64);
+  reviewRound(h, 'spec-r3', 'spec', { head: 'h3', base: 'h2', prior: digestOf(`${path.resolve(h.ledger)}.spec-r2.json`), outcome: 'block', openFindings: 1 });
+  assert.doesNotThrow(() => h.runAs('mmf-2', ...REPAIR_PLAN));
+  reviewRound(h, 'spec-r4', 'spec', { head: 'h4', base: 'h3', prior: digestOf(`${path.resolve(h.ledger)}.spec-r3.json`), outcome: 'block', openFindings: 1 });
+  assert.throws(() => h.runAs('mmf-2', ...REPAIR_PLAN), /连续 2 轮 block/);
+});
+
+test('S3 裸 --premise-reviewed 不再放行：模型自报的开关不算证据', () => {
+  const h = startMmf();
+  blockTwice(h);
+  assert.throws(() => h.runAs('mmf-2', ...REVIEW_PLAN, '--premise-reviewed'), /连续 2 轮 block/);
+});
+
+test('S3 MMF 分支已合入即冻结：拒绝 Repair，已合入 head 可补审；分支重置到主线后仍冻结，新提交不能送审', () => {
+  const h = startMmf();
+  h.deps.merged = () => HEAD;
+  assert.throws(() => h.runAs('mmf-2', ...REPAIR_PLAN), /已合入[\s\S]*Fix/);
+  assert.doesNotThrow(() => h.runAs('mmf-2', ...REVIEW_PLAN));
+  h.deps.merged = () => null;
+  h.deps.landed = () => false;
+  assert.throws(() => h.runAs('mmf-2', ...REVIEW_PLAN), /合入后又有新提交[\s\S]*Fix/);
+  assert.throws(() => h.runAs('mmf-2', ...REPAIR_PLAN), /已合入[\s\S]*Fix/);
+});
+
+test('S3 审过的 head 已进目标分支即冻结：分支合入后重置到主线再开发也拒绝 Repair', () => {
+  const h = startMmf();
+  reviewRound(h, 'spec-r1', 'spec', { head: 'h1', outcome: 'pass', openFindings: 0 });
+  h.deps.merged = (_tree, heads) => heads.find(head => head === 'h1') ?? null;
+  assert.throws(() => h.runAs('mmf-2', ...REPAIR_PLAN), /h1[\s\S]*已合入|已合入[\s\S]*h1/);
+});
+
+test('S3 MMF 已确认合入（merge_confirmed）后拒绝 Repair', () => {
+  const h = startMmf();
+  const ledger = read(h.ledger);
+  ledger.lanes.m2.status = 'merge_confirmed';
+  write(h.ledger, ledger);
+  assert.throws(() => h.runAs('mmf-2', ...REPAIR_PLAN), /已合入[\s\S]*Fix/);
 });
 
 test('旧账本无 review_scope 的历史 spec/standards 回执：当前头单轴 verifier 通过时放行，缺 verifier 或新版坏回执仍阻断', () => {

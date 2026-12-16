@@ -157,7 +157,7 @@ function defaultDeps() {
   return {
     showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues,
     resolveRole: resolveConfiguredRole, readCatalog: readConfiguredCatalog, ownedTree, retireTree,
-    verdict: collectVerdict, specChain: dispatch.collectSpecChain, gitHead, landed, requiredChecks: collectRequiredChecks,
+    verdict: collectVerdict, specChain: dispatch.collectSpecChain, gitHead, landed, merged, specDigest, requiredChecks: collectRequiredChecks,
     readIssue: dispatch.readIssue, parentOf: (issue, transport) => dispatch.readIssue(issue, transport).parent,
     issueState: dispatch.issueState,
     ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
@@ -179,27 +179,73 @@ function reviewResultFile(ledgerPath, laneId) {
   return path.resolve(`${ledgerPath}.${laneId}.json`);
 }
 
-// 限制无意义重复 Review：同轴已审过当前 head 就不再派审；之后每轮只审上轮 head 到新 head 的增量。
-function planLane(ledger, flags, env, deps, _checkpoint, ledgerPath) {
+const FROZEN_STAGES = new Set(['merge_confirmed', 'done']);
+
+// 已合入的 MMF 分支冻结：不再派 Repair；送审只限已进目标分支的 head，合入后发现的问题另开 Fix。
+// 合入证据：当前分支提交已被合并提交并入目标，或某轮审过的 head 已进目标（分支之后重置到主线也算）。
+// 首次看到就把 merged_head 记进账本。
+function assertNotFrozen(mmf, stage, reviews, deps, checkpoint) {
+  const head = mmf.tree && deps.gitHead(mmf.tree).head;
+  if (mmf.tree && !mmf.merged_head) {
+    const evidence = deps.merged(mmf.tree, [head, ...reviews.map(r => r.head)].filter(Boolean));
+    if (evidence) {
+      mmf.merged_head = evidence;
+      checkpoint();
+    }
+  }
+  const confirmed = FROZEN_STAGES.has(mmf.status);
+  if (!confirmed && !mmf.merged_head) return;
+  if (stage === 'repair') {
+    throw new Error(`${mmf.id} 已合入（${confirmed ? mmf.status : `${mmf.merged_head.slice(0, 8)} 已进 ${mmf.tree.target}`}），分支冻结：不再派 Repair；合入后发现的问题另开 Fix 票和新分支`);
+  }
+  if (head && !deps.landed(mmf.tree, head)) {
+    throw new Error(`${mmf.id} 合入后又有新提交 ${head.slice(0, 8)}：分支冻结，不送审；把修改搬到新 Fix 票和新分支`);
+  }
+}
+
+// 同一份 Spec 下尾部连续 block 的轮数；Spec 改过（摘要变了）就重新计数，缺摘要的旧轮不计入。
+function blocksUnderSpec(ledger, rounds, specDigest) {
+  let n = 0;
+  for (const round of rounds.toReversed()) {
+    if (round.outcome !== 'block' || ledger.lanes[round.lane]?.review_scope?.spec_digest !== specDigest) break;
+    n += 1;
+  }
+  return n;
+}
+
+function assertConverging(axis, plan) {
+  if (!axis) return plan;
+  throw new Error(`${axis} 轴在同一份 Spec 下已连续 2 轮 block，前提不收敛，停止派${plan.stage === 'review' ? '第 3 轮复审' : ' Repair'}：` +
+    '回 to-mmf 核对前提，收窄输入边界、补判定表维度/TLA+ 模型或定清威胁边界并写进 Spec，Spec 改过即自动放行；否则 ap escalate 交人工。');
+}
+
+// 限制无意义重复 Review 与 Repair：同轴已审过当前 head 就不再派审；之后每轮只审上轮 head 到新 head 的增量；
+// 同一份 Spec 下连续 2 轮 block 说明前提不收敛，复审和 Repair 都停，改 Spec 才放行。
+function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
   assertNotReconciled(ledger, flags, owner);
   const plan = lanes.planLane(ledger, key => deps.resolveRole(key, env), flags, owner);
-  if (plan.stage !== 'review') return plan;
-  const mmf = Object.values(ledger.lanes).find(l => lanes.isMmf(l) && l.thread_id === owner && l.status !== 'done');
+  if (plan.stage !== 'review' && plan.stage !== 'repair') return plan;
+  const mine = Object.values(ledger.lanes).filter(l => lanes.isMmf(l) && l.thread_id === owner);
+  const mmf = mine.find(l => l.status !== 'done') ?? mine.at(-1);
+  const reviews = mmf ? collectReviews(ledger, mmf).reviews : [];
+  if (mmf) assertNotFrozen(mmf, plan.stage, reviews, deps, checkpoint);
+  const specDigest = mmf ? deps.specDigest(mmf) : null;
+  const axes = plan.stage === 'review' ? [flags.axis] : [...new Set(reviews.map(r => r.axis))];
+  const stalled = () => axes.find(axis => blocksUnderSpec(ledger, lanes.axisRounds(reviews, axis), specDigest) >= 2);
+  if (plan.stage === 'repair') return assertConverging(stalled(), plan);
   const inflight = mmf && Object.values(ledger.lanes).find(l => l.tag === 'Review' && l.owner_thread === mmf.thread_id &&
     l.status !== 'done' && reviewAxis(l) === flags.axis);
   if (inflight) throw new Error(`${flags.axis} 轴审查 ${inflight.id} 仍在进行，等它收尾再派下一轮`);
-  const rounds = mmf ? lanes.axisRounds(collectReviews(ledger, mmf).reviews, flags.axis) : [];
+  const rounds = lanes.axisRounds(reviews, flags.axis);
   const last = rounds.at(-1);
   if (last && mmf.tree && last.head === deps.gitHead(mmf.tree).head) {
     throw new Error(`${flags.axis} 轴已审过当前 head ${last.head}（${last.outcome}），没有新提交不再派审。` +
       (last.outcome === 'block' ? '先修复上轮 P0/P1 并提交，再派增量复审。' : '该轴结论仍有效，直接送审。'));
   }
-  const consecutiveBlocks = rounds.length >= 2 && rounds.slice(-2).every(r => r.outcome === 'block');
-  if (consecutiveBlocks && flags['premise-reviewed'] !== true) {
-    throw new Error(`${flags.axis} 轴已连续 2 轮 block，停止直接派第 3 轮复审：先回 to-mmf 核对前提、补判定表维度/TLA+ 模型或定清威胁边界，再带 --premise-reviewed 放行（或升级人类）。`);
-  }
-  ledger.model_plans[plan.plan_id].review_scope = last ? { mode: 'incremental', base: last.head, prior: last.digest } : { mode: 'full' };
+  assertConverging(stalled(), plan);
+  ledger.model_plans[plan.plan_id].review_scope = { ...(last ? { mode: 'incremental', base: last.head, prior: last.digest } : { mode: 'full' }),
+    ...(specDigest && { spec_digest: specDigest }) };
   const file = reviewResultFile(ledgerPath, '<lane_id>');
   const example = { lane: '<lane_id>', axis: flags.axis, head: '<head>', outcome: 'pass', openFindings: 0 };
   if (flags.axis === 'verifier') {
@@ -268,6 +314,25 @@ function gitHead(tree) {
 function landed(tree, head) {
   return /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(head) && tree.target.startsWith('refs/heads/') &&
     spawnSync('git', ['-C', tree.repo, 'merge-base', '--is-ancestor', head, tree.target]).status === 0;
+}
+
+// 返回第一个能证明分支合入过目标的提交：当前 head 的分支段（first-parent 链在汇入目标主线之前那段）
+// 最早一个已进目标，或某轮审过的 head 已进目标。快进与 squash 合入识别不到。
+function merged(tree, heads) {
+  const git = (...args) => spawnSync('git', ['-C', tree.repo, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const inTarget = sha => /^[a-f0-9]{40}$/.test(sha) && git('merge-base', '--is-ancestor', sha, tree.target).status === 0;
+  const firstParents = ref => { const run = git('rev-list', '--first-parent', ref); return run.status === 0 ? run.stdout.split('\n').filter(Boolean) : []; };
+  const [head, ...reviewed] = heads;
+  const mainline = new Set(firstParents(tree.target));
+  const chain = head ? firstParents(head) : [];
+  const own = chain.slice(0, chain.findIndex(sha => mainline.has(sha)) >>> 0);
+  if (own.length && inTarget(own.at(-1))) return head;
+  return reviewed.find(inTarget) ?? null;
+}
+
+function specDigest(lane) {
+  const { description } = dispatch.readIssue(lane.dispatch?.spec ?? lane.issue, lane.dispatch?.linearTransport);
+  return crypto.createHash('sha256').update(String(description ?? '')).digest('hex');
 }
 
 function readJson(file) {

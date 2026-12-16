@@ -45,6 +45,8 @@ function addWorktree(t, repo, branch, base) {
   return wt;
 }
 
+const ECONOMIC = { direct_minutes: 60, parallel_minutes: 30 };
+
 function makeBrief(overrides = {}) {
   return {
     slice_id: 'add-alpha',
@@ -64,6 +66,7 @@ test('validatePlan enforces Low-Freedom Brief fields, exact paths, Write-Set Dis
   const { dir, base } = initRepo(t);
   const okPlan = {
     base,
+    breakeven: ECONOMIC,
     waves: [
       {
         wave: 1,
@@ -80,6 +83,7 @@ test('validatePlan enforces Low-Freedom Brief fields, exact paths, Write-Set Dis
 
   const conflict = validatePlan({
     base,
+    breakeven: ECONOMIC,
     waves: [{
       wave: 1,
       slices: [
@@ -97,6 +101,7 @@ test('validatePlan enforces Low-Freedom Brief fields, exact paths, Write-Set Dis
 
   const missingReadFirst = validatePlan({
     base,
+    breakeven: ECONOMIC,
     waves: [{ wave: 1, slices: [makeBrief({ read_first: ['src/does-not-exist.js'] })] }],
   }, { repo: dir });
   assert.equal(missingReadFirst.ok, false);
@@ -215,6 +220,7 @@ test('CLI validate-plan and verify-slice exit 0 on pass and 1 on fail-close viol
   t.after(() => fs.rmSync(planFile, { force: true }));
   fs.writeFileSync(planFile, JSON.stringify({
     base,
+    breakeven: ECONOMIC,
     waves: [{ wave: 1, slices: [makeBrief()] }],
   }));
   const passRes = runCli(['validate-plan', '--plan', planFile, '--repo', dir]);
@@ -223,6 +229,7 @@ test('CLI validate-plan and verify-slice exit 0 on pass and 1 on fail-close viol
 
   fs.writeFileSync(planFile, JSON.stringify({
     base,
+    breakeven: ECONOMIC,
     waves: [{ wave: 1, slices: [makeBrief({ writable: ['src/*'] })] }],
   }));
   const failRes = runCli(['validate-plan', '--plan', planFile, '--repo', dir]);
@@ -237,6 +244,7 @@ test('validatePlan enforces architect_budget via --start-base and blocks archite
 
   const zeroDirect = validatePlan({
     base: startBase,
+    breakeven: ECONOMIC,
     waves: [{ wave: 1, slices: [makeBrief()] }],
   }, { repo: dir, startBase });
   assert.equal(zeroDirect.ok, true);
@@ -250,6 +258,7 @@ test('validatePlan enforces architect_budget via --start-base and blocks archite
 
   const withinBudget = validatePlan({
     base: smallBase,
+    breakeven: ECONOMIC,
     waves: [{ wave: 1, slices: [makeBrief()] }],
   }, { repo: dir, startBase });
   assert.equal(withinBudget.ok, true);
@@ -258,6 +267,7 @@ test('validatePlan enforces architect_budget via --start-base and blocks archite
 
   fs.writeFileSync(planFile, JSON.stringify({
     base: smallBase,
+    breakeven: ECONOMIC,
     waves: [{ wave: 1, slices: [makeBrief()] }],
   }));
   const zeroCapFail = runCli(['validate-plan', '--plan', planFile, '--repo', dir, '--start-base', startBase, '--max-direct-files', '0']);
@@ -273,6 +283,7 @@ test('validatePlan enforces architect_budget via --start-base and blocks archite
 
   const tooManyFiles = validatePlan({
     base: bloatedBase,
+    breakeven: ECONOMIC,
     waves: [{ wave: 1, slices: [makeBrief()] }],
   }, { repo: dir, startBase });
   assert.equal(tooManyFiles.ok, false);
@@ -281,6 +292,7 @@ test('validatePlan enforces architect_budget via --start-base and blocks archite
 
   const tooManyLines = validatePlan({
     base: smallBase,
+    breakeven: ECONOMIC,
     waves: [{ wave: 1, slices: [makeBrief()] }],
   }, { repo: dir, startBase, maxDirectFiles: 5, maxDirectLines: 0 });
   assert.equal(tooManyLines.ok, false);
@@ -291,6 +303,7 @@ test('validatePlan allows Wave 2 read_first to reference files created in Wave 1
   const { dir, base } = initRepo(t);
   const multiWave = validatePlan({
     base,
+    breakeven: ECONOMIC,
     waves: [
       {
         wave: 1,
@@ -311,6 +324,7 @@ test('validatePlan allows Wave 2 read_first to reference files created in Wave 1
 
   const missingInWave2 = validatePlan({
     base,
+    breakeven: ECONOMIC,
     waves: [
       {
         wave: 1,
@@ -338,6 +352,7 @@ test('CLI render-prompt and --plan --slice eliminate duplicate per-slice JSON fi
 
   const plan = {
     base,
+    breakeven: ECONOMIC,
     waves: [{
       wave: 1,
       slices: [
@@ -382,6 +397,7 @@ test('mergeWave batch-merges disjoint slices, isolates blocked workers, and logs
 
   const plan = {
     base,
+    breakeven: ECONOMIC,
     waves: [{
       wave: 1,
       slices: [
@@ -429,6 +445,7 @@ test('mergeWave batch-merges disjoint slices, isolates blocked workers, and logs
 test('validatePlan rejects non-hermetic repo hooks and warns on straggler_risk unless --strict-balance', () => {
   const hookPlan = {
     base: 'deadbeef',
+    breakeven: ECONOMIC,
     waves: [{
       wave: 1,
       slices: [makeBrief({ slice_id: 'bad-hook', check: ['bash', 'tools/check-git.sh'] })],
@@ -440,6 +457,7 @@ test('validatePlan rejects non-hermetic repo hooks and warns on straggler_risk u
 
   const heavyPlan = {
     base: 'deadbeef',
+    breakeven: ECONOMIC,
     waves: [{
       wave: 1,
       slices: [
@@ -476,6 +494,7 @@ test('mergeWave computes makespan/straggler telemetry and logs Unknown instead o
 
   const plan = {
     base,
+    breakeven: ECONOMIC,
     waves: [{
       wave: 1,
       slices: [
@@ -514,11 +533,21 @@ test('mergeWave computes makespan/straggler telemetry and logs Unknown instead o
   t.after(() => fs.rmSync(zeroDecisions, { force: true }));
   const zeroRes = mergeWave({
     targetRepo: dir,
-    plan: { base, waves: [{ wave: 1, slices: [makeBrief({ slice_id: 'zero-dur', writable: ['src/z.js'] })] }] },
+    plan: { base, breakeven: ECONOMIC, waves: [{ wave: 1, slices: [makeBrief({ slice_id: 'zero-dur', writable: ['src/z.js'] })] }] },
     wave: 1,
     results: [{ slice_id: 'zero-dur', repo: null, model: 'test/m', attempt: 1, status: 'blocked', blocker: 'x', duration_ms: 0 }],
     decisionsPath: zeroDecisions,
   });
   assert.equal(zeroRes.makespan_ms, null);
   assert.match(fs.readFileSync(zeroDecisions, 'utf8'), /duration=Unknown/);
+});
+
+test('validatePlan rejects plans without breakeven or where parallel is not faster than one session', (t) => {
+  const { dir, base } = initRepo(t);
+  const plan = (breakeven) => ({ base, ...(breakeven && { breakeven }), waves: [{ wave: 1, slices: [makeBrief()] }] });
+  assert.match(validatePlan(plan(null), { repo: dir }).errors.join('\n'), /breakeven: requires/);
+  const uneconomic = validatePlan(plan({ direct_minutes: 20, parallel_minutes: 35 }), { repo: dir });
+  assert.equal(uneconomic.ok, false);
+  assert.match(uneconomic.errors.join('\n'), /uneconomic_parallelism.*implement directly/);
+  assert.equal(validatePlan(plan(ECONOMIC), { repo: dir }).ok, true);
 });

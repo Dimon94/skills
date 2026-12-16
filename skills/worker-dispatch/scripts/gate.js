@@ -314,6 +314,18 @@ function validateWave(wave, waveIndex, seenSlices, priorWritable, repo, resolved
   return { errors, warnings, wave: { wave: wave.wave ?? waveIndex + 1, slices: waveSlices }, writable: waveWritable };
 }
 
+// 并行要比一个会话直接做完更快才值得：parallel_minutes 已含交接、冷启动、合入和返工。
+function checkBreakeven(breakeven) {
+  const fields = ['direct_minutes', 'parallel_minutes'];
+  if (!breakeven || typeof breakeven !== 'object' || fields.some(f => !(Number.isFinite(breakeven[f]) && breakeven[f] > 0))) {
+    return ['breakeven: requires positive direct_minutes and parallel_minutes (wall-clock, parallel includes handoff and merge)'];
+  }
+  if (breakeven.parallel_minutes >= breakeven.direct_minutes) {
+    return [`uneconomic_parallelism: parallel ${breakeven.parallel_minutes}min >= direct ${breakeven.direct_minutes}min; implement directly in this session`];
+  }
+  return [];
+}
+
 function validatePlan(plan, {
   repo,
   startBase,
@@ -334,6 +346,7 @@ function validatePlan(plan, {
   if (!Array.isArray(plan.waves) || plan.waves.length === 0) {
     errors.push('waves: must be a non-empty array');
   }
+  errors.push(...checkBreakeven(plan.breakeven));
 
   let resolvedBase = null;
   let architectBudget = null;

@@ -159,7 +159,7 @@ function defaultDeps() {
     resolveRole: resolveConfiguredRole, readCatalog: readConfiguredCatalog, ownedTree, retireTree,
     verdict: collectVerdict, specChain: dispatch.collectSpecChain, gitHead, landed, requiredChecks: collectRequiredChecks,
     readIssue: dispatch.readIssue, parentOf: (issue, transport) => dispatch.readIssue(issue, transport).parent,
-    issueState: dispatch.issueState, waiver: dispatch.waiver,
+    issueState: dispatch.issueState,
     ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
     isThreadBusy: defaultIsThreadBusy, activeChildOwners: defaultActiveChildOwners, notifyHuman,
   };

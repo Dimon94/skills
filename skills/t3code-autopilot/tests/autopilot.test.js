@@ -1754,7 +1754,7 @@ function project(t, issue = 'DD-850', epic = 'DD-841') {
   const real = defaultDeps();
   const issues = {};
   Object.assign(h.deps, {
-    specChain: real.specChain, waiver: real.waiver, verdict: real.verdict, gitHead: real.gitHead,
+    specChain: real.specChain, verdict: real.verdict, gitHead: real.gitHead,
     parentOf: () => epic, readIssue: id => issues[id],
   });
   const mmf = planAndRegisterMmf(h, { issue, repo, extra: { worktreePath: repo } });
@@ -1770,7 +1770,7 @@ function project(t, issue = 'DD-850', epic = 'DD-841') {
   return { h, repo, cache, issues, publish, commit, git, mmf };
 }
 
-test('S2 旧锁单跑 check-tickets 通过，开工仍拒旧锁、漏票、无依据免拆和父键分支', t => {
+test('S2 旧锁单跑 check-tickets 通过，开工仍拒旧锁、漏票、无拆票依据和父键分支', t => {
   const { h, repo, cache, issues, publish, commit, git } = project(t);
   const spec = readText(path.join(sample, 'spec.md'));
   const old = publish(1, spec);
@@ -1801,9 +1801,8 @@ test('S2 旧锁单跑 check-tickets 通过，开工仍拒旧锁、漏票、无�
   issues['DD-850'].description = current;
   blocked(() => dispatch([['DD-851']]), 'tickets');
   blocked(() => dispatch([['DD-851', 'DD-851', 'DD-852']]), 'tickets');
-  h.deps.childIssues = () => [];
-  blocked(() => dispatch([['DD-850']]), 'tickets');
-  h.deps.childIssues = children;
+  blocked(() => dispatch(), 'tickets', 'spec', /缺「拆票依据/);
+  issues['DD-850'].description = publish(3, spec.replace('Repo: stop-turn-example', 'Repo: stop-turn-example\n\n拆票依据: parallel 停止回合与接口写集不相交'));
   git('branch', '-m', 'feat/dd-841-x');
   assert.match(blocked(() => dispatch(), 'branch-name').recover, /git branch -m/);
   assert.equal(readText(h.ledger), before);
@@ -1812,24 +1811,15 @@ test('S2 旧锁单跑 check-tickets 通过，开工仍拒旧锁、漏票、无�
   assert.deepEqual(dispatch().output.missing_dev, ['DD-851', 'DD-852']);
 });
 
-test('S2 免拆只消费当前版本明确选择，旧确认和无关签版均拒绝', t => {
-  const { h, repo, cache, issues, publish, commit } = project(t);
-  const spec = readText(path.join(sample, 'spec.md'));
-  issues['DD-850'] = { description: publish(2, spec) };
-  fs.writeFileSync(path.join(repo, 'fixture.txt'), 'waiver');
+test('S2 不拆是默认：无子票不要免拆确认，整份 Spec 由 MMF 线程自己实现', t => {
+  const { h, repo, issues, publish, commit } = project(t);
+  issues['DD-850'] = { description: publish(2, readText(path.join(sample, 'spec.md'))) };
+  fs.writeFileSync(path.join(repo, 'fixture.txt'), 'single-lane');
   commit();
   approveSpecSignoff(h);
-  const dispatch = () => h.runAs('mmf-2', 'dispatch', '--spec', 'DD-850', '--waves', '[["DD-850"]]');
-  const inbox = path.join(cache, '.live-inbox');
-  fs.mkdirSync(inbox);
-  fs.writeFileSync(path.join(inbox, 'approved-v1.md'), '# 方案已确认 (v1)\n\n## 待确认问题决策\n- 是否拆票 → 整份 Spec 不拆票\n');
-  blocked(dispatch, 'tickets', 'spec');
-  const current = path.join(inbox, 'approved-v2.md');
-  fs.writeFileSync(current, '# 方案已确认 (v2)\n\n## 待确认问题决策\n- 合入前是否检查 → 确认检查\n');
-  blocked(dispatch, 'tickets', 'spec', /缺免拆票确认依据/);
-  assert.deepEqual(h.calls.sync, [['DD-850', 'started']]);
-  fs.writeFileSync(current, '# 方案已确认 (v2)\n\n## 待确认问题决策\n- 是否拆票 → 整份 Spec 不拆票\n');
-  assert.deepEqual(dispatch().output.missing_dev, ['DD-850']);
+  const bound = h.runAs('mmf-2', 'dispatch', '--spec', 'DD-850', '--waves', '[["DD-850"]]').output;
+  assert.deepEqual(bound.waves, [['DD-850']]);
+  assert.deepEqual(bound.missing_dev, []);
 });
 
 test('S2 分支键匹配完整 issue 键，远端别名不代替当前本地分支', t => {
@@ -1844,7 +1834,7 @@ test('S2 分支键匹配完整 issue 键，远端别名不代替当前本地分�
   git('update-ref', 'refs/remotes/origin/feat/dd-850', head);
   blocked(dispatch, 'branch-name', 'mmf', /feat\/part-Dd-84-work/);
   git('branch', '-m', 'feat/dd-841-work');
-  assert.deepEqual(dispatch().output.missing_dev, ['DD-850']);
+  assert.deepEqual(dispatch().output.missing_dev, []);
   assert.deepEqual(h.writes(), []);
 });
 
@@ -1920,7 +1910,7 @@ test('Epic 锚点派发仍须读回本组直接 Spec 与正确父项', () => {
   blocked(() => dispatch('DD-850'), 'dispatch', 'mmf', /父 Epic 与登记分组不符/);
   assert.equal(readText(h.ledger), before);
   h.deps.parentOf = () => 'DD-725';
-  assert.deepEqual(dispatch('DD-850').output.missing_dev, ['DD-850']);
+  assert.deepEqual(dispatch('DD-850').output.missing_dev, []);
 });
 
 test('S4 停止回合实跑 implement 两次，同键只送审一次，登记对比页摘要', t => {
@@ -2011,22 +2001,13 @@ function archivedMmf(t, source, version) {
 }
 
 // 显式提供归档与 GraphQL 原文，账本、Git 提交和所有写入均落在临时目录。
-if (process.env.DD851_ARCHIVE) test('S11 DD-851 v3 缺免拆确认，开工和旧派发后的送审均拒绝', t => {
+if (process.env.DD851_ARCHIVE) test('S11 DD-851 v3 真实归档无免拆确认也能开工，整份 Spec 由 MMF 自己实现', t => {
   const { h, issue, repo, commit } = archivedMmf(t, process.env.DD851_ARCHIVE, 3);
   fs.writeFileSync(path.join(repo, 'fixture.txt'), 'v3');
-  const head = commit();
+  commit();
   approveSpecSignoff(h);
-  const before = readText(h.ledger);
-  const binding = { spec: issue, waves: [[issue]] };
-  blocked(() => h.runAs('mmf-2', 'dispatch', '--spec', issue, '--waves', JSON.stringify(binding.waves)),
-    'tickets', 'spec', /DD-851 缺免拆票确认依据/);
-  assert.equal(readText(h.ledger), before);
-  const ledger = read(h.ledger);
-  ledger.lanes.m2.dispatch = binding;
-  write(h.ledger, ledger);
-  const { submit } = evidence(h, { issue, head });
-  blocked(submit, 'tickets', 'spec', /DD-851 缺免拆票确认依据/);
-  assert.deepEqual(h.writes(), []);
+  const bound = h.runAs('mmf-2', 'dispatch', '--spec', issue, '--waves', JSON.stringify([[issue]])).output;
+  assert.deepEqual(bound.missing_dev, []);
 });
 
 if (process.env.DD851_V4_ARCHIVE) test('S11 DD-851 v4 用真实免拆确认和 M1/M2 证据开工送审', t => {
@@ -2126,7 +2107,7 @@ test('Escalation Policy 强制 --kind 分类；mmf_signoff 要求预览地址与
   h.run('resolve', '--id', 'm2');
   const dispatched = h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']]));
   assert.equal(dispatched.exitCode, 0);
-  assert.deepEqual(dispatched.output.missing_dev, ['DD-778']);
+  assert.deepEqual(dispatched.output.missing_dev, []);
 });
 
 test('Spec 对齐循环支持 6 轮有进展迭代不误熔断，第 7 轮或连续 2 轮无进展触发 circuit_breaker', () => {
@@ -2166,7 +2147,7 @@ test('旧格式 ledger.json（无 mmf_signoff / mmf_align 字段）保持向后�
   assert.equal(h.run('poll', '--full').exitCode, 0);
   const dispatched = h.runAs('mmf-2', 'dispatch', '--spec', 'DD-778', '--waves', JSON.stringify([['DD-778']]));
   assert.equal(dispatched.exitCode, 0);
-  assert.deepEqual(dispatched.output.missing_dev, ['DD-778']);
+  assert.deepEqual(dispatched.output.missing_dev, []);
 });
 
 test('独立 MMF（--epic 与 --issue 相同）在 mmf_signoff 放行后可直接 dispatch 自身 Spec 与原生子票', () => {
@@ -2427,6 +2408,7 @@ test('AEL 薄合同即使混带旧 Preview 双锁行，collectSpecChain 仍走 A
     `- Preview: v1 sha256:${'b'.repeat(64)} spec-sha256:${'c'.repeat(64)}`,
     '- Blocked by: None',
     '- Blocks: None',
+    '- 拆票依据: relay 契约票先冻结接口，行为票跨会话接力',
   ].join('\n');
   const contractBody = [
     'Kind: contract',
@@ -2454,7 +2436,6 @@ test('AEL 薄合同即使混带旧 Preview 双锁行，collectSpecChain 仍走 A
   const out = collectSpecChain('JB-960', { repo: '/tmp/nonexistent-repo' }, process.env, {
     readIssue: (id) => issues[id],
     childIssues: () => ['JB-962', 'JB-963'],
-    waiver: () => null,
   });
   assert.equal(out.elastic, true);
   assert.equal(out.ael, '.ael/changes/mmf-1.k');

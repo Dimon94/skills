@@ -4,7 +4,7 @@
 // 原生子票决定范围。Dev lane 或经核对的已落地提交证明子票完成。
 // poll 只读本地波次。独立 MMF 可申请派发自己的 Spec，阶段关口仍须核对原生父项。
 // 开工、送审和合入确认重读绑定通道的票面。历史 Preview 合同仍核对原文双锁。
-// 免拆时直接 Spec 独占全部场景与改动项。确认依据与票面分别核验，不从无子票推断豁免。
+// 不拆是默认：MMF 线程自己实现整份 Spec。拆票要在 Dependencies 写「拆票依据: parallel|relay <理由>」。
 // TEST: node --test skills/t3code-autopilot/tests/
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -12,7 +12,6 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { checkSpec, splitSections, readPreviewLock, readScenarios, ids, isElasticSpec, readAelPath, readUiGate } = require('../../to-mmf/scripts/check-mmf.js');
-const { assertFeedbackConfirmed } = require('../../spec-preview/feedback.mjs');
 const { extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
 const { parseIssueRef, readLinearIssue } = require('../../herdr-autopilot/scripts/issue-sync.js');
 
@@ -106,6 +105,8 @@ function progress(ledger, lane) {
     const issue = issueKey(dev.issue);
     assigned.set(issue, dev.status === 'done' && (assigned.get(issue) ?? true));
   }
+  // 整份 Spec 不拆时 MMF 线程自己实现；只有显式登记了 Dev 才等它收口。
+  if (!assigned.has(lane.dispatch.spec)) assigned.set(lane.dispatch.spec, true);
   for (const wave of lane.dispatch.waves) {
     const pending = wave.filter(issue => !assigned.get(issue));
     if (pending.length) return { pending, missing: pending.filter(issue => !assigned.has(issue)) };
@@ -165,12 +166,12 @@ function issueState(issue, linearTransport) {
   return state.name === 'OPEN' || /review|待验收/i.test(state.name) ? 'review' : 'started';
 }
 
-function waiver(directory, version, sections) {
-  const file = path.join(directory, '.live-inbox', `approved-v${version}.md`);
-  const decision = sections.get('Dependencies')?.match(/^(?:[-*] )?(?:Dispatch: waived|免拆票依据[：:])[ \t]+(\S.*)$/m);
-  if (decision) return decision[1];
-  assertFeedbackConfirmed(file, version);
-  return fs.readFileSync(file, 'utf8').match(/→[ \t]*((?:确认)?(?:免拆票|不拆票|整份 Spec 不拆票).*)/u)?.[1];
+function assertSplitBasis(spec, sections, children) {
+  if (!children.length) return;
+  const basis = sections.get('Dependencies')?.match(/^(?:[-*] )?拆票依据[：:][ \t]*(parallel|relay)[ \t]+\S/m);
+  if (!basis) {
+    throw rejectedEvidence(`${spec} 有子票但缺「拆票依据: parallel|relay <理由>」；单会话能做完就删子票，由 MMF 线程自己实现`, 'tickets');
+  }
 }
 
 // M2 的输入是票面。已确认整票时只投影原 Spec，不创建子票，也不跳过 M2。
@@ -241,6 +242,7 @@ function collectSpecChain(spec, tree, env, deps, linearTransport) {
     const specDigest = crypto.createHash('sha256').update(description).digest('hex');
     try {
       const children = deps.childIssues(spec).map(issueKey);
+      assertSplitBasis(spec, sections, children);
       const mode = children.length ? 'sliced' : 'waived';
       const tickets = children.length ? children : [spec];
       let waves = [[spec]];
@@ -289,7 +291,6 @@ function collectSpecChain(spec, tree, env, deps, linearTransport) {
   try {
     const children = deps.childIssues(spec).map(issueKey);
     const mode = children.length ? 'sliced' : 'waived';
-    if (!children.length && !deps.waiver(directory, version, sections)) throw rejectedEvidence(`${spec} 缺免拆票确认依据`, 'tickets');
     const tickets = children.length ? children : [spec];
     const text = children.length ? children.map(id => ticketBody(id, deps.readIssue(id, linearTransport))).join('\n\n')
       : wholeSpec(key, sections, scenarios, changes);
@@ -297,6 +298,7 @@ function collectSpecChain(spec, tree, env, deps, linearTransport) {
     const byKey = new Map(tickets.map(id => [extractIssueKey(id), id]));
     if (byKey.size !== tickets.length) throw rejectedEvidence('原生票短键冲突，无法唯一核对波次', 'tickets');
     const waves = checkedWaves(directory, version, description, text).map(wave => wave.map(id => byKey.get(id)));
+    assertSplitBasis(spec, sections, children);
     const planId = JSON.parse(fs.readFileSync(path.join(directory, `plan-v${version}.json`))).id;
     return { version, planSha, specSha, planId, scenarios: [...scenarios.keys()], tickets, mode, waves };
   } catch (error) {
@@ -305,4 +307,4 @@ function collectSpecChain(spec, tree, env, deps, linearTransport) {
   }
 }
 
-module.exports = { issueKey, parseDispatch, progress, verifyCompleted, collectSpecChain, readIssue, issueState, waiver };
+module.exports = { issueKey, parseDispatch, progress, verifyCompleted, collectSpecChain, readIssue, issueState };

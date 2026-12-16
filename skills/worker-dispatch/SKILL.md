@@ -15,9 +15,9 @@ Before dispatching workers, route the change through the cheapest reliable path:
 
 1. **Purely mechanical bulk edit** (renames, schema/field fan-out, template generation): write and run a deterministic script or codemod yourself (0 extra LLM tokens).
 2. **Small or tightly coupled edit** (1–2 files, small diff, or heavy shared state where writing a zero-freedom brief costs more output tokens than editing directly): implement directly in your Task Worktree.
-3. **Multi-slice or high-volume mechanical work** (3+ files, parallel code/test/doc slices, contract/schema/scaffold tickets, or substantial boilerplate/CRUD/doc creation): proceed directly to Step 2. Never classify a multi-file prerequisite, contract, or scaffolding ticket (>2 files) as Architect direct work.
+3. **Multi-slice or high-volume mechanical work** (3+ files, parallel code/test/doc slices, or substantial boilerplate/CRUD/doc creation): estimate wall-clock both ways. Dispatch only when `parallel_minutes` (slowest slice + brief writing + worker cold start + merge + expected rework) is below `direct_minutes` (doing it yourself in this session); otherwise implement directly. File count alone never forces dispatch.
 
-Done when: you have chosen script, direct edit, or worker dispatch and stated the reason in one line.
+Done when: you have chosen script, direct edit, or worker dispatch and stated the reason in one line; for dispatch, `plan.json` carries `"breakeven": { "direct_minutes": <n>, "parallel_minutes": <n> }`, and `gate validate-plan` rejects a missing or uneconomic one (`uneconomic_parallelism`).
 
 ## 2. Discover Models and Plan Waves
 

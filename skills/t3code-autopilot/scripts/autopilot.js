@@ -228,7 +228,7 @@ function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
   if (plan.stage !== 'review' && plan.stage !== 'repair') return plan;
   const mine = Object.values(ledger.lanes).filter(l => lanes.isMmf(l) && l.thread_id === owner);
   const mmf = mine.find(l => l.status !== 'done') ?? mine.at(-1);
-  const reviews = mmf ? collectReviews(ledger, mmf).reviews : [];
+  const { reviews, invalidReviews } = mmf ? collectReviews(ledger, mmf) : { reviews: [], invalidReviews: [] };
   if (mmf) assertNotFrozen(mmf, plan.stage, reviews, deps, checkpoint);
   const specDigest = mmf ? deps.specDigest(mmf) : null;
   const axes = plan.stage === 'review' ? [flags.axis] : [...new Set(reviews.map(r => r.axis))];
@@ -237,6 +237,9 @@ function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
   const inflight = mmf && Object.values(ledger.lanes).find(l => l.tag === 'Review' && l.owner_thread === mmf.thread_id &&
     l.status !== 'done' && reviewAxis(l) === flags.axis);
   if (inflight) throw new Error(`${flags.axis} 轴审查 ${inflight.id} 仍在进行，等它收尾再派下一轮`);
+  const head = mmf?.tree && deps.gitHead(mmf.tree).head;
+  const bad = invalidReviews.find(r => r.axis === flags.axis && r.reason && r.head === head);
+  if (bad) throw new Error(`${flags.axis} 轴 ${bad.id} 的结果文件无效（${bad.reason}）：由该审查者补正 ${bad.file}，不重派审查`);
   const rounds = lanes.axisRounds(reviews, flags.axis);
   const last = rounds.at(-1);
   if (last && mmf.tree && last.head === deps.gitHead(mmf.tree).head) {
@@ -266,7 +269,7 @@ function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
     ...scope,
     `收尾前把结论写成 JSON 到 result_file ${file}，字段示例：`,
     JSON.stringify(example),
-    'openFindings 只计未处理的 P0/P1；P2/P3 写入 deferred 数组，不阻断。仅 Standards 有据免查时可填 skipped，reason 按 delivery-contract.md 的 code-review 免查格式给出独立依据。回报结果路径及 head。',
+    'openFindings 只计未处理的 P0/P1；P2/P3 写入 deferred 数组，不阻断；pass 须 openFindings=0，block 须 ≥1，矛盾的结果文件无效。仅 Standards 有据免查时可填 skipped，reason 按 delivery-contract.md 的 code-review 免查格式给出独立依据。回报结果路径及 head。',
   ].join('\n');
   return { ...plan, review_prompt };
 }
@@ -396,6 +399,15 @@ function verifyAttestationOnDisk(attestation, expectedHead, searchDirs = []) {
   return { ok: true };
 }
 
+// 结论与未处理 P0/P1 数必须一致：pass 为 0，block 至少 1；P2/P3 只进 deferred。
+function findingsMismatch({ outcome, openFindings }) {
+  if (outcome !== 'pass' && outcome !== 'block') return null;
+  if (!Number.isSafeInteger(openFindings) || openFindings < 0) return 'openFindings 须为非负整数，只计未处理 P0/P1';
+  if (outcome === 'pass' && openFindings !== 0) return `pass 须 openFindings=0，现为 ${openFindings}；P2/P3 写入 deferred，仍有 P0/P1 就填 block`;
+  if (outcome === 'block' && openFindings === 0) return 'block 须至少 1 个未处理 P0/P1；只剩 P2/P3 就填 pass 并写入 deferred';
+  return null;
+}
+
 // 增量复审的 base 与 prior 以派审时登记的范围为准；结果文件须原样回填，漏写或改写即无效。
 function collectReviews(ledger, lane) {
   const reviews = [], invalidReviews = [], openLeaves = [], owners = {};
@@ -415,6 +427,11 @@ function collectReviews(ledger, lane) {
         threads.has(leaf.thread_id) || record.changes?.length === 0 ||
         record.base !== scope.base || record.prior !== scope.prior) {
       invalidReviews.push({ id: leaf.id, axis, file: leaf.result_file, legacy: !leaf.review_scope });
+      continue;
+    }
+    const mismatch = findingsMismatch(record);
+    if (mismatch) {
+      invalidReviews.push({ id: leaf.id, axis, file: leaf.result_file, head: record.head, legacy: false, reason: mismatch });
       continue;
     }
     let verifiedAttestation;

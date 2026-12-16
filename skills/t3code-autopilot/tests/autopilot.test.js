@@ -2167,7 +2167,8 @@ test('独立 MMF（--epic 与 --issue 相同）在 mmf_signoff 放行后可直�
 
 function reviewRound(h, id, axis, record, extra = []) {
   const finish = h.leaf('review', id, axis, ...extra);
-  const payload = { lane: id, axis, outcome: 'block', openFindings: 1, ...record };
+  const outcome = record.outcome ?? 'block';
+  const payload = { lane: id, axis, outcome, openFindings: outcome === 'block' ? 1 : 0, ...record };
   if (axis === 'verifier' && payload.outcome === 'pass' && !('attestation' in record)) {
     const traceFile = `${path.resolve(h.ledger)}.${id}.trace.json`;
     write(traceFile, { parent: '2'.repeat(40), head: payload.head, steps: [{ action: 'verify', ok: true }] });
@@ -2184,6 +2185,24 @@ function reviewRound(h, id, axis, record, extra = []) {
 }
 
 const digestOf = (file) => require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+test('S3 结论与未处理数矛盾的结果无效：pass 带 openFindings 不能当通过，ap plan 要求补正结果文件', () => {
+  const h = startMmf();
+  const e = evidence(h, { axes: ['spec'] });
+  reviewRound(h, 'std-r1', 'standards', { head: HEAD, outcome: 'pass', openFindings: 2 });
+  assert.throws(() => h.runAs('mmf-2', 'plan', '--stage', 'review', '--issue', 'DD-850', '--epic', 'DD-725',
+    '--review-scope', 'whole-change', '--axis', 'standards', '--label', '独立审查'), /std-r1[\s\S]*pass 须 openFindings=0[\s\S]*deferred/);
+  blocked(e.submit, 'review', 'review', /std-r1 缺可核实[\s\S]*pass 须 openFindings=0/);
+});
+
+test('S3 两轮 block 之间夹一轮 pass 带未处理项：仍算连续 block，停止派 Repair', () => {
+  const h = startMmf();
+  const file = id => `${path.resolve(h.ledger)}.${id}.json`;
+  reviewRound(h, 'spec-r1', 'spec', { head: 'h1', outcome: 'block', openFindings: 1 });
+  reviewRound(h, 'spec-r2', 'spec', { head: 'h2', base: 'h1', prior: digestOf(file('spec-r1')), outcome: 'pass', openFindings: 1 });
+  reviewRound(h, 'spec-r3', 'spec', { head: 'h3', base: 'h1', prior: digestOf(file('spec-r1')), outcome: 'block', openFindings: 1 });
+  assert.throws(() => h.runAs('mmf-2', ...REPAIR_PLAN), /连续 2 轮 block/);
+});
 
 test('S3 增量复审经 base 与 prior 接回上一轮时放行', () => {
   const h = startMmf();

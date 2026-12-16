@@ -48,6 +48,7 @@ const ROLES = {
   },
 };
 
+const { bindingLine, sha256 } = require('../../smyw/scripts/approval.mjs');
 const HEAD = 'a'.repeat(40);
 const ids = ['S1', 'S2', 'S3'];
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
@@ -79,7 +80,7 @@ function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewT
     h.runAs('mmf-2', 'set-stage', '--id', id, '--stage', 'done');
   }
   const approve = (at = Date.now() + 1000) => {
-    fs.writeFileSync(approval, '# 方案已确认 (v3)\n');
+    fs.writeFileSync(approval, `# 方案已确认 (v3)\n${bindingLine(sha256(fs.readFileSync(compare)))}\n`);
     fs.utimesSync(approval, at / 1000, at / 1000);
   };
   const stage = (target, ...args) => h.run('set-stage', '--id', 'm2', '--stage', target, ...args).output;
@@ -1508,6 +1509,21 @@ test('S7 确认须晚于送审且对比页原字节与页内三项均绑定', ()
   blocked(e.close, 'verdict');
   assert.equal(h.lane().stage, 'mmf');
   assert.deepEqual(h.writes(), [['DD-850', 'review']]);
+});
+
+test('S7 合入门禁与 smyw 页面同源：旧格式或绑定其他字节的确认不放行', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  e.submit();
+  const later = (Date.now() + 1000) / 1000;
+  fs.writeFileSync(e.approval, '# 方案已确认 (v3)\n');
+  fs.utimesSync(e.approval, later, later);
+  blocked(e.confirm, 'merge-confirmed');
+  fs.writeFileSync(e.approval, `# 方案已确认 (v3)\n${bindingLine(sha256('送审前的字节'))}\n`);
+  fs.utimesSync(e.approval, later, later);
+  blocked(e.confirm, 'merge-confirmed');
+  e.approve();
+  assert.equal(e.confirm().stage, 'merge_confirmed');
 });
 
 test('S8 只在目标包含送审提交后关闭，重放零写入', () => {

@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { loadPlan } from '../scripts/lib.mjs';
 import { extractPrototypeVariants } from '../scripts/adapters.mjs';
 import { startLiveServer } from '../scripts/serve.mjs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 function makeTempDir(prefix) {
   return mkdtempSync(join(tmpdir(), `smyw-adapter-${prefix}-`));
@@ -336,7 +338,8 @@ test('plan 适配器：送审改写 plan.json 后旧确认失效，确认按钮�
     backend: [{ id: 'b1', kind: 'service', title: '站点归属', items: [{ kind: 'function', name: 'bind' }] }] };
   writeFileSync(planFile, JSON.stringify(plan));
   const srv = await startLiveServer({ planPath: planFile });
-  const state = async () => (await (await fetch(`${srv.baseUrl}/__smyw/api/state`, { headers: { 'X-SMYW-Token': srv.token } })).json()).approved;
+  const live = async () => (await fetch(`${srv.baseUrl}/__smyw/api/state`, { headers: { 'X-SMYW-Token': srv.token } })).json();
+  const state = async () => (await live()).approved;
   try {
     const apr = await fetch(`${srv.baseUrl}/__smyw/api/approve`, {
       method: 'POST', headers: { 'X-SMYW-Token': srv.token, 'Content-Type': 'application/json' },
@@ -348,8 +351,35 @@ test('plan 适配器：送审改写 plan.json 后旧确认失效，确认按钮�
     writeFileSync(planFile, JSON.stringify({ ...plan, head: 'a'.repeat(40) }, null, 2) + '\n');
     srv.reloadFromDisk('watch');
     assert.equal(await state(), false, '送审前的确认不得锁住送审后的确认按钮');
+    assert.equal((await live()).approvalState, 'stale');
+    writeFileSync(join(dir, '.live-inbox', 'approved-v1.md'), '# 方案已确认 (v1)\n');
+    assert.deepEqual([await state(), (await live()).approvalState], [false, 'legacy'], '旧格式确认须显式提示重新确认');
   } finally {
     await srv.close();
     rmSync(join(dir, '..'), { recursive: true, force: true });
+  }
+});
+
+test('daemon：已运行的服务代码版本落后时，按原端口换新进程，同版本则复用', async () => {
+  const dir = makeTempDir('skew');
+  const planFile = join(dir, 'plan.json');
+  writeFileSync(planFile, JSON.stringify({ title: '升级', summary: 's', version: 1, pages: [], backend: [{ id: 'b1', kind: 'service', title: '服务', items: [{ kind: 'function', name: 'f' }] }] }));
+  const serve = fileURLToPath(new URL('../scripts/serve.mjs', import.meta.url));
+  const liveFile = join(dir, '.live.json');
+  const start = () => { execFileSync(process.execPath, [serve, planFile, '--daemon']); return JSON.parse(readFileSync(liveFile, 'utf8')); };
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  let current;
+  try {
+    const first = start();
+    assert.equal(start().pid, first.pid, '同版本复用');
+    writeFileSync(liveFile, JSON.stringify({ ...first, codeVersion: undefined }));
+    current = start();
+    assert.notEqual(current.pid, first.pid);
+    assert.equal(current.port, first.port, '升级保留端口，已打开的页面地址不变');
+    assert.ok(current.codeVersion);
+    assert.equal(alive(first.pid), false, '旧进程须退出');
+  } finally {
+    if (current) process.kill(current.pid);
+    rmSync(dir, { recursive: true, force: true });
   }
 });

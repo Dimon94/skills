@@ -1,14 +1,28 @@
 // ==========================================================================
 // smyw 后台守护启动、HTTP 探活与幂等复用
 // ==========================================================================
-import { closeSync, existsSync, openSync, readFileSync, unlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { loadPlan } from './lib.mjs';
 
 const PROBE_TIMEOUT_MS = 1500;
+
+// 正在运行的服务与磁盘上的 smyw 代码不同即为 Version Skew，复用前必须换新进程。
+export const codeVersion = (() => {
+  const root = dirname(dirname(fileURLToPath(import.meta.url)));
+  const hash = createHash('sha256');
+  for (const dir of ['scripts', 'assets']) {
+    for (const name of readdirSync(join(root, dir)).sort()) {
+      if (/\.(mjs|cjs|js|css|html)$/.test(name)) hash.update(name).update(readFileSync(join(root, dir, name)));
+    }
+  }
+  return hash.digest('hex').slice(0, 16);
+})();
 const START_TIMEOUT_MS = 8000;
 const POLL_INTERVAL_MS = 80;
 
@@ -63,14 +77,17 @@ function matchesConfig(info, { target, driver, port }) {
 
 async function prepareLiveFile(liveFile, desired) {
   const existing = readJsonQuiet(liveFile);
-  if (!existing) return null;
+  if (!existing) return { port: desired.port };
   if (await probeLiveInfo(existing)) {
-    if (matchesConfig(existing, desired)) return existing;
+    if (matchesConfig(existing, desired)) {
+      if (existing.codeVersion === codeVersion) return { reused: existing };
+      desired = { ...desired, port: desired.port || Number(existing.port) };
+    }
     await requestApi(existing, '/shutdown', 'POST');
     await sleep(150);
   }
   try { if (existsSync(liveFile)) unlinkSync(liveFile); } catch {}
-  return null;
+  return { port: desired.port };
 }
 
 function stripDaemonFlags(rawArgs) {
@@ -92,13 +109,14 @@ export async function startDaemon({ scriptPath, planPath, adapter, target, port,
     port: Number(port) || 0
   };
 
-  const reused = await prepareLiveFile(liveFile, desired);
+  const { reused, port: bindPort } = await prepareLiveFile(liveFile, desired);
   if (reused) return { info: reused, reused: true, liveFile, daemonLog };
+  const args = stripDaemonFlags(rawArgs).filter((a, i, all) => !['--port', '-p'].includes(a) && !['--port', '-p'].includes(all[i - 1]));
 
   const logFd = openSync(daemonLog, 'w');
   let child;
   try {
-    child = spawn(process.execPath, [scriptPath, ...stripDaemonFlags(rawArgs)], {
+    child = spawn(process.execPath, [scriptPath, ...args, '--port', String(bindPort)], {
       detached: true,
       stdio: ['ignore', logFd, logFd]
     });

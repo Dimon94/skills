@@ -34,6 +34,7 @@ const { ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeou
 const { syncIssueState, readMapFrontier, readChildIssues, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
 const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv, notifyHuman } = require('../../herdr-autopilot/scripts/watch.js');
 const { assertFeedbackConfirmed } = require('../../spec-preview/feedback.mjs');
+const { approvalState } = require('../../smyw/scripts/approval.mjs');
 const requiredChecks = require('./required-checks.js');
 const { standardsExemption } = require('../../implement/scripts/implement.js');
 const { extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
@@ -396,7 +397,9 @@ function readApproval(compare) {
     const stat = fs.lstatSync(file);
     if (!stat.isFile()) return null;
     assertFeedbackConfirmed(file, compare.version);
-    return { file, sha256: lanes.digest(fs.readFileSync(file)), at: stat.mtime.toISOString() };
+    const markdown = fs.readFileSync(file);
+    if (approvalState(markdown.toString('utf8'), compare.sha256) !== 'bound') return null;
+    return { file, sha256: lanes.digest(markdown), at: stat.mtime.toISOString() };
   } catch (error) {
     if (error.code) return null;
     throw error;

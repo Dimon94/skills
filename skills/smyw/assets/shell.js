@@ -2244,6 +2244,8 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
     if (state.live.sse === 'connecting') return '正在连接本地服务…';
     if (state.live.busy) return state.live.busyStatus || 'Agent 处理中…';
     if (state.live.approved) return '方案已确认，等待代码实现';
+    if (state.live.approvalState === 'legacy') return '旧格式确认已失效，请重新确认方案';
+    if (state.live.approvalState === 'stale') return '方案内容已变化，请重新确认';
     if (state.live.agentConnected) return boot.driver === 'claude' ? 'Claude 直连已就绪' : 'Agent 已连接 · 自动热刷新';
     return '等待 Agent 接入（可先入队）';
   }
@@ -2284,6 +2286,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       state.live.busy = !!data.busy;
       state.live.busyStatus = data.busyStatus || '';
       state.live.approved = !!data.approved;
+      state.live.approvalState = data.approvalState || '';
       state.live.messages = Array.isArray(data.messages) ? data.messages : [];
       state.live.sse = 'open';
       updateChatInPlace();
@@ -2298,6 +2301,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       state.live.busy = !!d.busy;
       state.live.busyStatus = d.busyStatus || '';
       state.live.approved = !!d.approved;
+      state.live.approvalState = d.approvalState || '';
       if (!state.live.busy && state.inflightEditIds.size) {
         state.inflightEditIds.clear();
         replayAllEdits();
@@ -2365,6 +2369,7 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
         redoStack.length = 0;
       }
       state.live.approved = !!d.approved;
+      state.live.approvalState = d.approvalState || '';
       REV = Number(d.rev) || (REV + 1);
       state.inflightEditIds = new Set(Array.isArray(d.inflightEditIds) ? d.inflightEditIds.map(String) : []);
       state.hotspots = {};

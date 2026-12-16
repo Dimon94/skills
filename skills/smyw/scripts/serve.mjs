@@ -8,14 +8,15 @@
 //   node serve.mjs <plan.json|dir> [--target http://localhost:3000|./app] [--port 0] [--host 127.0.0.1] [--daemon] [--open] [--check]
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { loadPlan, stableKey } from './lib.mjs';
 import { freezeVisualBaseline, reconcilePrototypeVersion } from './adapters.mjs';
-import { startDaemon } from './daemon.mjs';
+import { codeVersion, startDaemon } from './daemon.mjs';
+import { approvalState, bindingLine, sha256 } from './approval.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const assetsDir = join(here, '..', 'assets');
@@ -145,11 +146,13 @@ export async function startLiveServer(opts = {}) {
   const reviewedDigest = () => {
     let bytes;
     try { bytes = statSync(planPath).isFile() ? readFileSync(planPath) : null; } catch { bytes = null; }
-    return createHash('sha256').update(bytes ?? JSON.stringify(currentPlan)).digest('hex');
+    return sha256(bytes ?? JSON.stringify(currentPlan));
   };
-  const bindingLine = () => `<!-- smyw-binding: sha256:${reviewedDigest()} -->`;
-  const isApproved = () => {
-    try { return readFileSync(approvalPath(), 'utf8').includes(bindingLine()); } catch { return false; }
+  const approval = () => {
+    let markdown = null;
+    try { markdown = readFileSync(approvalPath(), 'utf8'); } catch {}
+    const state = approvalState(markdown, reviewedDigest());
+    return { approved: state === 'bound', approvalState: state };
   };
 
   function loadSavedEdits() {
@@ -364,7 +367,7 @@ export async function startLiveServer(opts = {}) {
       agentConnected: isAgentConnected(),
       busy,
       busyStatus,
-      approved: isApproved(),
+      ...approval(),
       version: lastVersion,
       pendingCount: pendingInbox.length
     });
@@ -475,7 +478,7 @@ export async function startLiveServer(opts = {}) {
     rev++;
     syncWatchers();
     broadcast('plan_updated', {
-      ...review(), version: nextVer, reason, approved: isApproved(),
+      ...review(), version: nextVer, reason, ...approval(),
       inflightEditIds: busy ? [...activeEditIds] : []
     });
     return { ok: true, changed: true, version: nextVer, rev, errors: [] };
@@ -664,7 +667,7 @@ export async function startLiveServer(opts = {}) {
             agentConnected: isAgentConnected(),
             busy,
             busyStatus,
-            approved: isApproved(),
+            ...approval(),
             version: lastVersion,
             rev,
             pendingCount: pendingInbox.length,
@@ -680,7 +683,7 @@ export async function startLiveServer(opts = {}) {
             'Cache-Control': 'no-cache, no-transform',
             'Connection': 'keep-alive'
           });
-          res.write(`event: agent_status\ndata: ${JSON.stringify({ agentConnected: isAgentConnected(), busy, busyStatus, approved: isApproved(), version: lastVersion, pendingCount: pendingInbox.length })}\n\n`);
+          res.write(`event: agent_status\ndata: ${JSON.stringify({ agentConnected: isAgentConnected(), busy, busyStatus, ...approval(), version: lastVersion, pendingCount: pendingInbox.length })}\n\n`);
           sseClients.add(res);
           req.on('close', () => sseClients.delete(res));
           return;
@@ -783,7 +786,7 @@ export async function startLiveServer(opts = {}) {
           const reqFile = approvalPath();
           const msg = { id: 'msg-' + Date.now().toString(36), role: 'system', text: '✓ 用户已确认方案，可以开始修改真实项目代码', ts: new Date().toISOString() };
           const itemId = 'apr-' + Date.now().toString(36);
-          writeFileSync(reqFile, `# 方案已确认 (v${lastVersion})\n${bindingLine()}\n\n${body.feedbackMarkdown || ''}\n`);
+          writeFileSync(reqFile, `# 方案已确认 (v${lastVersion})\n${bindingLine(reviewedDigest())}\n\n${body.feedbackMarkdown || ''}\n`);
           let baselineFile = null;
           if (adapter === 'prototype') {
             baselineFile = freezeVisualBaseline({
@@ -949,7 +952,7 @@ export async function startLiveServer(opts = {}) {
   boundPort = server.address().port;
   const baseUrl = `http://${host}:${boundPort}`;
   const reviewUrl = `${baseUrl}/__smyw/`;
-  const info = { url: baseUrl, reviewUrl, port: boundPort, host, token, planPath, target: opts.target || '', driver, pid: process.pid, startedAt: new Date().toISOString() };
+  const info = { url: baseUrl, reviewUrl, port: boundPort, host, token, planPath, target: opts.target || '', driver, pid: process.pid, codeVersion, startedAt: new Date().toISOString() };
   writeFileSync(liveFile, JSON.stringify(info, null, 2) + '\n');
 
   let closed = false;

@@ -24,6 +24,8 @@ node <skill_dir>/scripts/serve.mjs <prototype-dir|statechart-dir|decisions.tsv|p
 node <skill_dir>/scripts/serve.mjs <prototype-dir|statechart-dir|decisions.tsv|plan.json> --daemon --open
 ```
 
+`--daemon` reuses a running server only when its `codeVersion` matches the smyw code on disk; after an smyw upgrade the next `--daemon` call replaces the stale process on the same port, so open review URLs stay valid. Approval files carry a `smyw-binding` digest of the reviewed bytes (format owned by `scripts/approval.mjs`); files without one, or bound to other bytes, read as unapproved and the page asks the user to confirm again.
+
 ## Same-Origin Reverse Proxy Workflow (`plan` Compatibility Mode)
 
 1. **Align with project goals, architecture, and existing page structure**:

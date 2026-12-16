@@ -88,6 +88,8 @@
 - **Atomic Commit-or-Discard Hygiene**：每个可验证切片与进程退出前，有效改动立即提交至任务分支、无效尝试与临时文件立即丢弃或外置的零遗留洁净契约。
 - **Tracked WIP vs. Untracked Scratch Triage**：将工作树脏文件按已跟踪在途改动（`wip`，须人工或迁移处置）与未跟踪临时杂物（`scratch`，列清单可清理）分桶的审计与回收机制。
 - **Verifiable Attestation**：由验真或门禁执行过程产出的结构化凭证，将待检提交、执行范围与原始证据产物摘要绑定，供准入点机械核验而非采信口头结论。
+- **Version Skew Policy**：长期运行进程与磁盘代码、数据格式、读取方之间允许的新旧组合及每格的放行、拦截或重启规则。
+- **Parallel Change**：先让新旧格式并存、迁移读写方、再删旧格式的三步演进（expand / migrate / contract）。
 - **Ephemeral Environment**：为单次验证或差分对比按需拉起、持有独立端口、进程与数据根、用完即毁的运行态隔离实例。
 - **Execution Trace Artifact**：记录真实产品操作全过程（动作序列、前后可见状态、副作用读回与运行日志）的机器可读证据产物。
 - **Session Charter**：划定单次探索式验真边界的任务章程，记录必走路径、风险探测重点、实际覆盖与未覆盖原因。
@@ -446,6 +448,14 @@
 **Local Action Check vs. Integration Gate**
 : 并行执行中的两层验证边界：**Local Action Check** 运行于叶执行单元的隔离工作树内，只校验该切片显式声明的行为与白名单改动，不依赖正式分支名或整仓策略；**Integration Gate** 运行于集成轨道（如主任务分支批合入之后），统一承担分支命名、治理、结构与全量构建等仓库级 **Required Check**。与 **Hermetic Workspace** 互补：后者隔离可写输出目录，本词条隔离两层门禁职责，防止临时工作树触发仓库级策略误报或跳过集成兜底。
 : _Avoid_: 工蜂检查、本地钩子、合入检查（混指两层时）。
+
+**Version Skew Policy**
+: 规定写入方、读取方与长期运行进程处于不同代码或格式版本时，每种组合是放行、拦截还是换新进程。本仓用于 smyw：daemon 复用前比较 `codeVersion`，落后即按原端口换新；确认文件无 `smyw-binding` 或绑定其他字节时页面与 autopilot 合入门禁同样不认。与 **Parallel Change** 区分：本词条定义共存期的规则，后者是消除共存的迁移步骤。
+: _Avoid_: 兼容处理、热更新（不说清组合矩阵时）。
+
+**Parallel Change**
+: 接口或数据格式不能一次切换时，按 expand（新旧并存）、migrate（迁移所有读写方）、contract（删旧格式）三步推进，每步都可单独验证与回退。参见 https://martinfowler.com/bliki/ParallelChange.html。与 **Version Skew Policy** 区分：前者是迁移顺序，后者是迁移期间的组合规则。
+: _Avoid_: 双写一阵子、过渡兼容（无删除终点时）。
 
 ## 待确认词汇
 

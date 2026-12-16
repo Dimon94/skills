@@ -506,12 +506,11 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
   const bind = target === 'awaiting_merge' && !lane.delivery?.reviewedAt;
   facts.compare = readComparison(compareFile, bind ? lanes.evidenceKey(facts) : null);
   if (target === 'merge_confirmed') {
-    if (!facts.compare && lane.delivery?.compare?.file === 'elastic-no-preview') {
-      const approvedAt = lane.merge_signoff?.status === 'approved' ? lane.merge_signoff.approved_at : null;
-      facts.approval = approvedAt ? { sha256: lane.delivery.compare.sha256, at: approvedAt } : null;
-    } else {
-      facts.approval = readApproval(facts.compare);
-    }
+    // 人工确认两条通道等价：smyw 确认文件，或会话确认后 Coordinator 执行的 ap resolve（merge_signoff）。取较晚者交给 decide 比对送审时间。
+    const approvedAt = lane.merge_signoff?.status === 'approved' ? lane.merge_signoff.approved_at : null;
+    const signoff = approvedAt ? { sha256: facts.compare?.sha256 ?? lane.delivery?.compare?.sha256, at: approvedAt } : null;
+    const smyw = facts.compare ? readApproval(facts.compare) : null;
+    facts.approval = [smyw, signoff].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] || null;
   }
   facts.now = new Date().toISOString();
   return facts;

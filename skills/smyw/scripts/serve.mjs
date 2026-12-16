@@ -8,7 +8,7 @@
 //   node serve.mjs <plan.json|dir> [--target http://localhost:3000|./app] [--port 0] [--host 127.0.0.1] [--daemon] [--open] [--check]
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -141,7 +141,16 @@ export async function startLiveServer(opts = {}) {
   const sseClients = new Set();
 
   const approvalPath = () => join(inboxDir, `approved-v${lastVersion}.md`);
-  const isApproved = () => existsSync(approvalPath());
+  // 确认绑定被审内容的字节：送审改写 plan.json（版本号不变）后旧确认自动失效。
+  const reviewedDigest = () => {
+    let bytes;
+    try { bytes = statSync(planPath).isFile() ? readFileSync(planPath) : null; } catch { bytes = null; }
+    return createHash('sha256').update(bytes ?? JSON.stringify(currentPlan)).digest('hex');
+  };
+  const bindingLine = () => `<!-- smyw-binding: sha256:${reviewedDigest()} -->`;
+  const isApproved = () => {
+    try { return readFileSync(approvalPath(), 'utf8').includes(bindingLine()); } catch { return false; }
+  };
 
   function loadSavedEdits() {
     if (!existsSync(editsFile)) return { exists: false, ops: [], planEdits: null };
@@ -774,7 +783,7 @@ export async function startLiveServer(opts = {}) {
           const reqFile = approvalPath();
           const msg = { id: 'msg-' + Date.now().toString(36), role: 'system', text: '✓ 用户已确认方案，可以开始修改真实项目代码', ts: new Date().toISOString() };
           const itemId = 'apr-' + Date.now().toString(36);
-          writeFileSync(reqFile, `# 方案已确认 (v${lastVersion})\n\n${body.feedbackMarkdown || ''}\n`);
+          writeFileSync(reqFile, `# 方案已确认 (v${lastVersion})\n${bindingLine()}\n\n${body.feedbackMarkdown || ''}\n`);
           let baselineFile = null;
           if (adapter === 'prototype') {
             baselineFile = freezeVisualBaseline({

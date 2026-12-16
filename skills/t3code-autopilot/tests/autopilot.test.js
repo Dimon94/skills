@@ -1342,6 +1342,19 @@ test('PROBE-D1 先生成对比、带参数送审、人工确认后登记 merge_c
   assert.deepEqual(h.writes(), [['DD-850', 'review'], ['DD-850', 'done']]);
 });
 
+test('UI MMF 会话内确认经 merge_signoff resolve 即可登记 merge_confirmed，送审前的确认不算', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  e.approve(Date.now() - 60_000);
+  h.run('escalate', '--id', 'm2', '--kind', 'merge_signoff', '--reason', '送审前预确认');
+  h.run('resolve', '--id', 'm2');
+  assert.equal(e.submit().stage, 'awaiting_merge');
+  blocked(e.confirm, 'merge-confirmed');
+  h.run('escalate', '--id', 'm2', '--kind', 'merge_signoff', '--preview', 'http://127.0.0.1:4321', '--reason', '对比页已探活');
+  h.run('resolve', '--id', 'm2');
+  assert.equal(e.confirm().stage, 'merge_confirmed');
+});
+
 test('S3 q5 逐类核对当前 head 回执和独立 Review 的免查资格', () => {
   const noRisk = 'code-review: no-risk | README.md | 仅修文字';
   const covered = 'code-review: covered(persistent-state,external-contract) | check.cjs | S1 通过';

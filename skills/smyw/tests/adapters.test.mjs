@@ -327,3 +327,29 @@ test('prototype 版本管理：按 HTML 内容变化自动递增、重复重载�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('plan 适配器：送审改写 plan.json 后旧确认失效，确认按钮重新可点', async () => {
+  const dir = join(makeTempDir('rebind'), 'compare');
+  mkdirSync(dir);
+  const planFile = join(dir, 'plan.json');
+  const plan = { title: '送审对比', summary: 's', version: 1, pages: [],
+    backend: [{ id: 'b1', kind: 'service', title: '站点归属', items: [{ kind: 'function', name: 'bind' }] }] };
+  writeFileSync(planFile, JSON.stringify(plan));
+  const srv = await startLiveServer({ planPath: planFile });
+  const state = async () => (await (await fetch(`${srv.baseUrl}/__smyw/api/state`, { headers: { 'X-SMYW-Token': srv.token } })).json()).approved;
+  try {
+    const apr = await fetch(`${srv.baseUrl}/__smyw/api/approve`, {
+      method: 'POST', headers: { 'X-SMYW-Token': srv.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: 1, feedbackMarkdown: '送审前确认' })
+    });
+    assert.equal((await apr.json()).ok, true);
+    assert.equal(await state(), true);
+    // autopilot 送审时把 head/planDigest 绑进 plan.json，版本号不变
+    writeFileSync(planFile, JSON.stringify({ ...plan, head: 'a'.repeat(40) }, null, 2) + '\n');
+    srv.reloadFromDisk('watch');
+    assert.equal(await state(), false, '送审前的确认不得锁住送审后的确认按钮');
+  } finally {
+    await srv.close();
+    rmSync(join(dir, '..'), { recursive: true, force: true });
+  }
+});

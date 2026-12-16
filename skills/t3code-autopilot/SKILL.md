@@ -142,7 +142,7 @@ All Triage follows [principle-never-block-on-the-human](../principle-never-block
    ```
 
    `MMF_PLAN` points to the frozen implementation acceptance plan and receipt; `COMPARE` (required only when a comparison bundle is attached) points to `compare/plan.json`. After submission succeeds, present the visual or audit page via `ap escalate --id <lane_id> --kind merge_signoff [--preview <smyw URL>] --reason "<one-liner>"`.
-3. Once human confirmation arrives, run `ap resolve --id <lane_id>` and record merge confirmation. For UI comparison pages the command verifies current evidence, comparison-page bytes, and `.live-inbox/approved-vN.md`; for `UI: none` MMFs (`elastic-no-preview`) it verifies the `merge_signoff` resolution timestamp recorded by `ap resolve`:
+3. Once human confirmation arrives, run `ap resolve --id <lane_id>` and record merge confirmation. The command accepts either human channel, whichever is later, as long as it postdates submission: the `merge_signoff` resolution timestamp recorded by `ap resolve` (the human confirmed in chat), or `.live-inbox/approved-vN.md` from the comparison page. For UI comparison pages it also verifies current evidence and comparison-page bytes. Never ask the human to click the page again after they already confirmed in chat. smyw binds each approval to the reviewed `plan.json` bytes, so a pre-submission approval no longer disables the Confirm button:
 
    ```bash
    ap set-stage --id <lane_id> --stage merge_confirmed

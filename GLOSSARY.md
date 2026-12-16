@@ -50,7 +50,9 @@
 - **As-Built UI Baseline**：目标项目 `DESIGN.md` 中以真实源码、组件与 Design Tokens 为唯一真相源的描述性现状半区，由 `spec-preview` 托管刷新与零悬空校验（多应用仓经仓根 `AGENTS.md` 的 `设计基线：` 指针索引）。
 - **Design Intent**：目标项目 `DESIGN.md` 中的规范性设计意图半区，记录目标平台、信息密度、风格原型、语义 Token 意图与反模式护栏，由 `atelier` 初始化并在 `spec-preview refresh-design` 时逐字节保留。
 - **Craft Floor**：跨平台不可妥协的通用界面手艺与交互底线（如操作区零 Layout Shift、单一视觉主角、光学对齐与反 AI 模板默认态），区别于随产品定位变化的风格原型。
-- **Wireflow**：描述多页面、弹层（`panels[]`）与流程步骤（`flows[]`）之间触发与跳转关系的机械可校验交互连线。
+- **Wireflow**：描述多页面、弹层（`panels[]`）与流程步骤（`flows[]`）之间真实产品控件触发与跳转关系的机械可校验交互连线。
+- **Preview Chrome**：原型 HTML 中用于压测、演练或切态的辅助调试外壳（不属于产品设计面），须与被审阅设计面隔离，不进入 `smyw` 设计画布。
+- **Fixture State**：由预设数据或全局环境维度（规模压测、空态、降级态等）直接驱动的静态审阅场景，区别于由真实产品控件点击触发的 **Wireflow** 跳转。
 - **Harness Engineering**：把约束 agent 的机制分为前馈引导（Guides）与反馈传感器（Sensors），并优先将推理型规则下沉为确定性计算型检查的工程实践。
 - **Context File Ablation Study**：通过系统性移除或缩减仓库指令与 Skill 文本，在隔离条件下实测其对任务结果与推理成本净影响的消融实验。
 - **Outcome vs. Transcript Grading**：把 agent 评测拆为结果判分（验证环境最终状态、diff 与产物）与轨迹审计（核查完整工具调用与实际读取文件）两层。
@@ -244,8 +246,16 @@
 : _Avoid_: 固定模板风、个人审美硬编码、主观形容词规范。
 
 **Wireflow**
-: 预览方案中描述页面、弹层（`panels[]` 的 `from` / `fromSelector` / `parent`）与流程步骤（`flows[].steps[]` 的 `page` / `target`）之间触发与联动关系的机械可校验交互连线。多页面或含弹层方案由 `smyw --check` 与 `spec-preview build` 强制校验无悬空、无环且不可省略。
+: 预览方案中描述页面、弹层（`panels[]` 的 `from` / `fromSelector` / `parent`）与流程步骤（`flows[].steps[]` 的 `page` / `target`）之间由真实产品控件触发与联动关系的机械可校验交互连线。多页面或含弹层方案由 `smyw --check` 与 `spec-preview build` 强制校验无悬空、无环且不可省略；不用于承载由 **Preview Chrome** 驱动的压测或切态。
 : _Avoid_: 线框图、页面跳转草图、手绘连线。
+
+**Preview Chrome**
+: 原型 HTML 中仅服务于本地调试、规模压测、无障碍降级或生命周期演练的外围控制条与诊断徽标，不属于待审阅的产品界面（SUT）。在 `smyw` 设计画布模式下应与设计面剥离，改由宿主工具栏或声明式控制契约驱动，不得成为 **Wireflow** 的触发源或污染 DOM 批注。
+: _Avoid_: 测试 Harness（与本仓 `Harness` 词条冲突）、调试条（泛指）、原型工具栏（指混入画布的 DOM 时）。
+
+**Fixture State**
+: 通过声明式数据夹具或全局环境维度（如规模密度、空态、错误态、`prefers-reduced-motion`）直接初始化渲染的审阅态，用于观察与压测设计面在不同边界条件下的表现。它与 **Wireflow** 正交：后者只表达真实用户在产品界面内点击触发的弹层或页面跳转。
+: _Avoid_: 压测点击态、模拟按钮状态、伪跳转页面。
 
 **Harness Engineering**
 : 围绕编码 agent 构建外层约束与反馈系统的工程实践：区分事前引导的前馈控制（Guides）与事后纠偏的反馈传感器（Sensors），并尽量将依赖模型自觉的推理型（Inferential）规则下沉为由代码确定性执行的计算型（Computational）检查（类型、lint、契约脚本、hook 与测试）。

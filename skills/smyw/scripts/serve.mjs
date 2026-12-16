@@ -626,19 +626,30 @@ export async function startLiveServer(opts = {}) {
       }
 
       // Standalone local HTML page (file-backed or virtual inlineHtml from audit adapter)
-      const lm = /^\/__smyw\/local\/([^/]+)$/.exec(p);
+      const lm = /^\/__smyw\/local\/([^/]+)(\/.*)?$/.exec(p);
       if (lm) {
         const pid = safeDecode(lm[1]);
-        if (pid === null) { res.writeHead(400); res.end('bad request'); return; }
+        const rest = lm[2] === undefined ? null : safeDecode(lm[2]);
+        if (pid === null || (lm[2] !== undefined && rest === null)) { res.writeHead(400); res.end('bad request'); return; }
         const pg = (currentPlan.pages || []).find((x) => x.id === pid);
         if (!pg || (!pg.html && !pg.inlineHtml)) { res.writeHead(404); res.end('no local page'); return; }
-        if (pg.inlineHtml) {
+        if (pg.inlineHtml && rest === null) {
           const buf = injectIntoHtmlBuffer(Buffer.from(pg.inlineHtml, 'utf8'), buildInjectTag(urlObj));
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': buf.length });
           res.end(buf);
           return;
         }
-        return serveLocalFile(res, resolve(planDir, pg.html), buildInjectTag(urlObj));
+        if (!pg.html) { res.writeHead(404); res.end('no local page'); return; }
+        const pageFile = resolve(planDir, pg.html);
+        if (rest === null) {
+          res.writeHead(302, { Location: `/__smyw/local/${encodeURIComponent(pid)}/${encodeURIComponent(basename(pageFile))}${urlObj.search}` });
+          res.end();
+          return;
+        }
+        const pageDir = dirname(pageFile);
+        const file = resolve(pageDir, '.' + rest);
+        if (!file.startsWith(pageDir + sep)) { res.writeHead(403); res.end('forbidden'); return; }
+        return serveLocalFile(res, file, file === pageFile ? buildInjectTag(urlObj) : null);
       }
 
       // Read-only evidence pointer preview for audit adapter (confined strictly inside planDir)

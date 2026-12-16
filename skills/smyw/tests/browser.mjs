@@ -1126,6 +1126,34 @@ try {
     }
   });
 
+  await test('Prototype pages load relative CSS, scripts and images inside the smyw canvas', async () => {
+    const dir = join(work, 'proto-assets');
+    mkdirSync(join(dir, 'js'), { recursive: true });
+    writeFileSync(join(dir, 'site.css'), '#app { color: rgb(1, 2, 3); }');
+    writeFileSync(join(dir, 'js/data.js'), "document.getElementById('app').textContent = 'data-ok';");
+    writeFileSync(join(dir, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>');
+    writeFileSync(join(dir, 'index.html'), [
+      '<!doctype html><html><head><title>资源原型</title><link rel="stylesheet" href="site.css"></head>',
+      '<body><a href="?variant=A">A</a><a href="?variant=B">B</a><img id="logo" src="logo.svg">',
+      '<div id="app">empty</div><script src="js/data.js"></script></body></html>'
+    ].join(''));
+    const proto = await startLiveServer({ planPath: dir, port: 0 });
+    try {
+      await send('Page.navigate', { url: proto.url });
+      const frame = `[...document.querySelectorAll('iframe')].find((f) => f.src.includes('__smyw_page=index-a'))`;
+      await waitFor(`${frame}?.contentDocument?.getElementById('logo')?.complete`);
+      const seen = await evalJs(`(() => {
+        const doc = (${frame}).contentDocument;
+        const app = doc.getElementById('app');
+        return { text: app.textContent, color: doc.defaultView.getComputedStyle(app).color, logo: doc.getElementById('logo').naturalWidth };
+      })()`);
+      assert.deepEqual(seen, { text: 'data-ok', color: 'rgb(1, 2, 3)', logo: 8 });
+    } finally {
+      proto.server.closeAllConnections();
+      await proto.close();
+    }
+  });
+
   await send('Emulation.clearDeviceMetricsOverride');
   assert.deepEqual(runtimeExceptions, [], 'Uncaught browser runtime exceptions occurred');
   ws.close();

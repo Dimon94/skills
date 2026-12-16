@@ -741,7 +741,8 @@ import { renderVerticalFlow, resolveTarget } from '/__smyw/spec-flow.mjs';
       const merged = new URLSearchParams(qs);
       if (page.variant && !merged.has('variant')) merged.set('variant', page.variant);
       for (const [k, v] of q.entries()) merged.set(k, v);
-      return `/__smyw/local/${encodeURIComponent(page.id)}?${merged.toString()}`;
+      const file = page.html.split('/').pop();
+      return `/__smyw/local/${encodeURIComponent(page.id)}/${encodeURIComponent(file)}?${merged.toString()}`;
     }
     const rawPath = page.path || '/';
     return `${rawPath}${rawPath.includes('?') ? '&' : '?'}${q.toString()}`;

@@ -435,6 +435,9 @@ test('DD-741 done preserves dirty trees and retires trees with only shared depen
     fs.mkdirSync(path.dirname(path.join(tree, rel)), { recursive: true });
     fs.symlinkSync(path.join(repo, rel), path.join(tree, rel));
   }
+  const installed = path.join(tree, 'packages/a/node_modules/pkg');
+  fs.mkdirSync(installed, { recursive: true });
+  fs.writeFileSync(path.join(installed, 'index.js'), 'installed');
   const cache = path.join(tree, 'apps/x space/__pycache__');
   fs.mkdirSync(cache);
   fs.writeFileSync(path.join(cache, 'mod.cpython-314.pyc'), 'cache');

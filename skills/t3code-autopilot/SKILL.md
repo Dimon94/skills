@@ -164,10 +164,15 @@ Done when: merged worktrees/branches are reclaimed, `ap poll` returns empty `uns
 
 ### Epic Closeout
 
-1. The Epic Coordinator reads back the Epic's MMF list along with each merge, preview attachment, and acceptance proof, confirming all MMFs are `Done` and target mainline contains all landed commits. If cross-MMF integration checks exist, run one automated pass on target mainline and fix any blockers first.
-2. Once everything passes, run `ap sync-issue --issue <Epic> --target done`, read back Epic `Done`, and archive per Coordinator ownership (each MMF already passed human preview and merge signoff—do not add a second human review gate). If the roadmap has continuous-advance authorization, launch the next unblocked Epic immediately.
+1. **Verify MMFs and mainline**: Read back the Epic's MMF list with each merge, preview attachment, and acceptance proof, confirming all MMFs read back `Done` and target mainline contains all landed commits. If cross-MMF integration checks exist, run one automated pass on target mainline and fix any blockers first.
+2. **Close the Epic issue**: Run `ap sync-issue --issue <Epic> --target done` and read back Epic `Done` (each MMF already passed human preview and merge signoff—skip any second human review gate).
+3. **Archive Epic issues before settling**: Collect the Epic, all `Done` MMFs, and their `Done` native child tickets, excluding issues held open under a retention exception and skipping already-archived ones. Route by the project's tracker:
+   - **Linear**: follow [`linear-archive-issues`](../linear-archive-issues/SKILL.md) to archive each verified target (preserving history and workflow state, never deleting) and read back non-null `archivedAt`.
+   - **Other trackers**: follow that project's issue-archive workflow and read back the archived state.
+   If archiving fails (missing credentials, permission error, or unverified Read-Back) or the tracker has no documented archive workflow, stop before settling, keep the Coordinator thread unsettled, and report per-issue status with the blocking gap.
+4. **Settle the Coordinator thread and continue**: Once step 3 reads back clean (idle heartbeats cleared and `ap poll` returning empty `unsettled_done`), settle the Coordinator thread per ownership via `t3_thread_organize({ action: "settle" })` (keep it in the group rather than archiving the thread). If the roadmap has continuous-advance authorization, launch the next unblocked Epic immediately.
 
-Done when: all MMFs read back `Done`, the Epic reads back `Done`, and the Coordinator is archived per ownership.
+Done when: all MMFs and the Epic read back `Done`, every eligible Epic/MMF/child issue reads back archived (or already archived) via its tracker workflow, `ap poll` returns empty `unsettled_done`, and the Coordinator thread is settled per ownership.
 
 ### 5. Report
 

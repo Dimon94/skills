@@ -153,6 +153,25 @@ function defaultActiveChildOwners(parentIds, env) {
   }
 }
 
+// T3 CLI 不能 settle 会话；收口靠调用方执行 settle，这里只读回哪些已完成会话仍未搞定。
+function defaultUnsettledThreads(threadIds, env) {
+  if (!threadIds.length) return new Set();
+  const db = openT3State(env);
+  try {
+    const rows = db.prepare(`
+      SELECT thread_id FROM orchestration_v2_projection_threads
+      WHERE thread_id IN (SELECT value FROM json_each(?))
+        AND archived_at IS NULL AND deleted_at IS NULL
+        AND json_extract(payload_json, '$.settledAt') IS NULL
+    `).all(JSON.stringify(threadIds));
+    return new Set(rows.map(row => row.thread_id));
+  } finally {
+    db.close();
+  }
+}
+
+const settleAction = lane => ({ tool: 't3_thread_organize', action: 'settle', threadId: lane.thread_id });
+
 function defaultDeps() {
   return {
     showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues,
@@ -161,7 +180,7 @@ function defaultDeps() {
     readIssue: dispatch.readIssue, parentOf: (issue, transport) => dispatch.readIssue(issue, transport).parent,
     issueState: dispatch.issueState,
     ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
-    isThreadBusy: defaultIsThreadBusy, activeChildOwners: defaultActiveChildOwners, notifyHuman,
+    isThreadBusy: defaultIsThreadBusy, activeChildOwners: defaultActiveChildOwners, unsettledThreads: defaultUnsettledThreads, notifyHuman,
   };
 }
 
@@ -760,6 +779,12 @@ function mmfStage(ledger, lane, target, flags, env, deps, checkpoint) {
 }
 
 function setStage(ledger, flags, env, deps, checkpoint) {
+  const result = changeStage(ledger, flags, env, deps, checkpoint);
+  const lane = ledger.lanes[flags.id];
+  return lane.status === 'done' && lane.launch === 'top' ? { ...result, thread_actions: [settleAction(lane)] } : result;
+}
+
+function changeStage(ledger, flags, env, deps, checkpoint) {
   const { lane } = owned(ledger, flags, env);
   const stage = String(flags.stage || '').trim();
   if (lanes.isMmf(lane)) {
@@ -834,6 +859,10 @@ function poll(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   }));
   const result = lanes.pollLanes(ledger, owner, snapshots,
     { full: flags.full === true, stallMinutes, sentinelTick: flags['sentinel-tick'] === true });
+  const doneTop = Object.values(ledger.lanes).filter(lane => lane.owner_thread === owner && lane.status === 'done' && lane.launch === 'top');
+  const unsettled = deps.unsettledThreads(doneTop.map(lane => lane.thread_id), env);
+  const unsettledDone = doneTop.filter(lane => unsettled.has(lane.thread_id))
+    .map(lane => ({ lane_id: lane.id, issue: lane.issue, thread_id: lane.thread_id, action: settleAction(lane) }));
   const heartbeat = ledger.heartbeats?.[owner] || null;
   const watching = activeLanes.length;
   const sentinelAlive = deps.sentinelRegistered(SESSION, owner, deps.launchctl, NAMESPACE);
@@ -841,7 +870,8 @@ function poll(ledger, flags, env, deps, _checkpoint, ledgerPath) {
     deps.retireSentinel({ ledgerPath, session: SESSION, threadId: owner, launchctl: deps.launchctl, namespace: NAMESPACE });
   }
   return {
-    ...result, watching, sentinel_needed: watching > 0 && !sentinelAlive,
+    ...result, status: unsettledDone.length ? 'attention' : result.status, unsettled_done: unsettledDone,
+    watching, sentinel_needed: watching > 0 && !sentinelAlive,
     heartbeat, heartbeat_needed: watching > 0 && !heartbeat, heartbeat_idle: watching === 0 && !!heartbeat,
   };
 }

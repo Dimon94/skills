@@ -97,6 +97,7 @@ function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
   const deps = {
     showThread: (id) => threads[id] || null,
     activeChildOwners: () => new Set(),
+    unsettledThreads: () => new Set(),
     notifyHuman: (...args) => calls.notifications.push(args),
     syncIssue: (issue, target) => { calls.sync.push([issue, target]); return { issue, target }; },
     childIssues: () => [],
@@ -691,6 +692,41 @@ test('独立 Fix 仍先回收工作树，失败时 escalated 且 issue 不前进
   assert.deepEqual(h.calls.sync.at(-1), ['DD-780', 'done']);
 });
 
+test('DD-911 顶层 lane 收口后要求 settle，会话被重新激活时巡检持续报出直到读回已搞定', (t) => {
+  const h = harness();
+  const plan = h.run('plan', '--stage', 'fix', '--task', 'backend', '--issue', 'DD-911',
+    '--label', '取证渠道', '--group-label', '取证渠道').output;
+  h.threads[EPIC_OWNER] = topThread(plan.group.id, '[Coord] DD-911 取证渠道');
+  h.threads.fix = topThread(plan.group.id, plan.title, { firstUserText: plan.callback_prompt, ...plan.launch_args.modelSelection,
+    providerInstanceId: 'codex' });
+  h.run('register', '--plan-id', plan.plan_id, '--id', 'fix', '--task-id', 't1',
+    '--child', 'fix', '--issue', 'DD-911', '--stage', 'fix', '--repo', '/repo', '--base', 'main');
+  const settle = { tool: 't3_thread_organize', action: 'settle', threadId: 'fix' };
+  assert.deepEqual(h.run('set-stage', '--id', 'fix', '--stage', 'done').output.thread_actions, [settle]);
+
+  const root = path.dirname(h.ledger);
+  fs.mkdirSync(path.join(root, 'userdata'));
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(root, 'userdata', 'statev2.sqlite'));
+  t.after(() => db.close());
+  db.exec('CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT, archived_at TEXT, deleted_at TEXT)');
+  db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?,?,NULL,NULL)')
+    .run('fix', JSON.stringify({ settledOverride: null, settledAt: null, unsettledAt: '2026-12-16T16:44:57.954Z' }));
+  const { unsettledThreads } = defaultDeps();
+  h.deps.unsettledThreads = ids => unsettledThreads(ids, { T3CODE_HOME: root });
+  const reactivated = h.run('poll').output;
+  assert.equal(reactivated.status, 'attention');
+  assert.deepEqual(reactivated.unsettled_done, [{ lane_id: 'fix', issue: 'DD-911', thread_id: 'fix', action: settle }]);
+  assert.deepEqual(h.run('poll').output.unsettled_done, [{ lane_id: 'fix', issue: 'DD-911', thread_id: 'fix', action: settle }]);
+
+  db.prepare('UPDATE orchestration_v2_projection_threads SET payload_json = ?')
+    .run(JSON.stringify({ settledOverride: 'settled', settledAt: '2026-12-16T17:08:46.415Z', unsettledAt: null }));
+  assert.deepEqual(h.run('poll').output.unsettled_done, []);
+  db.prepare('UPDATE orchestration_v2_projection_threads SET payload_json = ?, archived_at = ?')
+    .run(JSON.stringify({ settledAt: null }), '2026-12-16T18:00:00.000Z');
+  assert.deepEqual(h.run('poll').output.unsettled_done, []);
+});
+
 test('连续自动回复第 4 次熔断，别的总控线程的 lane 只计数不可操作，adopt 同步迁移分组 owner', () => {
   const h = harness();
   planAndRegisterMmf(h);
@@ -1060,6 +1096,7 @@ test('S6 分诊、终审待办、重复巡检、解除与收口只有首次升�
   h.runAs('mmf-2', 'handoff', '--reason', 'done', '--summary', '已合入');
   const done = e.close();
   assert.equal(done.status, 'done');
+  assert.deepEqual(done.thread_actions, [{ tool: 't3_thread_organize', action: 'settle', threadId: 'mmf-2' }]);
   assert.equal(done.wake.acked_seq, 3);
   assert.equal(done.wake.pending_handoff, null);
   assert.throws(() => h.runAs('mmf-2', 'handoff', '--reason', 'done', '--summary', '已合入'), /活跃/);

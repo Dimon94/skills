@@ -1,6 +1,6 @@
 ---
 name: system-lens
-description: Pick the systems-thinking lens that fits a complex business situation before analysing it — route to toc-causal (single binding constraint), a Causal Loop Diagram (feedback-dominated), both, Soft Systems Methodology (stakeholders disagree on what the problem is but can negotiate), or reject outright (coercion, crisis, clear or undiagnosable situations). Every lens result is then attacked by five Munger-style checklist models (inversion, incentives, second-order effects, base rate, margin of safety) before it is checked and frozen into the toc-causal project knowledge base. Use only when the user explicitly invokes /system-lens or $system-lens.
+description: Pick the systems-thinking lens that fits a complex business situation before analysing it — route to toc-causal (single binding constraint), a Causal Loop Diagram (feedback-dominated), both, Soft Systems Methodology (stakeholders disagree on what the problem is but can negotiate), or reject outright (coercion, crisis, clear or undiagnosable situations). Every lens result is then attacked by five Munger-style checklist models (inversion, incentives, second-order effects, base rate, margin of safety) before it is checked and frozen into the toc-causal project knowledge base. Business and investment cases first walk 南添's (望岳投资) demand chain (三现主义 → 需求 → 单位比值 → 三容量 → SPW → 产品力三角形 → 用户漏斗 → 定位 → 万能公式 → MVP/MHP → PMF → 有效区域 → 网络/规模效应) to find the first broken link as classification evidence. Use only when the user explicitly invokes /system-lens or $system-lens.
 disable-model-invocation: true
 ---
 
@@ -20,7 +20,7 @@ Read the user's original material, then write one sentence of evidence for each 
 | `domain` | `clear` / `complicated` / `complex` / `chaotic` / `confused` | Is cause–effect obvious (`clear`), knowable by analysis (`complicated`), only visible in retrospect (`complex`), or is the situation out of control right now (`chaotic`)? Cannot tell = `confused`. (Cynefin) |
 | `structure` | `single-constraint` / `feedback` / `both` / `unknown` | Is the pain explained by one binding constraint everything waits on — a resource, a policy, or a missing piece of market information (`single-constraint`), or by a fix/effort that comes back to worsen the problem, often after a delay (`feedback`)? Evidence for both = `both`. No observation that discriminates = `unknown`. |
 
-`structure` must cite an observation from the material, not a guess about what is "probably" going on. When a reject row (R1–R5) or the SSM row (R6) already matches, record your best reading of the remaining dimensions; they do not change the result.
+`structure` must cite an observation from the material, not a guess about what is "probably" going on. For a business, product, or investment case, walk the [`南添` demand chain](references/nantian-demand-chain.md) first. Cite its first broken link as the `structure` evidence. If no link can be judged, that is `unknown`. When a reject row (R1–R5) or the SSM row (R6) already matches, record your best reading of the remaining dimensions; they do not change the result.
 
 ## 2. Route
 

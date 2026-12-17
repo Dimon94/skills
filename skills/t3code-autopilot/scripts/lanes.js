@@ -791,7 +791,7 @@ function reviewBlocks(facts, add, submit) {
     const owner = check.status === 'invalid' && /Type 1/.test(check.reason) ? 'human' : 'implement';
     add('required-check', `必需检查 ${check.name} ${check.status}：${check.reason}`, owner);
   }
-  const verifierCurrent = reviews.filter(r => r.axis === 'verifier' && r.head === treeHead);
+  const verifierCurrent = linkedCurrent(reviews, 'verifier', treeHead);
   if (verifierCurrent.length > 0) {
     const [record] = verifierCurrent;
     const attCheck = validateAttestationShape(record.attestation, treeHead);
@@ -806,7 +806,7 @@ function reviewBlocks(facts, add, submit) {
       `为当前 head 派发独立 verifier 并提交 Verifiable Attestation，再运行 ${submit}`);
   } else {
     for (const axis of ['standards', 'spec']) {
-      const current = reviews.filter(r => r.axis === axis && r.head === treeHead);
+      const current = linkedCurrent(reviews, axis, treeHead);
       const [record] = current;
       const receipt = verdict?.checks?.find(g => g.name === (axis === 'standards' ? 'Standards' : 'Spec'));
       const skipped = record?.outcome === 'skipped';
@@ -828,6 +828,13 @@ function reviewBlocks(facts, add, submit) {
       : `为当前 head 登记独立 ${axis} Review lane，填写其 result_file`;
     add('review', `Review ${id} 缺可核实的结果文件${reason ? `（${reason}）` : ''}`, 'review', `${fix}，再运行 ${submit}`);
   }
+}
+
+// 当前 head 若有多条记录，断链的旧轮次让位给能接回整段审查的那条；全部断链时原样返回以便报错。
+function linkedCurrent(reviews, axis, head) {
+  const current = reviews.filter(r => r.axis === axis && r.head === head);
+  const linked = current.filter(r => reviewChain(reviews, r));
+  return linked.length ? linked : current;
 }
 
 function axisRounds(reviews, axis) {
@@ -940,7 +947,7 @@ function decide(lane, target, facts) {
 }
 
 module.exports = {
-  axisRounds, validateAttestationShape,
+  axisRounds, reviewChain, validateAttestationShape,
   decide, digest, evidenceKey, sameKey, STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_MMF_ALIGN_REPLIES, MAX_MMF_ALIGN_STALLS, ESCALATION_KINDS,
   isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
   recordHandoff, ackHandoff, readWake, validTimestamp, recordStalledDelivery, topCallbackPrompt, canHandoff,

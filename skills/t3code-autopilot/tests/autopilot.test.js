@@ -2325,6 +2325,20 @@ test('S3 送审后改写上一轮结果：摘要不符即断链', () => {
   blocked(e.submit, 'review', 'review', /base/);
 });
 
+test('S3 断链后同 head 改派整段审查重起一条链，送审只认接得上的那条', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  write(e.files.spec, { ...read(e.files.spec), head: 'old', outcome: 'pass', openFindings: 0 });
+  reviewRound(h, 'spec-r2', 'spec', { head: HEAD, base: 'old', prior: digestOf(e.files.spec), outcome: 'pass', openFindings: 0 });
+  write(e.files.spec, { ...read(e.files.spec), outcome: 'block', openFindings: 1 });
+  blocked(e.submit, 'review', 'review', /base/);
+  const plan = h.runAs('mmf-2', 'plan', '--stage', 'review', '--issue', 'DD-850', '--epic', 'DD-725',
+    '--review-scope', 'whole-change', '--axis', 'spec', '--label', '独立审查').output;
+  assert.doesNotMatch(plan.review_prompt, /增量复审/);
+  reviewRound(h, 'spec-full', 'spec', { head: HEAD, outcome: 'pass', openFindings: 0 });
+  assert.equal(e.submit().stage, 'awaiting_merge');
+});
+
 test('S3 无新提交不重复派审，有新提交只派增量复审', () => {
   const h = startMmf();
   const plan = () => h.runAs('mmf-2', 'plan', '--stage', 'review', '--issue', 'DD-850', '--epic', 'DD-725',

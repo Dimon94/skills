@@ -239,6 +239,7 @@ function assertConverging(axis, plan) {
 }
 
 // 限制无意义重复 Review 与 Repair：同轴已审过当前 head 就不再派审；之后每轮只审上轮 head 到新 head 的增量；
+// 上一轮已断链时不能再接增量，改派整段审查重起一条链；
 // 同一份 Spec 下连续 2 轮 block 说明前提不收敛，复审和 Repair 都停，改 Spec 才放行。
 function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
@@ -260,7 +261,8 @@ function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
   const bad = invalidReviews.find(r => r.axis === flags.axis && r.reason && r.head === head);
   if (bad) throw new Error(`${flags.axis} 轴 ${bad.id} 的结果文件无效（${bad.reason}）：由该审查者补正 ${bad.file}，不重派审查`);
   const rounds = lanes.axisRounds(reviews, flags.axis);
-  const last = rounds.at(-1);
+  const tail = rounds.at(-1);
+  const last = tail && lanes.reviewChain(reviews, tail) ? tail : undefined;
   if (last && mmf.tree && last.head === deps.gitHead(mmf.tree).head) {
     throw new Error(`${flags.axis} 轴已审过当前 head ${last.head}（${last.outcome}），没有新提交不再派审。` +
       (last.outcome === 'block' ? '先修复上轮 P0/P1 并提交，再派增量复审。' : '该轴结论仍有效，直接送审。'));

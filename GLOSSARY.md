@@ -114,6 +114,7 @@
 - **Straggler**：同一并行 **Wave** 中耗时显著高于其余切片、迫使整波在批合入栅栏前原地等待的拖尾慢切片。
 - **Local Action Check vs. Integration Gate**：将叶执行单元的局部校验（只验证当前切片声明的输入与行为，不依赖外层分支名或整仓状态）与集成边界的仓库级门禁（分支规范、治理、结构与全量构建）显式分层。
 - **Methodology Selection**：分析复杂局面前，按参与方、局面类型和问题结构选定一个 **Lens**（TOC、CLD、两者或 SSM），不适用时直接拒绝；由 `system-lens` 的判定表执行。
+- **Demand Chain**：南添的有序商业分析链（`三现主义` → … → `网络/规模效应`），由 `demand-chain` 执行，止于首个断环。
 - **Lens**：`system-lens` 里搭建案例结构的主框架（TOC、CLD、SSM），每案只选一个（`both` 时 CLD 后接 TOC）。
 - **Checklist Model**：Lens 产出主结论后逐项拿来证伪它的跨学科模型（反演、激励、二阶效应、基础比率、安全边际）。
 - **Accommodation**：SSM 产出的候选变更，几方世界观都能接受；只能由各方本人确认，模型产出时一律待确认。
@@ -500,6 +501,10 @@
 **Methodology Selection**
 : 分析复杂局面前先判定用哪种思维框架。`system-lens` 按三个维度（参与方 unitary/pluralist/coercive 取自 Jackson & Keys SOSM，另加 unknown 表示有分歧但无协商证据；局面 clear/complicated/complex/chaotic/confused，取自 Cynefin；问题结构 single-constraint/feedback/both/unknown）查 **Decision Table**，拒绝行在前、首条命中：一方压制分歧（coercive）、局面失控、局面不明或因果已明确时直接拒绝；参与方对问题认识不同且有愿意协商的证据（pluralist）分到 SSM，没有该证据（unknown）拒绝；其余在结构证据不足时拒绝，否则分到 TOC（`toc-causal`）、CLD 或两者。选定结果连同切换条件一起报告；它只决定用哪个框架，不替代框架本身的分析。
 : _Avoid_: 框架路由（口语可用，不作术语）、元方法、多维模型思考。
+
+**Demand Chain**
+: 南添（望岳投资）讲的有序商业分析链：`三现主义 + 找差异` → `需求` → `单位比值/主要矛盾` → `三容量` → SPW → `产品力三角形` → `用户漏斗` → `定位` → `万能公式` → MVP/MHP → PMF → `有效区域/竞争优势` → `网络效应/规模效应`，估值在链后。从前往后走，首个证据确凿的断环即结论候选，后面的环不评估；由 `demand-chain` 执行，结果作为 `system-lens` 第 1 步的 structure 证据。与 **Checklist Model** 区分：Demand Chain 找断环，Checklist Model 证伪结论。
+: _Avoid_: 商业模型（泛指）、需求分析（泛指）、全链路。
 
 **Intervention Point**
 : CLD 模型中 `interventions[]` 的一项：`target` 指向一个变量或回路，`leverage` 取 Meadows 杠杆列表 12（参数）到 1（超越范式）的位置，必带 `falsifiedIf`（时间窗内能推翻回路推理的可观察结果）与 `stopWhen`。10–12 级必须写 `leverageWhy`。与 TOC 的 Injection 区分：Injection 打破冲突云的假设，Intervention Point 改变回路的强度、延迟、信息流或规则。

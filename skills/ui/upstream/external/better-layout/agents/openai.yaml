@@ -1,0 +1,5 @@
+interface:
+  display_name: Better Layout
+  short_description: Structure, grouping, alignment and adaptive layout
+policy:
+  allow_implicit_invocation: false

@@ -184,3 +184,25 @@ test("Fitness Function: 交付 Skill 残留 spec_signoff 或 spec-preview 双锁
   r = check(root);
   assert.equal(r.status, 0, r.stdout);
 });
+
+// 期望值来源：retro/correct 重放——skills/ui/SKILL.md 与 skills/system-lens/SKILL.md 因未加引号的 description 含 `: ` 被 pi YAML parser 静默丢弃。
+test("frontmatter 未加引号的标量含 ': '、' #' 或未闭合引号时失败，加双引号后通过", () => {
+  const root = suite({
+    colon: "---\nname: colon\ndescription: UI entrypoint: research prior art.\n---\n",
+    hash: "---\nname: hash\ndescription: Handle #1 issue.\n---\n",
+    unclosed: "---\nname: unclosed\ndescription: \"unterminated string\n---\n",
+    ok: "---\nname: ok\ndescription: \"UI entrypoint: research #1 prior art.\"\n---\n",
+  }, []);
+  let r = check(root);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /error\tskills\/colon\/SKILL\.md\tfrontmatter 第 3 行字段 description 未加引号却含 ': '/);
+  assert.match(r.stdout, /error\tskills\/hash\/SKILL\.md\tfrontmatter 第 3 行字段 description 未加引号却含 ' #'/);
+  assert.match(r.stdout, /error\tskills\/unclosed\/SKILL\.md\tfrontmatter 第 3 行字段 description 引号未闭合/);
+  assert.doesNotMatch(r.stdout, /skills\/ok\/SKILL\.md/);
+
+  fs.writeFileSync(path.join(root, "skills/colon/SKILL.md"), "---\nname: colon\ndescription: \"UI entrypoint: research prior art.\"\n---\n");
+  fs.writeFileSync(path.join(root, "skills/hash/SKILL.md"), "---\nname: hash\ndescription: \"Handle #1 issue.\"\n---\n");
+  fs.writeFileSync(path.join(root, "skills/unclosed/SKILL.md"), "---\nname: unclosed\ndescription: \"terminated string\"\n---\n");
+  r = check(root);
+  assert.equal(r.status, 0, r.stdout);
+});

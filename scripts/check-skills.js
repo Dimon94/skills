@@ -8,7 +8,7 @@
 //   TEST: node --test test/check-skills.test.js
 // L5
 //   PARAM: 链接 = 代码块外、非 URL、非锚点、含 . 或 / 的 ](目标)
-//   FAIL: name 不等于目录名、缺 description、相对链接指向的文件不存在 → error
+//   FAIL: name 不等于目录名、缺 description、frontmatter YAML 语法非法（如未加引号标量含 `: ` 或 ` #`）、相对链接指向的文件不存在 → error
 //   FAIL: 来源清单 knownBrokenLinks 里登记的链接已能解析 → error（登记过期）
 //   FAIL: .md 里手写 `herdr agent start … --kind` → error（harness 与模型只由配置解析）
 //   FAIL: 自有 Skill 目录存在第二份说明 README.md → error（唯一公开合同是 SKILL.md）
@@ -116,10 +116,56 @@ function manifestInfo() {
   };
 }
 
-function frontmatter(text) {
-  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
-  if (!m) return {};
-  return Object.fromEntries(m[1].split("\n").map((l) => /^(\w+):\s*(.*)$/.exec(l)).filter(Boolean).map((x) => [x[1], x[2].trim()]));
+function isQuotedYamlScalar(val) {
+  if (val.length < 2) return false;
+  if (val.startsWith("\"") && val.endsWith("\"")) return !val.slice(0, -1).endsWith("\\");
+  if (val.startsWith("'") && val.endsWith("'")) return true;
+  return false;
+}
+
+function parseFrontmatter(text) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!m) return { fields: {}, errors: [] };
+  const fields = {};
+  const errors = [];
+  let inBlockScalarIndent = -1;
+  for (const [idx, line] of m[1].split(/\r?\n/).entries()) {
+    const lineNo = idx + 2;
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+    if (/^\t/.test(line)) {
+      errors.push(`frontmatter 第 ${lineNo} 行含 Tab 缩进，YAML 禁止 Tab 缩进`);
+      continue;
+    }
+    const indent = line.match(/^ */)[0].length;
+    if (inBlockScalarIndent >= 0) {
+      if (indent > inBlockScalarIndent) continue;
+      inBlockScalarIndent = -1;
+    }
+    const km = /^([a-zA-Z0-9_-]+):(.*)$/.exec(line.slice(indent));
+    if (!km) continue;
+    const key = km[1];
+    const val = km[2].trim();
+    if (indent === 0) {
+      fields[key] = isQuotedYamlScalar(val) ? val.slice(1, -1) : val;
+    }
+    if (!val) continue;
+    if (/^[|>][+-]?$/.test(val)) {
+      inBlockScalarIndent = indent;
+      continue;
+    }
+    if (isQuotedYamlScalar(val)) continue;
+    if (val.startsWith("\"") || val.startsWith("'")) {
+      errors.push(`frontmatter 第 ${lineNo} 行字段 ${key} 引号未闭合`);
+      continue;
+    }
+    if (/:\s|:$/.test(val)) {
+      errors.push(`frontmatter 第 ${lineNo} 行字段 ${key} 未加引号却含 ': ' 或末尾 ':'（YAML 视为嵌套映射导致解析失败），请用双引号包裹`);
+    }
+    if (/\s#/.test(val)) {
+      errors.push(`frontmatter 第 ${lineNo} 行字段 ${key} 未加引号却含 ' #'（YAML 会按注释截断），请用双引号包裹`);
+    }
+  }
+  return { fields, errors };
 }
 
 function mdFiles(dir) {
@@ -154,8 +200,9 @@ function hasForbiddenWriteGuide(text, pattern) {
 function checkSkill(name, isSnapshot, known, termbase, report) {
   const dir = path.join(skillsDir, name);
   const skillText = fs.readFileSync(path.join(dir, "SKILL.md"), "utf8");
-  const fm = frontmatter(skillText);
+  const { fields: fm, errors: fmErrors } = parseFrontmatter(skillText);
   const rel = `skills/${name}/SKILL.md`;
+  for (const err of fmErrors) report("error", rel, err);
   if (fm.name !== name) report("error", rel, `name 是 ${fm.name || "空"}，应等于目录名 ${name}`);
   if (!fm.description) report("error", rel, "缺 description");
   if (!isSnapshot && fs.existsSync(path.join(dir, "README.md"))) {

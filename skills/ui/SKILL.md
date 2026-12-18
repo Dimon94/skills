@@ -1,6 +1,6 @@
 ---
 name: ui
-description: UI/UX design, motion, and verification entrypoint: research UI prior art, pick React UI libraries, initialize DESIGN.md, animate/choreograph/gesture interactions, stress-test with worst-case data or review motion, audit existing app animations, or save UI taste corrections to DESIGN.md.
+description: "UI/UX design, motion, and verification entrypoint: research UI prior art, pick React UI libraries, initialize DESIGN.md, animate/choreograph/gesture interactions, stress-test with worst-case data or review motion, audit existing app animations, or save UI taste corrections to DESIGN.md."
 ---
 
 # UI

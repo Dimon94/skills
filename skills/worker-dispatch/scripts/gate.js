@@ -326,6 +326,17 @@ function checkBreakeven(breakeven) {
   return [];
 }
 
+function checkExecution(plan) {
+  const { execution } = plan;
+  if (!execution || execution.source !== 'config' || typeof execution.task !== 'string' || !TASK_RE.test(execution.task)) {
+    return ['execution: requires {"source": "config", "task": "<configured executor work id>"}'];
+  }
+  const slices = (Array.isArray(plan.waves) ? plan.waves : []).flatMap((wave) => (Array.isArray(wave?.slices) ? wave.slices : []));
+  return slices
+    .filter((slice) => slice?.task_type !== execution.task)
+    .map((slice) => `executor_mismatch: slice ${slice?.slice_id} task_type "${slice?.task_type}" must be configured executor "${execution.task}"`);
+}
+
 function validatePlan(plan, {
   repo,
   startBase,
@@ -346,7 +357,8 @@ function validatePlan(plan, {
   if (!Array.isArray(plan.waves) || plan.waves.length === 0) {
     errors.push('waves: must be a non-empty array');
   }
-  errors.push(...checkBreakeven(plan.breakeven));
+  // 配置强制的执行转发（work.<id>.executor）替代 breakeven：转发是策略，不按墙钟判断。
+  errors.push(...(plan.execution === undefined ? checkBreakeven(plan.breakeven) : checkExecution(plan)));
 
   let resolvedBase = null;
   let architectBudget = null;

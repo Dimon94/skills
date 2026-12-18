@@ -241,10 +241,21 @@ function assertConverging(axis, plan) {
 // 限制无意义重复 Review 与 Repair：同轴已审过当前 head 就不再派审；之后每轮只审上轮 head 到新 head 的增量；
 // 上一轮已断链时不能再接增量，改派整段审查重起一条链；
 // 同一份 Spec 下连续 2 轮 block 说明前提不收敛，复审和 Repair 都停，改 Spec 才放行。
+// 执行方式只读配置：work.<task>.executor 存在即强制转发，缺省为自己执行。
+function executionFor(task, env, deps) {
+  const entry = deps.readCatalog(env).find(item => item.id === task);
+  if (!entry) throw new Error(`模型配置 catalog 没有 work.${task}；请运行 delivery-pipeline-setup 核对`);
+  return entry.executor ? { mode: 'delegate', task: entry.executor } : { mode: 'direct' };
+}
+
 function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
   assertNotReconciled(ledger, flags, owner);
-  const plan = lanes.planLane(ledger, key => deps.resolveRole(key, env), flags, owner);
+  const mmfExec = ['dev', 'repair'].includes(flags.stage) && activeMmf(ledger, owner)?.execution;
+  if (mmfExec?.mode === 'delegate' && flags.task !== mmfExec.task) {
+    throw new Error(`MMF 配置了执行转发 work.${mmfExec.task}；开发与修复切片必须用 --task ${mmfExec.task}`);
+  }
+  const plan = lanes.planLane(ledger, key => deps.resolveRole(key, env), flags, owner, task => executionFor(task, env, deps));
   if (plan.stage !== 'review' && plan.stage !== 'repair') return plan;
   const mine = Object.values(ledger.lanes).filter(l => lanes.isMmf(l) && l.thread_id === owner);
   const mmf = mine.find(l => l.status !== 'done') ?? mine.at(-1);

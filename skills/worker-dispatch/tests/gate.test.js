@@ -551,3 +551,11 @@ test('validatePlan rejects plans without breakeven or where parallel is not fast
   assert.match(uneconomic.errors.join('\n'), /uneconomic_parallelism.*implement directly/);
   assert.equal(validatePlan(plan(ECONOMIC), { repo: dir }).ok, true);
 });
+
+test('validatePlan honors config-forced execution instead of breakeven and pins every slice to the configured executor', (t) => {
+  const { dir, base } = initRepo(t);
+  const plan = (execution, taskType = 'implement') => ({ base, execution, waves: [{ wave: 1, slices: [makeBrief({ task_type: taskType })] }] });
+  assert.equal(validatePlan(plan({ source: 'config', task: 'implement' }), { repo: dir }).ok, true);
+  assert.match(validatePlan(plan({ source: 'config', task: 'implement' }, 'text'), { repo: dir }).errors.join('\n'), /executor_mismatch.*"implement"/);
+  assert.match(validatePlan(plan({ source: 'guess', task: 'implement' }), { repo: dir }).errors.join('\n'), /execution: requires/);
+});

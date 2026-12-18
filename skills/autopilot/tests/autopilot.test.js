@@ -13,6 +13,7 @@ const { runSentinel } = require('../../herdr-autopilot/scripts/watch.js');
 
 const EPIC_OWNER = 'epic-controller';
 const MAP_OWNER = 'map-controller';
+const EXECUTORS = {};
 const ROLES = {
   work: {
     planning: { agent: 'claude', model: 'claude-opus-5-5', effort: 'medium' },
@@ -117,10 +118,7 @@ function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
       scenarios: ids.map(id => ({ id })), checks: ['Standards', 'Spec'].map(name => ({ name, status: 'pass', source: 'receipt' })) }),
     mapFrontier: () => ({ frontier: [] }),
     resolveRole: (key) => key.split('.').reduce((object, part) => object?.[part], ROLES),
-    readCatalog: () => [
-      { id: 'implement', label: '纯粹执行-修改代码', hint: '按计划执行修改代码' },
-      { id: 'text', label: '纯文本类工作', hint: '文档与文案' },
-    ],
+    readCatalog: () => Object.keys(ROLES.work).map(id => ({ id, label: id, hint: id, ...(EXECUTORS[id] && { executor: EXECUTORS[id] }) })),
     ownedTree: (repo, worktree, base) => ({ repo, path: worktree, ref: 'refs/heads/feat/delivery', target: `refs/heads/${base}` }),
     retireTree: (tree) => { calls.retire.push(tree.path); },
     ensureSentinel: (opts) => { sentinelAlive = true; calls.sentinelEnsure.push(opts); return { label: `com.dverity.autopilot.t3code.${opts.threadId}`, log: '/tmp/s.log', already_running: false, pid: 42 }; },
@@ -480,7 +478,7 @@ test('同票审查双轴各自冻结模型；临时跨 Harness task 使用同一
 test('ap catalog 与 ap model 返回工作目录与映射后的 fallbacks，非法 fallback agent fail-close', () => {
   const h = harness();
   const cat = h.run('catalog').output;
-  assert.deepEqual(cat.catalog.map(item => item.id), ['implement', 'text']);
+  assert.deepEqual(cat.catalog.map(item => item.id), Object.keys(ROLES.work));
 
   const sel = h.run('model', '--launch', 'subagent', '--task', 'implement').output;
   assert.deepEqual(sel.launch_args, {
@@ -2737,4 +2735,39 @@ test('独立 Fix awaiting_merge 交接不要求 --mmf-plan', () => {
   seedFix(h);
   const handed = h.runAs('fix', 'handoff', '--reason', 'awaiting_merge', '--summary', '修复已就绪').output;
   assert.equal(handed.reason, 'awaiting_merge');
+});
+
+test('配置 executor 时 MMF 计划强制转发：回调写入执行合同，登记校验合同，开发切片只接受执行 task', () => {
+  EXECUTORS.backend = 'implement';
+  try {
+    const h = harness();
+    const plan = planAndRegisterMmf(h);
+    assert.deepEqual(plan.execution, { mode: 'delegate', task: 'implement' });
+    assert.match(plan.callback_prompt, /执行转发合同/);
+    assert.match(plan.callback_prompt, /--task implement/);
+    assert.doesNotMatch(plan.callback_prompt, /只有 plan\.json 的 breakeven/);
+    const args = ['--stage', 'dev', '--issue', 'DD-778', '--epic', plan.group.key];
+    assert.throws(() => h.runAs('mmf-2', 'plan', ...args, '--task', 'backend', '--label', '切片'), /必须用 --task implement/);
+    const dev = h.runAs('mmf-2', 'plan', ...args, '--task', 'implement', '--label', '切片').output;
+    assert.equal(dev.model_route.key, 'work.implement');
+
+    const bare = harness();
+    const again = bare.run('plan', '--stage', 'mmf', '--task', 'backend', '--seq', '3', '--issue', 'DD-779', '--epic', 'DD-725', '--label', '无合同', '--group-label', '经营MVP').output;
+    bare.threads[EPIC_OWNER] = topThread(again.group.id, '[Coord] DD-725 经营MVP');
+    bare.threads['mmf-3'] = topThread(again.group.id, again.title, {
+      firstUserText: again.callback_prompt.replace(/ 执行转发合同.*?不得改由自己实现。/, ''),
+      providerInstanceId: again.launch_args.modelSelection.instanceId, model: again.launch_args.modelSelection.model,
+    });
+    assert.throws(() => bare.run('register', '--plan-id', again.plan_id, '--id', 'm3', '--task-id', 't3', '--child', 'mmf-3', '--issue', 'DD-779',
+      '--epic', 'DD-725', '--stage', 'mmf', '--seq', '3', '--repo', '/repo', '--base', 'main'), /缺少执行转发合同/);
+  } finally {
+    delete EXECUTORS.backend;
+  }
+});
+
+test('未配置 executor 时 MMF 自己执行，保留 breakeven 判断', () => {
+  const plan = planAndRegisterMmf(harness());
+  assert.deepEqual(plan.execution, { mode: 'direct' });
+  assert.doesNotMatch(plan.callback_prompt, /执行转发合同/);
+  assert.match(plan.callback_prompt, /只有 plan\.json 的 breakeven/);
 });

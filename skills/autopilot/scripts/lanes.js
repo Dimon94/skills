@@ -179,14 +179,30 @@ function ensureGroup(ledger, ref, groupLabel, caller, spec) {
 
 const MMF_DISPATCH = '默认不拆：签版后执行 ap dispatch --waves [[MMF]]，由你在本线程端到端实现、修复审查意见并验收，同一上下文不交接。仅当 Spec 写明「拆票依据: parallel|relay <理由>」并有原生子票时，才按波次用 ap plan --stage dev、delegate_task 和 ap register 交给开发者，修复交原开发者。';
 const HANDOFF_COMMAND = 'ap handoff --reason';
+const EXECUTOR_CONTRACT = '执行转发合同';
+const WORKER_GATES = '叶工作树仅跑 Local Action Check（禁止在 t3/* 分支跑 check-git.sh 等仓级钩子），所有 Integration Gate 在 MMF 集成分支统一执行。';
 
-function topCallbackPrompt(owner, stage) {
+// 配置 work.<task>.executor 时，规划模型只做上下文、计划、验收与集成，产品文件修改强制交执行模型。
+function executionPrompt(stage, execution) {
+  if (execution?.mode !== 'delegate') return '';
+  const exec = execution.task;
+  const launch = stage === 'mmf'
+    ? `每个切片用 ap plan --stage dev --issue <ticket> --task ${exec} 派发并 ap register`
+    : `每个切片用 ap model --launch subagent --task ${exec} 的 launch_args 派发`;
+  return ` ${EXECUTOR_CONTRACT}（配置强制，覆盖“由你实现”与 breakeven 判断）：你只负责上下文、计划、验收、集成与中央接线，产品文件修改一律按 worker-dispatch 交 work.${exec} 执行；plan.json 写 "execution": {"source": "config", "task": "${exec}"}，每个 slice 的 task_type 必须是 ${exec}，${launch}。work.${exec} 的候选模型全部失败或熔断时执行 ap escalate 交人工，不得改由自己实现。`;
+}
+
+function topCallbackPrompt(owner, stage, execution = null) {
   const base = `需要父总控 "${owner}" 裁决、终审或收口时，在本线程执行 ${HANDOFF_COMMAND} <${[...HANDOFF_REASONS].join('|')}> --summary "<一句话>" [--preview <smyw URL>]，由哨兵送达。等待自己的下级时保持静默。仅通过账本交接向父总控回报。`;
   const routing = ' 每次派发前按 autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
-    return `${base}${routing} ${MMF_DISPATCH} 只有 plan.json 的 breakeven 证明并行墙钟短于本会话直做时，才按 worker-dispatch 拆成互不相交的均衡叶切片（单份 plan.json + gate validate-plan/render-prompt/merge-wave），叶工作树仅跑 Local Action Check（禁止在 t3/* 分支跑 check-git.sh 等仓级钩子），所有 Integration Gate 在 MMF 集成分支统一执行。本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 mmf_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后跑独立 verifier 验真（Verifiable Attestation）并生成经 implement.js 校验通过的验收计划 JSON，按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），执行 ap handoff --reason awaiting_merge --mmf-plan <abs-path> [--compare <abs-path>] --summary "<一句话>" 交接。总控送审并经人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
+    const contract = executionPrompt(stage, execution);
+    const workers = contract
+      ? `${contract} ${WORKER_GATES}`
+      : ` 只有 plan.json 的 breakeven 证明并行墙钟短于本会话直做时，才按 worker-dispatch 拆成互不相交的均衡叶切片（单份 plan.json + gate validate-plan/render-prompt/merge-wave），${WORKER_GATES}`;
+    return `${base}${routing} ${MMF_DISPATCH}${workers} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 mmf_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后跑独立 verifier 验真（Verifiable Attestation）并生成经 implement.js 校验通过的验收计划 JSON，按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），执行 ap handoff --reason awaiting_merge --mmf-plan <abs-path> [--compare <abs-path>] --summary "<一句话>" 交接。总控送审并经人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
   }
-  return base + routing;
+  return base + routing + executionPrompt(stage, execution);
 }
 
 function ownerTitleForGroup(group) {
@@ -197,7 +213,7 @@ function ownerTitleForGroup(group) {
   return `[${COORD_TAG}] ${rest}`;
 }
 
-function planLane(ledger, resolveRole, flags, caller) {
+function planLane(ledger, resolveRole, flags, caller, executionFor = () => null) {
   const { stage, spec } = requireStage(flags.stage);
   const issue = requireIssue(flags.issue, '--issue');
   const ref = resolveGroupRef(stage, spec, flags, issue);
@@ -206,13 +222,14 @@ function planLane(ledger, resolveRole, flags, caller) {
   const title = formatPrefixedLabel({ prefix: `[${tag}]`, issue, label: flags.label, maxCols: MAX_TITLE_COLS, kind: '会话标题' });
   const isMmfCaller = spec.groupKind === 'epic' && spec.launch === 'subagent' && isRegisteredMmf(ledger, group.group_key, caller);
   const owner_title = isMmfCaller ? null : ownerTitleForGroup(group);
-  const callback_prompt = spec.launch === 'top' ? topCallbackPrompt(caller, stage) : null;
   const key = configKey(flags, spec.task, stage === 'review');
+  const execution = stage === 'mmf' || stage === 'fix' ? executionFor(key.slice('work.'.length)) : null;
+  const callback_prompt = spec.launch === 'top' ? topCallbackPrompt(caller, stage, execution) : null;
   const selection = dispatchModel(key, resolveRole(key, flags), spec.launch);
   const plan_id = crypto.randomUUID();
   const plans = ledger.model_plans ??= {};
-  plans[plan_id] = { caller, group: group.id, stage, tag, issue, title, route: selection.model_route };
-  return { plan_id, issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, title, owner_title, group, callback_prompt, ...selection };
+  plans[plan_id] = { caller, group: group.id, stage, tag, issue, title, route: selection.model_route, ...(execution && { execution }) };
+  return { plan_id, issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, title, owner_title, group, callback_prompt, ...selection, ...(execution && { execution }) };
 }
 
 function registrationRoute(plan, { owner, group, stage, tag, issue }) {
@@ -275,8 +292,12 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
   assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, isMmfCaller });
   assertGroupCaller(ledger, group, spec, owner);
   const planId = flags['plan-id'];
-  const model_route = registrationRoute(ledger.model_plans?.[planId], { owner, group, stage, tag, issue });
+  const plan = ledger.model_plans?.[planId];
+  const model_route = registrationRoute(plan, { owner, group, stage, tag, issue });
   assertDispatchedModel(model_route, childSnap);
+  if (plan.execution?.mode === 'delegate' && !String(childSnap.firstUserText || '').includes(executionPrompt(stage, plan.execution).trim())) {
+    throw new Error(`启动消息缺少${EXECUTOR_CONTRACT}（work.${plan.execution.task}）；原样贴入 plan.callback_prompt`);
+  }
   if (stage === 'dev') {
     const title = ledger.model_plans[planId].title;
     if (title && childSnap.title !== title) throw new Error(`开发线程与派发票不匹配，预期标题 ${title}`);
@@ -289,6 +310,7 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
   const now = new Date().toISOString();
   const lane = {
     id, issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, model_route,
+    ...(plan.execution && { execution: plan.execution }),
     task_id: requireText(flags['task-id'], '--task-id'),
     thread_id: childSnap.threadId,
     owner_thread: owner,

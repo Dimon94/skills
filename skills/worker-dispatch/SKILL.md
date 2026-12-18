@@ -19,6 +19,8 @@ Before dispatching workers, route the change through the cheapest reliable path:
 
 Done when: you have chosen script, direct edit, or worker dispatch and stated the reason in one line; for dispatch, `plan.json` carries `"breakeven": { "direct_minutes": <n>, "parallel_minutes": <n> }`, and `gate validate-plan` rejects a missing or uneconomic one (`uneconomic_parallelism`).
 
+**Config-forced execution**: when the planning work type sets `executor` (autopilot `execution.mode === "delegate"`), skip this gate — dispatch is policy, not a wall-clock bet. Write `"execution": { "source": "config", "task": "<executor>" }` instead of `breakeven`; `gate validate-plan` then requires every slice's `task_type` to equal that executor (`executor_mismatch`). Only ≤ 3 tiny central wiring files between waves stay with the Architect; on exhausted fallbacks or circuit breaker, escalate instead of implementing the slice yourself.
+
 ## 2. Discover Models and Plan Waves
 
 1. Record the session starting commit before touching any file: `start_base=$(git rev-parse HEAD)`.

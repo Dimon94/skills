@@ -7,7 +7,7 @@ description: 单会话内按 Architect / Editor Split 模式，由强模型完�
 
 You remain the Architect and final owner of correctness. Read context, make all design decisions, and lower them into zero-creativity **Low-Freedom Brief** slices executed in parallel by low-cost workers resolved from `~/.config/delivery-pipeline/model-roles.json` through T3 Code native `delegate_task` (`isolation: "worktree"`). Never shell out to headless CLIs such as `claude -p` or hardcode a provider or model.
 
-Contract script: `node <this-skill-dir>/scripts/gate.js <cmd>` (abbreviated `gate <cmd>` below). Routing script: `node <t3code-autopilot-dir>/scripts/autopilot.js <cmd>` (abbreviated `ap <cmd>`; see [t3code-autopilot Model Routing](../t3code-autopilot/SKILL.md#model-routing)).
+Contract script: `node <this-skill-dir>/scripts/gate.js <cmd>` (abbreviated `gate <cmd>` below). Routing script: `node <autopilot-dir>/scripts/autopilot.js <cmd>` (abbreviated `ap <cmd>`; see [autopilot Model Routing](../autopilot/SKILL.md#model-routing)).
 
 ## 1. Breakeven Gate
 
@@ -51,7 +51,7 @@ Done when: `gate validate-plan` exits `0` (including `architect_budget.ok === tr
 2. Generate exact worker prompts directly from `plan.json` via `gate render-prompt --plan /path/to/plan.json --wave <n>` (includes the Mandatory Handback Contract; never manually re-type slice briefs or forward main-thread chat history).
 3. Launch all slices in the wave concurrently via `delegate_task`:
    - **Standalone mode**: spread primary `...launch_args` (`target`) verbatim and set `title: "[Worker] <slice_id>"` (or `rendered.title`).
-   - **Inside a `t3code-autopilot` MMF thread**: for each slice, obtain `plan.title` (`[Dev] <Key> <short>`) and `plan.launch_args` from `ap plan --stage dev --epic <Epic> --issue <ticket> --task <slice.task_type> --label "<short-slice>"`, launch `delegate_task` with `title: plan.title` and `...plan.launch_args`, register via `ap register --id <slice_id> --plan-id <plan.plan_id> ...`, and transition each merged slice to `done` via `ap set-stage --id <slice_id> --stage done` after `gate merge-wave` succeeds (`autopilot` defers syncing the parent ticket to `done` until all sibling `Dev` slices for that ticket finish).
+   - **Inside a `autopilot` MMF thread**: for each slice, obtain `plan.title` (`[Dev] <Key> <short>`) and `plan.launch_args` from `ap plan --stage dev --epic <Epic> --issue <ticket> --task <slice.task_type> --label "<short-slice>"`, launch `delegate_task` with `title: plan.title` and `...plan.launch_args`, register via `ap register --id <slice_id> --plan-id <plan.plan_id> ...`, and transition each merged slice to `done` via `ap set-stage --id <slice_id> --stage done` after `gate merge-wave` succeeds (`autopilot` defers syncing the parent ticket to `done` until all sibling `Dev` slices for that ticket finish).
    - Set `isolation: "worktree"`, `role: "implementation"`, `mode: "async"`.
    - If launch fails due to provider/model unavailability, step through `fallbacks[]` in order; exhausting all candidates fails that slice without silently switching models.
 4. End your turn and wait for native completion notifications. Do not poll running delegates (`task_status`, sleep, or timers).

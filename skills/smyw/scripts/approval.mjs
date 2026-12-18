@@ -1,4 +1,4 @@
-// smyw 确认文件格式的唯一定义：写入方 serve.mjs 与读取方（spec-preview、t3code-autopilot）共用。
+// smyw 确认文件格式的唯一定义：写入方 serve.mjs 与读取方（spec-preview、autopilot）共用。
 import { createHash } from 'node:crypto';
 
 const BINDING = /^<!-- smyw-binding: sha256:([0-9a-f]{64}) -->$/m;

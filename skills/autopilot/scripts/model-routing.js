@@ -2,7 +2,7 @@
 
 // L3-L6: Model Config 解析 work（含模型组与 fallbacks）、catalog 并校验 review 矩阵；本 Adapter 只生成 T3 参数。
 // model/catalog/plan 每次现读配置。缺项或缺少 T3 provider 映射时失败，不能生成继承父模型的调用。
-// TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
+// TEST: node --test skills/autopilot/tests/autopilot.test.js
 
 const os = require('node:os');
 const path = require('node:path');
@@ -16,7 +16,7 @@ const PROVIDERS = {
 };
 
 function configPath(env = process.env) {
-  return env.T3CODE_AUTOPILOT_MODEL_ROLES || path.join(os.homedir(), '.config', 'delivery-pipeline', 'model-roles.json');
+  return env.AUTOPILOT_MODEL_ROLES || path.join(os.homedir(), '.config', 'delivery-pipeline', 'model-roles.json');
 }
 
 function runSetup(args) {

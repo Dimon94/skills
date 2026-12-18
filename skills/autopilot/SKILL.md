@@ -1,10 +1,10 @@
 ---
-name: t3code-autopilot
-description: 在 T3 Code 里按 Map / Epic / Fix 分组调度。遵循 principle-never-block-on-the-human 与 Escalation Policy：Type 2 可逆决策由总控自解并多轮对齐 MMF 合同（AEL 薄合同或弹性 Spec），仅 Type 1 不可逆决策、MMF 终审放行与合入确认经人工签核后落地收尾，全体 MMF 落地后直接收口 Epic。
+name: autopilot
+description: 在 T3 Code 或 Refresh 里按 Map / Epic / Fix 分组调度。遵循 principle-never-block-on-the-human 与 Escalation Policy：Type 2 可逆决策由总控自解并多轮对齐 MMF 合同（AEL 薄合同或弹性 Spec），仅 Type 1 不可逆决策、MMF 终审放行与合入确认经人工签核后落地收尾，全体 MMF 落地后直接收口 Epic。
 disable-model-invocation: true
 ---
 
-# T3Code Autopilot
+# Autopilot
 
 Main script: `node scripts/autopilot.js <cmd>` (abbreviated `ap <cmd>` below); Decision Ledger script: `scripts/decisions.js`; topology mapping script: `scripts/topology.js`. All scripts output JSON and exit non-zero on failure. Multi-PR gates, mainline checks, and zero-write halts are defined in [`autopilot-full.md`](../dimon-mode/playbooks/autopilot-full.md) (stacked and verify-only runs use [`autopilot-stack.md`](../dimon-mode/playbooks/autopilot-stack.md)).
 
@@ -56,7 +56,7 @@ The ledger retains the latest handoff and returns `lane_id`, `event_seq`, and `r
 
 ## Main Loop
 
-On every wakeup (native leaf result, sentinel `[t3code-autopilot WAKE]`, heartbeat, or user message), execute in order:
+On every wakeup (native leaf result, sentinel `[autopilot WAKE]`, heartbeat, or user message), execute in order:
 
 ### 1. Poll
 
@@ -70,7 +70,7 @@ ap poll            # --full also lists silent lane identities; on sentinel wake,
 - `unsettled_done` lists `done` top-level lanes whose thread reads back not settled (never settled, or reactivated by a later message such as a smoke run). Execute each item's `action` (`t3_thread_organize` settle); the T3 CLI cannot settle, so `ap` only detects it.
 - `stalled` means the thread is idle with no active runs, active children, or pending Triage signals for at least 20 minutes, accompanied by `tail`. Manual polls record displayed timeouts. The sentinel emits only currently valid timeouts and records delivery receipts for restart deduplication. On `missing`, verify whether the registered thread can still be read back.
 - `sentinel_needed: true`: run `ap watch` to start or restore the 15-second zero-token code sentinel (`register` starts it automatically for top-level sessions; `--managed` unloads it once active lanes hit zero).
-- `heartbeat_needed: true` (optional fallback): call `schedule_task({ title: "autopilot heartbeat", schedule: { type: "interval", everyMs: 1200000 }, bindToCurrentThread: true, prompt: "[t3code-autopilot HEARTBEAT] run ap poll per t3code-autopilot main loop" })`, then `ap heartbeat --set <id>`.
+- `heartbeat_needed: true` (optional fallback): call `schedule_task({ title: "autopilot heartbeat", schedule: { type: "interval", everyMs: 1200000 }, bindToCurrentThread: true, prompt: "[autopilot HEARTBEAT] run ap poll per autopilot main loop" })`, then `ap heartbeat --set <id>`.
 - `heartbeat_idle: true`: remove the old heartbeat via `delete_scheduled_task`, then run `ap heartbeat --clear`.
 
 Done when: poll state and heartbeat state are both recorded.
@@ -183,7 +183,7 @@ Report only changes from this turn's `poll`, using verbatim thread `link`s:
 
 ## Delivery Gate Regressions
 
-`node --test skills/t3code-autopilot/tests/autopilot.test.js` runs against a temporary ledger. S11 Read-Back tests load archived fixtures under temporary `HOME` and `XDG_*`, with `HOME/.agents/skills/smyw` pointing to `skills/smyw` in the worktree under test.
+`node --test skills/autopilot/tests/autopilot.test.js` runs against a temporary ledger. S11 Read-Back tests load archived fixtures under temporary `HOME` and `XDG_*`, with `HOME/.agents/skills/smyw` pointing to `skills/smyw` in the worktree under test.
 
 - `DD851_ARCHIVE` points to the full DD-851 v3 snapshot (`readback-v3.md`, current and v3 dual archives, and v3 approval file). Run the rejection path alone with `--test-name-pattern='S11 DD-851 v3'`.
 - `DD851_V4_ARCHIVE` points to the full DD-851 v4 archive (`readback-v4.md`, current and v4 dual archives, and v4 approval file); `DD851_V4_DISPATCH` points to the frozen `dispatch-v4.json`. Run start and submission alone with `--test-name-pattern='S11 DD-851 v4'`.

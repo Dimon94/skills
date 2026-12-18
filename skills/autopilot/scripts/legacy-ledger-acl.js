@@ -1,11 +1,11 @@
 'use strict';
 // ==========================================================================
 // L3
-//   COORD: skills/t3code-autopilot/scripts/legacy-ledger-acl.js
+//   COORD: skills/autopilot/scripts/legacy-ledger-acl.js
 //   INPUT: loadLedger 返回的 ledger 对象（可能包含历史 spec_signoff / spec_align 字段）
 //   OUTPUT: normalizeLegacyLedger(ledger) → 原地幂等归一化为规范 mmf_signoff / mmf_align 字段并返回 ledger
 //   POS: 唯一 Anti-Corruption Layer（ACL）；隔离历史 ledger.json 字段翻译，避免旧词渗入核心状态机与提示词
-//   TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
+//   TEST: node --test skills/autopilot/tests/autopilot.test.js
 // L5
 //   PARAM: 仅在账本加载边界调用；若规范字段已存在则不覆盖，仅清理重复旧键
 // ==========================================================================

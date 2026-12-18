@@ -39,7 +39,7 @@ Each unit is a controlled experiment: state the hypothesis -> make the smallest 
 
 ## Phase D: Decision Ledger and Morning Audit
 
-Keep `decisions.tsv` in scratch or a gitignored path (never pollute the target repo). When resuming an existing ledger across sessions, run `node skills/t3code-autopilot/scripts/decisions.js start --file <decisions.tsv> --evidence "<thread-or-run-id>"` first to record the prior timestamp range, then append one row per step via `decisions.js append`. At wrap-up, run `decisions.js attention` to distill `Attention.md`, optionally attach `smyw <dir> --adapter audit`, and write only the concise outcome summary and PR links back to the remote tracker Issue.
+Keep `decisions.tsv` in scratch or a gitignored path (never pollute the target repo). When resuming an existing ledger across sessions, run `node skills/autopilot/scripts/decisions.js start --file <decisions.tsv> --evidence "<thread-or-run-id>"` first to record the prior timestamp range, then append one row per step via `decisions.js append`. At wrap-up, run `decisions.js attention` to distill `Attention.md`, optionally attach `smyw <dir> --adapter audit`, and write only the concise outcome summary and PR links back to the remote tracker Issue.
 
 ## Phase E: Verify and Codify
 

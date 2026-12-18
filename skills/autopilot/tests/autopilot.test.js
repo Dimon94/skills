@@ -123,7 +123,7 @@ function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
     ],
     ownedTree: (repo, worktree, base) => ({ repo, path: worktree, ref: 'refs/heads/feat/delivery', target: `refs/heads/${base}` }),
     retireTree: (tree) => { calls.retire.push(tree.path); },
-    ensureSentinel: (opts) => { sentinelAlive = true; calls.sentinelEnsure.push(opts); return { label: `com.dverity.t3code-autopilot.t3code.${opts.threadId}`, log: '/tmp/s.log', already_running: false, pid: 42 }; },
+    ensureSentinel: (opts) => { sentinelAlive = true; calls.sentinelEnsure.push(opts); return { label: `com.dverity.autopilot.t3code.${opts.threadId}`, log: '/tmp/s.log', already_running: false, pid: 42 }; },
     sentinelRegistered: () => sentinelAlive,
     retireSentinel: (opts) => { sentinelAlive = false; calls.sentinelRetire.push(opts); },
   };
@@ -781,7 +781,7 @@ test('S7 MMF 与 Fix 计划只要求 handoff，拒绝旧启动消息，接受新
     h.threads.child.firstUserText = plan.callback_prompt;
     assert.equal(register().output.sentinel.pid, 42);
     assert.equal(h.run('list').output.lanes[0].thread_id, 'child');
-    assert.equal(h.calls.sentinelEnsure[0].namespace, 't3code-autopilot');
+    assert.equal(h.calls.sentinelEnsure[0].namespace, 'autopilot');
   }
 });
 
@@ -803,7 +803,7 @@ test('S2 空闲父级收到一次结构化 MMF 交接，哨兵恢复且归零后
   let tick = 0;
   const exit = await runSentinel({
     threadId: EPIC_OWNER,
-    tag: 't3code-autopilot',
+    tag: 'autopilot',
     poll: async () => {
       if (++tick > 3) throw new Error('已超过预期的三次巡检');
       if (tick === 3) {
@@ -824,7 +824,7 @@ test('S2 空闲父级收到一次结构化 MMF 交接，哨兵恢复且归零后
   assert.equal(wakes.length, 1);
   assert.equal(wakes[0].threadId, EPIC_OWNER);
   const [header, ...body] = wakes[0].message.split('\n');
-  assert.match(header, /^\[t3code-autopilot WAKE\]/);
+  assert.match(header, /^\[autopilot WAKE\]/);
   assert.deepEqual(JSON.parse(body.join('\n')).needs_attention, [{
     lane_id: 'm2', issue: 'DD-778', stage: 'mmf', event_seq: 1,
     reason: 'coordinator-review', summary: '草稿待审', preview: null,
@@ -1105,7 +1105,7 @@ test('S6 分诊、终审待办、重复巡检、解除与收口只有首次升�
   assert.deepEqual(poll.escalated, []);
   assert.equal(h.calls.notifications.length, 1);
   const [[message, title]] = h.calls.notifications;
-  assert.match(title, /t3code-autopilot/);
+  assert.match(title, /autopilot/);
   for (const expected of ['m2', 'mmf_signoff', '终审', preview]) assert.ok(message.includes(expected));
 });
 
@@ -2039,7 +2039,7 @@ function runScenario(smyw) {
   const os = require('node:os');
   const path = require('node:path');
   const scenario = process.argv[2];
-  const input = ['--test', '--test-reporter=tap', '--test-name-pattern=^' + scenario + ' ', 'skills/t3code-autopilot/tests/autopilot.test.js'];
+  const input = ['--test', '--test-reporter=tap', '--test-name-pattern=^' + scenario + ' ', 'skills/autopilot/tests/autopilot.test.js'];
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dd851-scenario-'));
   const skills = path.join(home, '.agents', 'skills');
   const env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, XDG_CACHE_HOME: path.join(home, 'cache'),
@@ -2100,7 +2100,7 @@ if (process.env.DD851_V4_ARCHIVE) test('S11 DD-851 v4 用真实免拆确认和 M
     assert.ok(frozen.decision.includes(evidence), `冻结派发缺归档绑定 ${evidence}`);
   }
 
-  for (const dir of ['t3code-autopilot', 'herdr-autopilot', 'spec-preview', 'to-mmf', 'to-tickets', 'implement', 'delegate-ticket']) {
+  for (const dir of ['autopilot', 'herdr-autopilot', 'spec-preview', 'to-mmf', 'to-tickets', 'implement', 'delegate-ticket']) {
     fs.cpSync(path.resolve(__dirname, '../..', dir), path.join(repo, 'skills', dir), { recursive: true });
   }
   const planChanges = 'skills/smyw/scripts/plan-changes.cjs';
@@ -2125,7 +2125,7 @@ if (process.env.DD851_V4_ARCHIVE) test('S11 DD-851 v4 用真实免拆确认和 M
   const e = evidence(h, { issue, head });
   write(e.compare, { stage: 'done', version: 4, title: 'M3 实现对比' });
   const payload = approvedInput(issue, git, spec, id => ['node', 'run-scenario.cjs', id],
-    ['run-scenario.cjs', 'skills/t3code-autopilot/tests/autopilot.test.js'], frozen);
+    ['run-scenario.cjs', 'skills/autopilot/tests/autopilot.test.js'], frozen);
   write(e.plan, payload);
   const collect = h.deps.verdict;
   let result;

@@ -1,8 +1,8 @@
 'use strict';
 
 // ============================================================================
-// L3-L6 Contract: t3code-autopilot 会话拓扑、命名与 lane 纯逻辑（无 IO）
-// - COORD: skills/t3code-autopilot/scripts/lanes.js
+// L3-L6 Contract: autopilot 会话拓扑、命名与 lane 纯逻辑（无 IO）
+// - COORD: skills/autopilot/scripts/lanes.js
 // - Owns: Map/Epic/Fix 分组身份与唯一总控绑定、顶层/SubAgent 拓扑判定、
 //   三层命名格式化与宽度校验、delegate_task/t3_thread_launch 目标解析、
 //   lane 登记与跨拓扑阶段拦截、Wake Gating 与交接水位。
@@ -18,7 +18,7 @@
 //   6. plan 冻结每条待启动 lane 的模型路由；register 核对线程的 provider/model 后消费计划。
 // - CHAIN: MMF 进入 awaiting_merge 后继续巡检和派发同组叶子任务；独立 Fix 在该状态暂停巡检。
 // - pollLanes 默认在报告时标记超时，观测到恢复活动后可再报；sentinelTick: true 按送达回执去重。
-// - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
+// - TEST: node --test skills/autopilot/tests/autopilot.test.js
 // ============================================================================
 
 const dispatch = require('./dev-dispatch.js');
@@ -115,6 +115,8 @@ function formatPrefixedLabel({ prefix, issue, label, maxCols, kind }) {
 }
 
 function groupId(kind, key) {
+  // 摘要盐是外部合同：T3 现存分组的 UUID 由 `t3code-autopilot:` 盐确定性生成，
+  // 改名后盐保持不变，存量 lane 的分组回读与 register 核验才能继续命中。
   const hex = crypto.createHash('sha256').update(`t3code-autopilot:${kind}:${key}`).digest('hex');
   const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -180,7 +182,7 @@ const HANDOFF_COMMAND = 'ap handoff --reason';
 
 function topCallbackPrompt(owner, stage) {
   const base = `需要父总控 "${owner}" 裁决、终审或收口时，在本线程执行 ${HANDOFF_COMMAND} <${[...HANDOFF_REASONS].join('|')}> --summary "<一句话>" [--preview <smyw URL>]，由哨兵送达。等待自己的下级时保持静默。仅通过账本交接向父总控回报。`;
-  const routing = ' 每次派发前按 t3code-autopilot 的「模型路由」为当次任务生成 launch_args。';
+  const routing = ' 每次派发前按 autopilot 的「模型路由」为当次任务生成 launch_args。';
   if (stage === 'mmf') {
     return `${base}${routing} ${MMF_DISPATCH} 只有 plan.json 的 breakeven 证明并行墙钟短于本会话直做时，才按 worker-dispatch 拆成互不相交的均衡叶切片（单份 plan.json + gate validate-plan/render-prompt/merge-wave），叶工作树仅跑 Local Action Check（禁止在 t3/* 分支跑 check-git.sh 等仓级钩子），所有 Integration Gate 在 MMF 集成分支统一执行。本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 mmf_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后跑独立 verifier 验真（Verifiable Attestation）并生成经 implement.js 校验通过的验收计划 JSON，按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），执行 ap handoff --reason awaiting_merge --mmf-plan <abs-path> [--compare <abs-path>] --summary "<一句话>" 交接。总控送审并经人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
   }

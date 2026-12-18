@@ -2,8 +2,8 @@
 'use strict';
 
 // ============================================================================
-// L3-L6 Contract: t3code-autopilot 账本 CLI
-// - COORD: skills/t3code-autopilot/scripts/autopilot.js
+// L3-L6 Contract: autopilot 账本 CLI
+// - COORD: skills/autopilot/scripts/autopilot.js
 // - Owns: 账本读写与加锁、T3 线程快照读取（t3 thread show）、15s 代码哨兵注册与自动注销、
 //   Issue 状态同步触发、工作树回收触发。
 // - T3 调度 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_update、t3_thread_send、t3_thread_organize、
@@ -12,7 +12,7 @@
 // - 命令：catalog | model | plan | register | handoff | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
 //   heartbeat | frontier | dispatch | sync-issue | list。
 // - dispatch 由 MMF 自身登记波次及核验历史交付，参数合同见本 Skill「Enqueue」。
-// - 账本：~/.config/t3code-autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
+// - 账本：~/.config/autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
 // - handoff 用 T3CODE_THREAD_ID 验证调用线程，分诊和生命周期变更提交水位，升级先落盘再通知。
 // - Review register 返回 result_file，完成后从该文件读本 lane 的 ReviewRecord。
 // - MMF set-stage awaiting_merge --mmf-plan <implement 输入> --compare <compare/plan.json> 绑定送审。
@@ -20,7 +20,7 @@
 //   证据位置随 dispatch 保存，判定从不复用历史裁决。Fix 保持先收树后关票。
 // - Stdout: 严格 JSON；错误：stderr 结构化 JSON + 非零退出码；熔断退出码 2。
 // - Depends on: herdr-autopilot/scripts/{ledger,closeout,issue-sync,layout,watch}.js、t3 CLI、launchctl、git。
-// - TEST: node --test skills/t3code-autopilot/tests/autopilot.test.js
+// - TEST: node --test skills/autopilot/tests/autopilot.test.js
 // ============================================================================
 
 const crypto = require('node:crypto');
@@ -46,8 +46,8 @@ const decisionsMod = require('./decisions.js');
 const topologyMod = require('./topology.js');
 
 const SESSION = 't3code';
-const NAMESPACE = 't3code-autopilot';
-const WAKE_HINT = '按 t3code-autopilot 主循环第 3 步分诊处理。';
+const NAMESPACE = 'autopilot';
+const WAKE_HINT = '按 autopilot 主循环第 3 步分诊处理。';
 const TAIL_CHARS = 600;
 const UNLOCKED = new Set(['--help', '-h', 'list', 'frontier', 'sentinel', 'model', 'catalog', 'decisions', 'topology']);
 const runFile = promisify(execFile);
@@ -66,7 +66,7 @@ function parseArgs(argv) {
 }
 
 function defaultLedgerPath() {
-  return path.join(os.homedir(), '.config', 't3code-autopilot', 'ledger.json');
+  return path.join(os.homedir(), '.config', 'autopilot', 'ledger.json');
 }
 
 function openT3State(env) {

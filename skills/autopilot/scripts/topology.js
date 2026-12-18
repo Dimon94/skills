@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // ==========================================================================
 // L3
-//   COORD: skills/t3code-autopilot/scripts/topology.js
+//   COORD: skills/autopilot/scripts/topology.js
 //   INPUT: plan（按 MMF 依赖图与 writeSet 划分 Autopilot-full 并行与 Autopilot-stack 堆叠）
 //          merge-prefix（计算堆叠栈自底向上连续已验真可合入前缀）
 //          patch-id（计算 base..head 的稳定 git patch-id，用于 rebase 后验真沿用判定）
 //   OUTPUT: JSON 拓扑与门禁裁决结果
 //   POS: ADR 0026 第 3 节交付拓扑分层映射的确定性内核（保持 1 MMF = 1 MR）
-//   TEST: node --test skills/t3code-autopilot/tests/adr-0026-gates.test.js
+//   TEST: node --test skills/autopilot/tests/adr-0026-gates.test.js
 // L4
 //   IN: mmfs = [{ id, blockedBy?: string[], writeSet?: string[] }]
 //   OUT: full（无依赖且写入互斥的独立并行 MMF）、stacks（自底向上拓扑序堆叠链）

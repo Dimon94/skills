@@ -3,7 +3,7 @@
 
 // ============================================================================
 // L3-L6 Contract: 必需检查（Required Check）的求解与执行
-// - COORD: skills/t3code-autopilot/scripts/required-checks.js
+// - COORD: skills/autopilot/scripts/required-checks.js
 // - Owns: 从验证 Skill 的覆盖记录（coverage.json）与改动文件求出当前 head 的必需检查，
 //   判定过期与被削弱的覆盖，由调用方（编排器）亲自执行检查。
 // - INVARIANT:
@@ -15,7 +15,7 @@
 //   6. 读不到（Git 出错）与不存在严格区分：读不到一律抛错，由调用方阻塞；
 //   7. 威胁模型：面向诚实但会犯错的 lane——通过 git archive 脱离工作树脏改动（含 skip-worktree）
 //      读取与执行；主动篡改 .git 对象库、本地 hook/filter、graft 或宿主环境属于 Out-of-Scope（最高记 P2）。
-// - TEST: node --test skills/t3code-autopilot/tests/required-checks.test.js
+// - TEST: node --test skills/autopilot/tests/required-checks.test.js
 // ============================================================================
 
 const fs = require('node:fs');

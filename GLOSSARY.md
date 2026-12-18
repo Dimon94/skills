@@ -351,7 +351,7 @@
 : _Avoid_: 语义违约叠层、红色高亮、报错样式、告警徽章（泛指）。
 
 **Escalation Policy**
-: 自动调度中区分「Coordinator 自解」「有界收敛/重试」与「强制升级人类」的确定性规则集合。以 Type 1 / Type 2 Decisions 的可逆性分类与终审门禁为唯一升级依据，拒绝将 Type 2 决策上交阻塞人类；实现上由 `t3code-autopilot` 契约脚本与测试守门。
+: 自动调度中区分「Coordinator 自解」「有界收敛/重试」与「强制升级人类」的确定性规则集合。以 Type 1 / Type 2 Decisions 的可逆性分类与终审门禁为唯一升级依据，拒绝将 Type 2 决策上交阻塞人类；实现上由 `autopilot` 契约脚本与测试守门。
 : _Avoid_: 告警规则、人工介入流程（泛指）。
 
 **Wake Gating**
@@ -427,7 +427,7 @@
 : _Avoid_: 上下文冲突、文档打架（泛指）。
 
 **Context Continuity**
-: 同一会话从签版到交付持有一个 MMF 的需求、隐含决定和代码现场，不经摘要交接给新会话。t3code-autopilot 的默认：不拆票的 MMF 由 MMF 线程自己实现并修复审查意见。
+: 同一会话从签版到交付持有一个 MMF 的需求、隐含决定和代码现场，不经摘要交接给新会话。autopilot 的默认：不拆票的 MMF 由 MMF 线程自己实现并修复审查意见。
 : _Avoid_: 把独立审查也并进同一会话（审查仍须作者/裁判分离）。
 
 **Handoff Cost**

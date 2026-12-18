@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // ==========================================================================
 // L3
-//   COORD: skills/t3code-autopilot/scripts/decisions.js
+//   COORD: skills/autopilot/scripts/decisions.js
 //   INPUT: append（追加 1 行决策与证据指针到 decisions.tsv）| start（跨会话续写时追加 start 拼接行）| attention（从 decisions.tsv 提炼 Attention.md）
 //   OUTPUT: JSON 摘要；append/start 原子追加一行 TSV；attention 返回异常列表并可选写 Attention.md
 //   POS: ADR 0026 切片内确定性留痕与晨间审计提炼入口；产出的 decisions.tsv + Attention.md 与 smyw audit 适配器同形
-//   TEST: node --test skills/t3code-autopilot/tests/adr-0026-gates.test.js
+//   TEST: node --test skills/autopilot/tests/adr-0026-gates.test.js
 // L4
 //   IN: status ∈ {pass, warn, block, escalate, fail, unknown, info}；slice 与 decision 必填非空
 //   OUT: append 仅追加不覆写历史行；attention 确定性筛出非 pass/info 异常行

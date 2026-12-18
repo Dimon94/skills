@@ -85,7 +85,7 @@
     <rect x="72" y="857" width="380" height="132" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
     <text x="91" y="893" font-size="25" fill="#34445e" font-weight="700">Optional orchestration</text>
     <text x="91" y="923" font-size="19" fill="#40516b" font-weight="400">delivery-pipeline / herdr-autopilot</text>
-    <text x="91" y="947" font-size="19" fill="#40516b" font-weight="400">T3 Code Autopilot keeps host gates</text>
+    <text x="91" y="947" font-size="19" fill="#40516b" font-weight="400">Autopilot keeps host gates</text>
     <text x="91" y="971" font-size="19" fill="#40516b" font-weight="400">for Spec and merge signoff</text>
   </g>
   <g id="skeleton" data-graph-role="node" data-node-id="skeleton">

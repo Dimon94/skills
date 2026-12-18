@@ -245,25 +245,25 @@ function checkDeprecatedAdrDir(report) {
 }
 
 function checkAutopilotContractAlignment(report) {
-  const autopilotSkill = path.join(skillsDir, "t3code-autopilot/SKILL.md");
+  const autopilotSkill = path.join(skillsDir, "autopilot/SKILL.md");
   if (fs.existsSync(autopilotSkill)) {
     const text = fs.readFileSync(autopilotSkill, "utf8");
     if (/--axis <standards\|spec>/.test(text)) {
-      report("error", "skills/t3code-autopilot/SKILL.md", "残留旧双轴 `--axis <standards|spec>`（缺 `verifier`）；改用 `--axis <verifier|standards|spec>`");
+      report("error", "skills/autopilot/SKILL.md", "残留旧双轴 `--axis <standards|spec>`（缺 `verifier`）；改用 `--axis <verifier|standards|spec>`");
     }
   }
-  const lanesScript = path.join(skillsDir, "t3code-autopilot/scripts/lanes.js");
+  const lanesScript = path.join(skillsDir, "autopilot/scripts/lanes.js");
   if (fs.existsSync(lanesScript)) {
     const text = fs.readFileSync(lanesScript, "utf8");
     if (/经 smyw 打开 Spec 预览/.test(text)) {
-      report("error", "skills/t3code-autopilot/scripts/lanes.js", "topCallbackPrompt 残留无条件 `经 smyw 打开 Spec 预览`；须区分 AEL/UI: none 与含 UI 变更路径");
+      report("error", "skills/autopilot/scripts/lanes.js", "topCallbackPrompt 残留无条件 `经 smyw 打开 Spec 预览`；须区分 AEL/UI: none 与含 UI 变更路径");
     }
   }
   const canonicalMmfTargets = [
-    "t3code-autopilot/SKILL.md",
-    "t3code-autopilot/scripts/lanes.js",
-    "t3code-autopilot/scripts/dev-dispatch.js",
-    "t3code-autopilot/scripts/autopilot.js",
+    "autopilot/SKILL.md",
+    "autopilot/scripts/lanes.js",
+    "autopilot/scripts/dev-dispatch.js",
+    "autopilot/scripts/autopilot.js",
     "to-mmf/SKILL.md",
   ];
   for (const rel of canonicalMmfTargets) {

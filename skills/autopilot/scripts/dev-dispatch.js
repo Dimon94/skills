@@ -5,7 +5,7 @@
 // poll 只读本地波次。独立 MMF 可申请派发自己的 Spec，阶段关口仍须核对原生父项。
 // 开工、送审和合入确认重读绑定通道的票面。历史 Preview 合同仍核对原文双锁。
 // 不拆是默认：MMF 线程自己实现整份 Spec。拆票要在 Dependencies 写「拆票依据: parallel|relay <理由>」。
-// TEST: node --test skills/t3code-autopilot/tests/
+// TEST: node --test skills/autopilot/tests/
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');

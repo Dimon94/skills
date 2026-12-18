@@ -85,7 +85,7 @@
     <rect x="72" y="857" width="380" height="132" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
     <text x="91" y="893" font-size="25" fill="#34445e" font-weight="700">按需启用交付编排</text>
     <text x="91" y="923" font-size="19" fill="#40516b" font-weight="400">delivery-pipeline / herdr-autopilot</text>
-    <text x="91" y="947" font-size="19" fill="#40516b" font-weight="400">T3 Code Autopilot 按宿主合同确认</text>
+    <text x="91" y="947" font-size="19" fill="#40516b" font-weight="400">Autopilot 按宿主合同确认</text>
     <text x="91" y="971" font-size="19" fill="#40516b" font-weight="400">Spec 与合入分别取证</text>
   </g>
   <g id="skeleton" data-graph-role="node" data-node-id="skeleton">

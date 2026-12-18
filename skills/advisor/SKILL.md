@@ -24,7 +24,7 @@ If the prompt includes a task (`/advisor, then refactor the cache layer`), enabl
 Resolve the advisor target fresh before every consult; never invent a model slug from memory:
 
 1. **Explicit override**: if the user named a model in `/advisor <model>` or this request, use it.
-2. **T3 Code**: resolve `work.advice` via [t3code-autopilot Model Routing](../t3code-autopilot/SKILL.md#model-routing) (`ap model --launch subagent --task advice`) and spread `launch_args` into `delegate_task`.
+2. **T3 Code**: resolve `work.advice` via [autopilot Model Routing](../autopilot/SKILL.md#model-routing) (`ap model --launch subagent --task advice`) and spread `launch_args` into `delegate_task`.
 3. **Other hosts**: read `work.advice` (`{agent, model, effort, fallbacks}`) from `~/.config/delivery-pipeline/model-roles.json` per [dimon-mode Model Selection](../dimon-mode/SKILL.md#model-selection). Use the native subagent tool when `agent` matches the current harness; otherwise use cross-provider delegation.
 4. **Fallbacks and missing config**: if launch fails or the provider is unavailable, step through `work.advice.fallbacks` in order. If `~/.config/delivery-pipeline/model-roles.json` is unreadable, `work.advice` is missing, or all fallbacks fail, report the path and error and instruct the user to run `/delivery-pipeline-setup`; continue without blocking the main task.
 

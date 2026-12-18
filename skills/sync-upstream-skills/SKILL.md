@@ -5,7 +5,7 @@ description: 检查或更新本仓精选的第三方套件 Skill 快照。用于
 
 # Sync Upstream Skills
 
-This skill manages only Upstream Snapshots declared in `references/sources.json`. The source manifest owns each repository, ref, selected path, pinned commit, and content hash; `skills/<name>` is the snapshot read at agent runtime.
+This skill manages only Upstream Snapshots declared in `references/sources.json`. The source manifest owns each repository, ref, selected path, optional `targetPath` (defaults to `skills/<name>`, must stay under `skills/`), pinned commit, and content hash; each target is the snapshot read at agent runtime.
 Relative paths listed under top-level `localOverlay` (such as `agents/openai.yaml`) belong to this repository: they are excluded from hashing, preserved on update, and inherited from upstream only when absent locally.
 
 ## Check

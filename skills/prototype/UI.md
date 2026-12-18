@@ -28,7 +28,7 @@ Default to **3 variants**, max 5; beyond that you get noise rather than structur
 
 ### 2. Set Direction with a Lightweight Reference / Moodboard in Open Design Space
 
-When visual style, information density, or layout direction is not yet settled (open UI design space), **lock the direction before building side-by-side variants** so you do not waste multiple prototypes on the wrong direction. If the project lacks a `DESIGN.md`, run [atelier](../atelier/SKILL.md) Mode A (Reference Decomposition + platform slice) to initialize one first; explicitly skip the moodboard and state why if a clear `DESIGN.md` baseline already exists or the user already specified the direction. Apply `atelier` Mode B's Craft Floor and 5-step critique (blind test, single focal hero, 200% zoom self-audit, pull-back check) when evaluating variants.
+When visual style, information density, or layout direction is not yet settled (open UI design space), **lock the direction before building side-by-side variants** so you do not waste multiple prototypes on the wrong direction. If the project lacks a `DESIGN.md`, enter [ui](../ui/SKILL.md) (Explore branch) to initialize one first; run `ui-research` when comparable real-product prior art is needed. Explicitly skip the moodboard and state why if a clear `DESIGN.md` baseline already exists or the user already specified the direction.
 
 - Collect 2-4 comparable products or mature UI references covering layout skeleton, information hierarchy, color/typography feel, and primary interactions.
 - Create a lightweight reference / moodboard page in the scratch directory (e.g., `moodboard.html` or a screenshot board), annotating only two things per reference: 1-2 specific elements to borrow, and what to explicitly reject.
@@ -40,7 +40,7 @@ Every variant must preserve:
 
 - The page's purpose and the data available to it.
 - The project's component library and styling system (loaded via CDN or copied from the host snapshot into scratch).
-- A clear label, such as `A (Sidebar Layout)`.
+- A directional name and **named divergence axis** (e.g., `Quiet` — minimal motion, borders over shadows; `Editorial` — generous whitespace, large type), never generic `Option A/B/C`. If the user wants another round after picking a favorite, run `riff <variant>` to generate a fresh set diverging around that direction. For craft bar details and replay-animation picker conventions, consult [emil prototype](../ui/upstream/emilkowalski/prototype/SKILL.md) while keeping all files in this scratch directory.
 
 Variants must diverge in **structure**: layout, information hierarchy, or primary action—recoloring does not count. Three tweaked card grids are wallpaper, not a UI prototype. If two variants look too similar, rebuild one under an explicit constraint like "no card grid".
 

@@ -48,7 +48,7 @@ Before slicing, write the 4 items of the "Throughput Checkpoint" from `dimon-mod
 
 Advance by observable outcomes: invoke `bdd` per slice and reuse checks that distinguish right from wrong outcomes. When the target repo has `.ael/` and `ael` is installed, run `ael contract <file>` before editing core files so component boundaries and rejected alternatives stay in view. When the Tech Lead needs to delegate, invoke `delegate-ticket`, hand over the baseline and slice design, collect receipts, and integrate. Run typechecking and single test files frequently.
 
-When a ticket carries `Preview:` and this slice is a UI slice, treat the locked smyw version referenced by `Preview:` as the sole design source: map design values to existing project tokens and components, implement only the states shown in the locked version, and leave unwired backend parts as props.
+When a ticket carries `Preview:` and this slice is a UI slice, treat the locked smyw version referenced by `Preview:` as the sole design source: map design values to existing project tokens and components, implement only the states shown in the locked version, and leave unwired backend parts as props. For UI slices involving motion, gestures, or user-facing data lists, consult [ui](../ui/SKILL.md) on demand (Build branch for motion/gestures; Break branch for `break-ui` worst-case data before finishing).
 
 When a slice is larger than a handful of glanceable edits (batch edits, migrations, analysis, verification), read `principle-build-the-lever/SKILL.md` in full from the runtime directory and build a rerunnable script, codemod, or generator first to execute or prove the slice.
 

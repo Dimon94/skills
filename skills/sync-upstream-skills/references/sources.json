@@ -210,8 +210,129 @@
       "license": "MIT (Emil Kowalski)",
       "skills": [
         {
+          "name": "animate",
+          "sourcePath": "skills/animate",
+          "targetPath": "skills/ui/upstream/emilkowalski/animate",
+          "treeSha256": "a8c354380d367afc2fcedb027f78e25bbf667498635b34d8cd52361e4c5f7c8d"
+        },
+        {
+          "name": "animate-expo",
+          "sourcePath": "skills/animate-expo",
+          "targetPath": "skills/ui/upstream/emilkowalski/animate-expo",
+          "treeSha256": "2215d87ba9872e8701b01985965973f907abe917b177816a441b833aba5050e2"
+        },
+        {
+          "name": "animation-performance",
+          "sourcePath": "skills/animation-performance",
+          "targetPath": "skills/ui/upstream/emilkowalski/animation-performance",
+          "treeSha256": "20368e1a996baf22411c17b3b679b4b437be5dc9b1e7cde06ff04abccb4f03cf"
+        },
+        {
+          "name": "animation-vocabulary",
+          "sourcePath": "skills/animation-vocabulary",
+          "targetPath": "skills/ui/upstream/emilkowalski/animation-vocabulary",
+          "treeSha256": "8e0556b6c8b80b785ed9ad41e01269db7b3beffefeb25aa69bc3ef5897b41134"
+        },
+        {
+          "name": "apple-design",
+          "sourcePath": "skills/apple-design",
+          "targetPath": "skills/ui/upstream/emilkowalski/apple-design",
+          "treeSha256": "04b7c9e4d34a174b2f61bdb3b50593d1f049b8076b847397f92c73817bc4c7c7"
+        },
+        {
+          "name": "ask-sonner",
+          "sourcePath": "skills/ask-sonner",
+          "targetPath": "skills/ui/upstream/emilkowalski/ask-sonner",
+          "treeSha256": "5cb8e990d7fdf4d443d485617e283d334a7d3faf6aff71fed5d252b7d8525788"
+        },
+        {
+          "name": "break-ui",
+          "sourcePath": "skills/break-ui",
+          "targetPath": "skills/ui/upstream/emilkowalski/break-ui",
+          "treeSha256": "af5254f44c4fe9a94dab086ed6e376b9cc8800645e06252d99fbb9e3d4a184ec"
+        },
+        {
+          "name": "choreograph",
+          "sourcePath": "skills/choreograph",
+          "targetPath": "skills/ui/upstream/emilkowalski/choreograph",
+          "treeSha256": "1e7576aae6b7f541ba36c5107fc7e8e025b220b3630e5aaf839e579d7435f875"
+        },
+        {
+          "name": "emil-design-eng",
+          "sourcePath": "skills/emil-design-eng",
+          "targetPath": "skills/ui/upstream/emilkowalski/emil-design-eng",
+          "treeSha256": "d521cd5abc2f5ef47e21dd501b605963dee7bfddaf859c91a8bc62d093978d7a"
+        },
+        {
+          "name": "find-animation-opportunities",
+          "sourcePath": "skills/find-animation-opportunities",
+          "targetPath": "skills/ui/upstream/emilkowalski/find-animation-opportunities",
+          "treeSha256": "d942a99c1a8f08b1a42b46d6ec2561c4e905b1a13eed46eaad220398f0478d8c"
+        },
+        {
+          "name": "fix-layout-shift",
+          "sourcePath": "skills/fix-layout-shift",
+          "targetPath": "skills/ui/upstream/emilkowalski/fix-layout-shift",
+          "treeSha256": "dfa067b2a9a2f7879497b497ca80bee9928cbe58ace959c71c5f1995a82c45ab"
+        },
+        {
+          "name": "gestures",
+          "sourcePath": "skills/gestures",
+          "targetPath": "skills/ui/upstream/emilkowalski/gestures",
+          "treeSha256": "ea9ec7a6bd3d2dc94a0393e0cc6efd747b8985f72ad2ed91550158665e6ae5e5"
+        },
+        {
+          "name": "improve-animations",
+          "sourcePath": "skills/improve-animations",
+          "targetPath": "skills/ui/upstream/emilkowalski/improve-animations",
+          "treeSha256": "ed1c2a83ad38c35db39da434d58bb8e90f9507c7b36d361b7f29c5fcf46223fe"
+        },
+        {
+          "name": "interrupt-ui",
+          "sourcePath": "skills/interrupt-ui",
+          "targetPath": "skills/ui/upstream/emilkowalski/interrupt-ui",
+          "treeSha256": "30ba538e4b7434aa33f224700e14435f53e19cd9d9592a462424d4a63d36acdd"
+        },
+        {
+          "name": "learn-taste",
+          "sourcePath": "skills/learn-taste",
+          "targetPath": "skills/ui/upstream/emilkowalski/learn-taste",
+          "treeSha256": "33720777b865479e7f7cbd919cb07643e299226bef0f605db44dec58dcccb8a7"
+        },
+        {
+          "name": "mobile-native",
+          "sourcePath": "skills/mobile-native",
+          "targetPath": "skills/ui/upstream/emilkowalski/mobile-native",
+          "treeSha256": "b5b6dce81ff72b9f7a258bbffe93b5f7769d9bb874c20178e48e836b993f3aea"
+        },
+        {
+          "name": "pick-ui-library",
+          "sourcePath": "skills/pick-ui-library",
+          "targetPath": "skills/ui/upstream/emilkowalski/pick-ui-library",
+          "treeSha256": "b93c5beb85b2e1ab589f253314fba5314a4732dbc1e885f6d15990355aa848e4"
+        },
+        {
+          "name": "emil-prototype",
+          "sourcePath": "skills/prototype",
+          "targetPath": "skills/ui/upstream/emilkowalski/prototype",
+          "treeSha256": "49e09bfe5c1babce38e25cad1a24ad922f96de852146786f2e6fe34639b1f74b"
+        },
+        {
+          "name": "remove-animations",
+          "sourcePath": "skills/remove-animations",
+          "targetPath": "skills/ui/upstream/emilkowalski/remove-animations",
+          "treeSha256": "f06842c1c177a622261c9f03c854b70e8ada7076f1d825aa360469b2973fe738"
+        },
+        {
+          "name": "review-animations",
+          "sourcePath": "skills/review-animations",
+          "targetPath": "skills/ui/upstream/emilkowalski/review-animations",
+          "treeSha256": "6c84b8da9f9cd00076f6c07285d68e32a40eb389f582fb1db27dec16c5d31875"
+        },
+        {
           "name": "ui-research",
           "sourcePath": "skills/ui-research",
+          "targetPath": "skills/ui/upstream/emilkowalski/ui-research",
           "treeSha256": "eb5fb163d7e3b74a31e8c08730630d98dff1e6d874aef62c2ee9d3e7f69debc3"
         }
       ]

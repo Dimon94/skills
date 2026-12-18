@@ -45,12 +45,17 @@ function validateRelative(value, label) {
   if (value.split(/[\\/]/).includes("..")) throw new Error(`${label} 不能包含 ..`);
 }
 
+function resolveTargetRelative(skill) {
+  return skill.targetPath || path.join("skills", skill.name);
+}
+
 function validateManifest(manifest) {
   if (manifest.schemaVersion !== 2 || !Array.isArray(manifest.sources) || !Array.isArray(manifest.localOverlay)) {
     throw new Error("来源清单 schemaVersion 必须为 2，sources 与 localOverlay 必须是数组");
   }
   manifest.localOverlay.forEach((overlay) => validateRelative(overlay, "localOverlay"));
   const names = new Set();
+  const targets = new Set();
   for (const source of manifest.sources) {
     if (!/^[a-z0-9-]+$/.test(source.id || "")) throw new Error("source.id 非法");
     const githubRepository = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.git$/.test(source.repository || "");
@@ -62,8 +67,17 @@ function validateManifest(manifest) {
       if (!/^[a-z0-9-]+$/.test(skill.name || "") || names.has(skill.name)) throw new Error(`Skill 名称非法或重复：${skill.name}`);
       validateRelative(skill.sourcePath, `${skill.name}.sourcePath`);
       if (skill.sourcePath.startsWith("-")) throw new Error(`${skill.name}.sourcePath 非法`);
+      if (skill.targetPath !== undefined) {
+        validateRelative(skill.targetPath, `${skill.name}.targetPath`);
+        if (skill.targetPath.startsWith("-") || !skill.targetPath.startsWith("skills/")) {
+          throw new Error(`${skill.name}.targetPath 必须位于 skills/ 下`);
+        }
+      }
+      const targetRelative = path.posix.normalize(resolveTargetRelative(skill).replace(/\\/g, "/"));
+      if (targets.has(targetRelative)) throw new Error(`目标路径重复：${targetRelative}`);
       if (skill.treeSha256 !== null && !/^[0-9a-f]{64}$/.test(skill.treeSha256 || "")) throw new Error(`${skill.name} 的 treeSha256 非法`);
       names.add(skill.name);
+      targets.add(targetRelative);
     }
   }
 }
@@ -122,15 +136,20 @@ function checkoutSource(source, temporaryRoot, overlay) {
 }
 
 function inspect(checkouts, root, overlay) {
-  return checkouts.flatMap(({ source, commit, skills }) => skills.map(({ skill, sourceDirectory, latestHash }) => ({
-    source,
-    commit,
-    skill,
-    sourceDirectory,
-    latestHash,
-    target: path.join(root, "skills", skill.name),
-    currentHash: treeHash(path.join(root, "skills", skill.name), overlay),
-  })));
+  return checkouts.flatMap(({ source, commit, skills }) => skills.map(({ skill, sourceDirectory, latestHash }) => {
+    const targetRelative = resolveTargetRelative(skill);
+    const target = path.join(root, targetRelative);
+    return {
+      source,
+      commit,
+      skill,
+      sourceDirectory,
+      latestHash,
+      targetRelative,
+      target,
+      currentHash: treeHash(target, overlay),
+    };
+  }));
 }
 
 function stateOf(row) {
@@ -155,7 +174,7 @@ function assertWritable(rows) {
     const expected = row.skill.treeSha256;
     if (expected === null && row.currentHash === null) continue;
     if (expected === null || row.currentHash !== expected) {
-      throw new Error(`本地内容已偏离锁定快照：skills/${row.skill.name}；请先人工处理差异`);
+      throw new Error(`本地内容已偏离锁定快照：${row.targetRelative}；请先人工处理差异`);
     }
   }
 }

@@ -10,7 +10,7 @@ Use this structure when initializing or reshaping `DESIGN.md`. It preserves full
 ```markdown
 # As-Built UI Baseline（DESIGN.md）
 
-> 本文件采用双半区结构：前三节为 `spec-preview` 托管的 **As-Built UI Baseline**（只写仓内真实路径，零悬空引用）；其后为 `atelier` 初始化并长期保留的 **Design Intent** 与 **视觉与交互约束**。
+> 本文件采用双半区结构：前三节为 `spec-preview` 托管的 **As-Built UI Baseline**（只写仓内真实路径，零悬空引用）；其后为 `ui` 初始化并长期保留的 **Design Intent** 与 **视觉与交互约束**。
 
 ## UI 技术栈与源码坐标
 

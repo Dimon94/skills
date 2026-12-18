@@ -1,0 +1,69 @@
+---
+name: ui
+description: UI/UX design, motion, and verification entrypoint: research UI prior art, pick React UI libraries, initialize DESIGN.md, animate/choreograph/gesture interactions, stress-test with worst-case data or review motion, audit existing app animations, or save UI taste corrections to DESIGN.md.
+---
+
+# UI
+
+Single progressive-disclosure entrypoint for UI work. Open only the 1–2 disclosed files that match the current branch; never load the full `upstream/` tree.
+
+## Invariants
+
+1. **Read-only upstream**: `upstream/emilkowalski/` holds locked Upstream Snapshots. Never edit them in place; update via `sync-upstream-skills`.
+2. **Scratch prototypes & lock**: Build prototypes outside the repo via [prototype/UI.md](../prototype/UI.md) and confirm the visual baseline in [smyw](../smyw/SKILL.md) (`UI: confirmed <ref> sha256:<64-hex>`). Do not create in-repo `/prototypes/` routes.
+3. **Dual-zone `DESIGN.md`**: Preserve `spec-preview`'s three managed As-Built headings (`UI 技术栈与源码坐标`, `Design Tokens`, `页面与路由清单`). Write normative intent and `learn-taste` rules under `Design Intent` / `视觉与交互约束`, with real `repo://` paths only.
+
+## Route
+
+### 1. Explore & Choose
+
+- Research how real products and OSS solve a UI pattern → [ui-research](upstream/emilkowalski/ui-research/SKILL.md)
+- Pick a React/Web UI library (read `package.json` first) → [pick-ui-library](upstream/emilkowalski/pick-ui-library/SKILL.md)
+- Initialize or reshape `DESIGN.md` → [design-md-template.md](references/design-md-template.md) (run `spec-preview init-design` if missing, then `refresh-design`)
+- Compare structural variants → [prototype/UI.md](../prototype/UI.md) (borrow named divergence axes, `riff <variant>`, and `PICKER.md` from [emil prototype](upstream/emilkowalski/prototype/SKILL.md)) → lock in [smyw](../smyw/SKILL.md)
+
+### 2. Build Motion & Interaction
+
+- Single Web animation → [animate](upstream/emilkowalski/animate/SKILL.md)
+- Multi-element sequence, stagger, or view swap → [choreograph](upstream/emilkowalski/choreograph/SKILL.md)
+- Drag, swipe, drawer, or snap-point gesture → [gestures](upstream/emilkowalski/gestures/SKILL.md)
+- React Native / Expo motion → [animate-expo](upstream/emilkowalski/animate-expo/SKILL.md)
+- Sonner toast setup or troubleshooting → [ask-sonner](upstream/emilkowalski/ask-sonner/SKILL.md)
+
+### 3. Break, Fix & Review
+
+Apply each step's fixes before running the next.
+
+- Worst-case / schema-backed data stress test → [break-ui](upstream/emilkowalski/break-ui/SKILL.md)
+- Layout shift on load or click → [fix-layout-shift](upstream/emilkowalski/fix-layout-shift/SKILL.md)
+- Mobile Web feel (sticky hover, 100vh, zoom, safe areas) → [mobile-native](upstream/emilkowalski/mobile-native/SKILL.md)
+- Mid-animation interruption → [interrupt-ui](upstream/emilkowalski/interrupt-ui/SKILL.md)
+- Dropped frames / 60fps → [animation-performance](upstream/emilkowalski/animation-performance/SKILL.md)
+- Pre-PR motion review (Approve / Block) → [review-animations](upstream/emilkowalski/review-animations/SKILL.md)
+
+### 4. Existing App Upkeep
+
+Run in order (subtract first):
+
+1. Remove unnecessary motion → [remove-animations](upstream/emilkowalski/remove-animations/SKILL.md)
+2. Audit remaining motion and write fix plans → [improve-animations](upstream/emilkowalski/improve-animations/SKILL.md)
+3. Propose missing motion → [find-animation-opportunities](upstream/emilkowalski/find-animation-opportunities/SKILL.md) (build accepted ones with `animate`)
+
+### 5. Closeout & Taste
+
+Run in the same session before clearing context whenever the user corrected UI or edited values by hand:
+
+- Extract corrections into `DESIGN.md` → [learn-taste](upstream/emilkowalski/learn-taste/SKILL.md) (non-UI engineering mistakes stay in `correct` / `retro`)
+
+## References & External Delegation
+
+- General Web design-engineering fallback → [emil-design-eng](upstream/emilkowalski/emil-design-eng/SKILL.md)
+- Apple physical motion and materials → [apple-design](upstream/emilkowalski/apple-design/SKILL.md)
+- Reverse-lookup a motion term → [animation-vocabulary](upstream/emilkowalski/animation-vocabulary/SKILL.md)
+- Non-Web platform idioms → [ios](references/platforms/ios.md) · [android](references/platforms/android.md) · [desktop](references/platforms/desktop.md)
+- Complementary external skills (zero duplication): `better-colors` (OKLCH/contrast), `better-typography` (type scale/wrapping), `better-accessibility` (WCAG 2.2/ARIA), `better-writing` (copy/empty/error), `better-layout` (responsive/RTL), `better-ui` (secondary numeric lookup after `emil-design-eng`), `better-interface` (optional whole-screen static audit), `frontend-design` (open editorial/marketing direction), `webapp-testing` (Playwright).
+
+## Done Criteria
+
+- Name the disclosed file(s) followed and satisfy each file's completion criterion.
+- Confirm all 3 invariants hold; run `spec-preview refresh-design` and exit 0 whenever `DESIGN.md` changed.

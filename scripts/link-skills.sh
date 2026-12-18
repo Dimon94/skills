@@ -26,7 +26,7 @@ while IFS= read -r -d '' skill_md; do
   name="$(basename "$src")"
   names+=("$name")
   srcs+=("$src")
-done < <(find "$REPO/skills" -name SKILL.md -not -path '*/node_modules/*' -print0)
+done < <(find "$REPO/skills" -maxdepth 2 -name SKILL.md -not -path '*/node_modules/*' -print0)
 
 for DEST in "${DESTS[@]}"; do
   # 若 $DEST 本身是指回本仓库的 symlink，继续写会污染工作区，直接报错退出

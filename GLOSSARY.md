@@ -48,7 +48,7 @@
 - **Tech Lead**：分配合同、核收各片证据并组织 MMF 验收的人。
 - **Developer**：按派发合同实现并交回本片证据的人。
 - **As-Built UI Baseline**：目标项目 `DESIGN.md` 中以真实源码、组件与 Design Tokens 为唯一真相源的描述性现状半区，由 `spec-preview` 托管刷新与零悬空校验（多应用仓经仓根 `AGENTS.md` 的 `设计基线：` 指针索引）。
-- **Design Intent**：目标项目 `DESIGN.md` 中的规范性设计意图半区，记录目标平台、信息密度、风格原型、语义 Token 意图与反模式护栏，由 `atelier` 初始化并在 `spec-preview refresh-design` 时逐字节保留。
+- **Design Intent**：目标项目 `DESIGN.md` 中的规范性设计意图半区，记录目标平台、信息密度、风格原型、语义 Token 意图与反模式护栏，由 `ui` 初始化并在 `spec-preview refresh-design` 时逐字节保留。
 - **Craft Floor**：跨平台不可妥协的通用界面手艺与交互底线（如操作区零 Layout Shift、单一视觉主角、光学对齐与反 AI 模板默认态），区别于随产品定位变化的风格原型。
 - **Wireflow**：描述多页面、弹层（`panels[]`）与流程步骤（`flows[]`）之间真实产品控件触发与跳转关系的机械可校验交互连线。
 - **Preview Chrome**：原型 HTML 中用于压测、演练或切态的辅助调试外壳（不属于产品设计面），须与被审阅设计面隔离，不进入 `smyw` 设计画布。
@@ -239,7 +239,7 @@
 : _Avoid_: UI 母稿、Figma 母稿、静态设计稿、设计基线副本。
 
 **Design Intent**
-: 目标项目 `DESIGN.md` 中与 **As-Built UI Baseline** 共存的规范性设计意图半区，承载产品使用瞬间、目标平台惯例、信息密度、风格原型、平台无关语义 Token 意图与显式排除项；由 `atelier` 初始化与演进，`spec-preview refresh-design` 逐字节保留。
+: 目标项目 `DESIGN.md` 中与 **As-Built UI Baseline** 共存的规范性设计意图半区，承载产品使用瞬间、目标平台惯例、信息密度、风格原型、平台无关语义 Token 意图与显式排除项；由 `ui` 初始化与演进，`spec-preview refresh-design` 逐字节保留。
 : _Avoid_: 风格备忘录、纯口头审美要求、脱离 `DESIGN.md` 的第二份设计规范。
 
 **Craft Floor**

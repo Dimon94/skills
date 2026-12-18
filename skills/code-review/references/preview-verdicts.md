@@ -4,7 +4,7 @@ Trigger when the originating MMF Issue carries `UI: confirmed <ref> sha256:<64-h
 
 ## 1. Confirmed Prototype Baseline (`UI: confirmed`)
 
-Compare the live running UI at `head` against the confirmed `smyw` prototype referenced by `UI: confirmed <ref> sha256:<64-hex>`. Verify layout hierarchy, interactive states, and visual parity per viewport; attach live screenshots to the **Execution Trace Artifact**. Unplanned observable regressions or missing confirmed states without user acceptance are P1 findings with screenshot counterexamples.
+Compare the live running UI at `head` against the confirmed `smyw` prototype referenced by `UI: confirmed <ref> sha256:<64-hex>`. Verify layout hierarchy, interactive states, and visual parity per viewport; attach live screenshots to the **Execution Trace Artifact**. Unplanned observable regressions or missing confirmed states without user acceptance are P1 findings with screenshot counterexamples. When the diff adds or modifies UI animations or transitions, also invoke [ui](../../ui/SKILL.md) (`review-animations`) before approving.
 
 ## 2. Structured Per-Item Verdicts (`ItemVerdict`)
 

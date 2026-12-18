@@ -137,3 +137,54 @@ test("localOverlay 不计入漂移，更新时保留仓内版本", () => {
   assert.equal(fs.readFileSync(path.join(targetSkill, "SKILL.md"), "utf8"), "version two\n");
   assert.equal(fs.readFileSync(path.join(targetSkill, overlay), "utf8"), "local policy\n");
 });
+
+test("支持 targetPath 写入嵌套快照，并拒绝越界路径", () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "skill-sync-test-"));
+  const upstream = path.join(sandbox, "upstream");
+  const project = path.join(sandbox, "project");
+  const sourceSkill = path.join(upstream, "suite", "nested-item");
+  const targetRel = "skills/ui/upstream/suite/nested-item";
+  const targetSkill = path.join(project, targetRel);
+  const manifest = path.join(project, "sources.json");
+
+  fs.mkdirSync(sourceSkill, { recursive: true });
+  fs.writeFileSync(path.join(sourceSkill, "SKILL.md"), "nested one\n");
+  run("git", ["init", "-b", "main"], upstream);
+  run("git", ["config", "user.email", "test@example.com"], upstream);
+  run("git", ["config", "user.name", "Test"], upstream);
+  run("git", ["add", "."], upstream);
+  run("git", ["commit", "-m", "initial"], upstream);
+
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(manifest, JSON.stringify({
+    schemaVersion: 2,
+    localOverlay: [],
+    sources: [{
+      id: "sample-suite",
+      repository: upstream,
+      ref: "main",
+      commit: null,
+      skills: [{ name: "nested-item", sourcePath: "suite/nested-item", targetPath: targetRel, treeSha256: null }],
+    }],
+  }) + "\n");
+
+  const args = ["--manifest", manifest, "--root", project];
+  assert.equal(runSync(["--update", ...args], project).status, 0);
+  assert.equal(fs.readFileSync(path.join(targetSkill, "SKILL.md"), "utf8"), "nested one\n");
+  assert.match(runSync(["--check", ...args], project).stdout, /^current\tnested-item/);
+
+  fs.writeFileSync(manifest, JSON.stringify({
+    schemaVersion: 2,
+    localOverlay: [],
+    sources: [{
+      id: "sample-suite",
+      repository: upstream,
+      ref: "main",
+      commit: null,
+      skills: [{ name: "bad-item", sourcePath: "suite/nested-item", targetPath: "outside/bad", treeSha256: null }],
+    }],
+  }) + "\n");
+  const bad = runSync(["--check", ...args], project);
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /targetPath 必须位于 skills\/ 下/);
+});

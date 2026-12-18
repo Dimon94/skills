@@ -201,6 +201,20 @@
           "treeSha256": "78298dd2f0b88c77af7563b1570afa24aed7089abb8108e0073ba693776b93ad"
         }
       ]
+    },
+    {
+      "id": "emilkowalski-skills",
+      "repository": "https://github.com/emilkowalski/skills.git",
+      "ref": "main",
+      "commit": "82d613b20ae1ef6e8c1951232d8f8edabf784f95",
+      "license": "MIT (Emil Kowalski)",
+      "skills": [
+        {
+          "name": "ui-research",
+          "sourcePath": "skills/ui-research",
+          "treeSha256": "eb5fb163d7e3b74a31e8c08730630d98dff1e6d874aef62c2ee9d3e7f69debc3"
+        }
+      ]
     }
   ]
 }

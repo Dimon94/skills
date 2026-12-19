@@ -1028,7 +1028,7 @@ if (isEntrypoint(import.meta.url)) {
     } else if (!planPath) planPath = a;
   }
   if (!planPath) {
-    console.error('✖ 请指定 plan.json、UI 原型目录、/statechart 目录或 decisions.tsv 路径');
+    console.error('✖ 请指定 plan.json、UI 原型目录、tla 状态图目录或 decisions.tsv 路径');
     process.exit(2);
   }
   if (checkOnly) {

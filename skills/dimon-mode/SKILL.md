@@ -179,8 +179,8 @@ From requirements to delivery, apply every matching rule to each artifact at eve
 | TypeScript / TSX best practices | `typescript-best-practices` |
 | UI/UX design, motion, and verification (research prior art, pick React UI libs, `DESIGN.md`, animate/choreograph/gestures, `break-ui`, motion review, existing-app upkeep, `learn-taste`) | `ui` (single progressive-disclosure entrypoint; loads only matching downstream files) |
 | Design disagreements decidable by running code (behavior, timing, state model, UI structure) | `prototype` (for open-ended UI, read `DESIGN.md` or enter `ui` first, then build side-by-side variants) |
-| Zero-ceremony visual and decision review (UI prototypes, `/statechart`, `decisions.tsv` morning audit, or legacy `plan.json`) | `smyw` (`--adapter prototype\|statechart\|audit\|plan`) |
-| Check state transition rules, draw statecharts, visualize bugs as state paths | `statechart` (user-invoked) |
+| Zero-ceremony visual and decision review (UI prototypes, `tla` statecharts, `decisions.tsv` morning audit, or legacy `plan.json`) | `smyw` (`--adapter prototype\|statechart\|audit\|plan`) |
+| Model-check TS/JS or TLA+ state rules, draw statecharts, visualize bugs as state paths | `tla` (tla-ts; global `tla` CLI) |
 | Benchmark against or replicate a reference product | Follow `playbooks/replicate-reference.md` |
 | User says pause (`暂停`) | Follow `playbooks/pause-safely.md` |
 | Pick up a previous session (including after compaction) | Follow `playbooks/session-pickup.md` |
@@ -236,7 +236,7 @@ Advance large or long-running work through one unified two-layer pipeline:
 Attach verification at the right pipeline points:
 
 - `to-mmf` closeout: MMF contains concurrency, retry, state-machine, or idempotency promises and the project lacks a covering `formal-verify-*` skill → suggest running `/create-formal-verification-skill` before the first ticket to model the design first.
-- `to-mmf` closeout: Business Flow meets `to-mmf` step 3 TLA+ criteria (step ordering determines correctness, violation is P0/P1, small-bound exhaustive check is feasible — all three): write the states and R as a TLA+ model first, then ask the user to run `/statechart`; fix violating paths in the design or add them as Testing Decisions Scenarios, and replace hand-drawn diagrams with the generated chart. Decision Tables cover single-instant input combinations; `/statechart` covers cross-step temporal ordering; Out-of-Table Findings from review route back to the corresponding artifact by this split.
+- `to-mmf` closeout: Business Flow meets `to-mmf` step 3 TLA+ criteria (step ordering determines correctness, violation is P0/P1, small-bound exhaustive check is feasible — all three): write the states and R as a TLA+ model first, then check it with `tla`; fix violating paths in the design or add them as Testing Decisions Scenarios, and replace hand-drawn diagrams with the generated chart. Decision Tables cover single-instant input combinations; `tla` covers cross-step temporal ordering; Out-of-Table Findings from review route back to the corresponding artifact by this split.
 - First Vertical Slice passes end-to-end and the project lacks `verify-*`: suggest running `/create-verification-skill`. Do not suggest if the app cannot run yet.
 - Before declaring any ticket done: if changes touch the coverage surface of project `verify-*` or `formal-verify-*`, verify with it and leave evidence. Under orchestrated dispatch this is a Required Check computed by `required-checks.js` from `coverage.json` and enforced at the merge gate.
 - Covered code changed via merge or refactor without re-running checks: suggest running `/maintain-verification-skill` or `/maintain-formal-verification-skill`.

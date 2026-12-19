@@ -363,7 +363,7 @@
 : _Avoid_: 消息队列、批量重放。
 
 **Living Documentation**
-: 直接从真实源码、测试、`/statechart` 产物或 `decisions.tsv` 自动只读投影出的审阅视图（如 `smyw` 三适配器零仪式挂载），不维护独立于源码的平行静态文档副本。Spec 面向人类对齐目标，对 Agent 而言代码与可执行验收才是唯一实现真相。
+: 直接从真实源码、测试、`tla` 状态图产物或 `decisions.tsv` 自动只读投影出的审阅视图（如 `smyw` 三适配器零仪式挂载），不维护独立于源码的平行静态文档副本。Spec 面向人类对齐目标，对 Agent 而言代码与可执行验收才是唯一实现真相。
 : _Avoid_: 活文档、设计文档副本、静态 Wiki、离线说明书。
 
 **Walking Skeleton**

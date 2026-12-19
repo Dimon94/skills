@@ -1,9 +1,9 @@
 // ==========================================================================
 // L3
 //   COORD: skills/smyw/scripts/adapters.mjs
-//   INPUT: 输入路径（plan.json / UI 原型 HTML 或目录 / /statechart .mmd 或目录 / decisions.tsv 或目录）与可选 --adapter
+//   INPUT: 输入路径（plan.json / UI 原型 HTML 或目录 / tla 状态图 .mmd 或目录 / decisions.tsv 或目录）与可选 --adapter
 //   OUTPUT: detectAdapter、loadAdapterInput、extractHtmlMetaVersion、extractPrototypeVariants、extractPrototypeViews、extractPrototypeControls、detectCollapsedInteractiveUi、computePrototypeFingerprint、reconcilePrototypeVersion、freezeVisualBaseline、renderAuditHtml
-//   POS: smyw 三适配器零仪式挂载层（ADR 0026）：将 UI 原型、/statechart、decisions.tsv 统一投影为审阅壳合同，
+//   POS: smyw 三适配器零仪式挂载层（ADR 0026）：将 UI 原型、tla 状态图、decisions.tsv 统一投影为审阅壳合同，
 //        不改动旧 plan.json / spec-preview 兼容路径
 //   TEST: node --test skills/smyw/tests/adapters.test.mjs
 // L4
@@ -67,7 +67,7 @@ export function detectAdapter(inputPath, explicitAdapter) {
     if (files.includes('decisions.tsv')) return 'audit';
     const hasMmd = files.some((f) => f.toLowerCase().endsWith('.mmd'));
     const hasHtml = files.some((f) => /\.html?$/i.test(f));
-    if (hasMmd && !hasHtml) return 'statechart';
+    if (hasMmd && (!hasHtml || files.includes('report.md'))) return 'statechart';
     if (hasHtml) return 'prototype';
     if (files.includes('report.md')) return 'statechart';
   }
@@ -676,6 +676,10 @@ function loadPrototypeAdapter(inputPath, emptySpec) {
   };
 }
 
+function nestTlaReport(text) {
+  return text.replace(/^## (.+)$/gm, (_, title) => (title === 'Hidden steps' ? `### ${title}` : `### ${title} breaks`));
+}
+
 function loadStatechartAdapter(inputPath, projectMarkdown, emptySpec) {
   const abs = resolve(inputPath);
   const st = statSync(abs);
@@ -705,7 +709,7 @@ function loadStatechartAdapter(inputPath, projectMarkdown, emptySpec) {
     const content = readFileSync(join(planDir, mmd), 'utf8').trim();
     if (content) flowParts.push('```mermaid\n' + content + '\n```');
   }
-  const reportText = reportFile ? readFileSync(reportFile, 'utf8').trim() : '';
+  const reportText = reportFile ? nestTlaReport(readFileSync(reportFile, 'utf8').trim()) : '';
   if (reportText) flowParts.push(reportText);
 
   const testingParts = [];
@@ -718,7 +722,7 @@ function loadStatechartAdapter(inputPath, projectMarkdown, emptySpec) {
 
   const virtualMarkdown = [
     '## Problem Statement',
-    `直挂 /statechart 产物目录：${basename(planDir)}`,
+    `直挂 tla 状态图产物目录：${basename(planDir)}`,
     '## Business Flow',
     flowParts.join('\n\n') || 'N/A',
     '## Testing Decisions',
@@ -732,7 +736,7 @@ function loadStatechartAdapter(inputPath, projectMarkdown, emptySpec) {
   const plan = {
     id: `statechart-${basename(planDir)}`,
     title: `${basename(planDir)} · 状态图与判定表审阅`,
-    summary: '零仪式挂载 /statechart 产物（含语义违约叠层、反例轨迹与判定表行级批注）',
+    summary: '零仪式挂载 tla 状态图产物（含语义违约叠层、反例轨迹与判定表行级批注）',
     version: 1,
     stage: 'prototype',
     adapter: 'statechart',

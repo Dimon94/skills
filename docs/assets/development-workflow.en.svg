@@ -78,7 +78,7 @@
     <rect x="988" y="570" width="380" height="148" rx="14" fill="#fff8eb" stroke="#ead2a6" stroke-width="1.5" />
     <text x="1007" y="606" font-size="25" fill="#804a0d" font-weight="700">Attach when needed</text>
     <text x="1007" y="636" font-size="19" fill="#40516b" font-weight="400">UI references → variants → smyw</text>
-    <text x="1007" y="660" font-size="19" fill="#40516b" font-weight="400">/statechart for state across steps</text>
+    <text x="1007" y="660" font-size="19" fill="#40516b" font-weight="400">tla for state across steps</text>
     <text x="1007" y="684" font-size="19" fill="#40516b" font-weight="400">Decision Table for multi-input rules</text>
   </g>
   <g id="hosts" data-graph-role="node" data-node-id="hosts">

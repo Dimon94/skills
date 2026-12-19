@@ -179,7 +179,7 @@ Done when: all MMFs and the Epic read back `Done`, every eligible Epic/MMF/child
 
 Report only changes from this turn's `poll`, using verbatim thread `link`s:
 - Lanes advanced or archived this turn (`lane_id`, `issue`, action).
-- `escalated` cards with `lane_id`, `kind`, `reason`, and optional `preview`. State what needs a human decision and the recommendation rationale. For `mmf_signoff`, attach the live-probed `smyw` URL and `decisions`; if the Spec includes a TLA+ model, list the `/statechart` command for the user to run along with any violation trace so the user handles it in the same final signoff without a separate escalation.
+- `escalated` cards with `lane_id`, `kind`, `reason`, and optional `preview`. State what needs a human decision and the recommendation rationale. For `mmf_signoff`, attach the live-probed `smyw` URL and `decisions`; if the Spec includes a TLA+ model, attach the `tla` check result and any violation trace so the user handles it in the same final signoff without a separate escalation.
 - `awaiting_merge`: PR/MR coordinates, acceptance status, and `smyw` comparison-page confirmation progress.
 
 ## Delivery Gate Regressions

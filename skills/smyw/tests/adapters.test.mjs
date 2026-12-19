@@ -105,6 +105,43 @@ test('statechart 适配器：直挂 .mmd + report.md + decision-table.md 投影�
   }
 });
 
+test('statechart 适配器：tla-ts 产物目录（含 chart.html）按状态图挂载并投影反例', () => {
+  const dir = makeTempDir('tla-ts');
+  try {
+    writeFileSync(join(dir, 'chart.html'), '<html><body><div data-state="s0"></div><div data-state="s1"></div></body></html>');
+    writeFileSync(join(dir, 'chart.mmd'), [
+      'stateDiagram-v2',
+      '  state "Count 0" as s0',
+      '  state "Too many" as s1',
+      '  [*] --> s0',
+      '  s0 --> s1: inc',
+      '  class s1 breaks'
+    ].join('\n'));
+    writeFileSync(join(dir, 'report.md'), [
+      '# Counter',
+      '',
+      '1 rule breaks: small.',
+      '',
+      '## small',
+      '',
+      '1. Count 0 (count = 0)',
+      '2. Too many (count = 3)',
+      '',
+      '## Hidden steps',
+      '',
+      '- tick'
+    ].join('\n'));
+
+    const loaded = loadPlan(dir);
+    assert.equal(loaded.adapter, 'statechart');
+    assert.deepEqual(loaded.errors, []);
+    assert.equal(loaded.spec.businessFlow.status, 'projected');
+    assert.deepEqual(loaded.spec.businessFlow.counterexamples.map((t) => [t.rule, t.steps.length]), [['small', 2]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('audit 适配器：直挂 decisions.tsv + Attention，按行标记批注坐标并安全隔离证据预览', async () => {
   const dir = makeTempDir('audit');
   const outside = join(tmpdir(), `smyw-secret-${Date.now()}.txt`);

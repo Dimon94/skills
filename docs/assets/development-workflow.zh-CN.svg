@@ -78,7 +78,7 @@
     <rect x="988" y="570" width="380" height="148" rx="14" fill="#fff8eb" stroke="#ead2a6" stroke-width="1.5" />
     <text x="1007" y="606" font-size="25" fill="#804a0d" font-weight="700">按需附加</text>
     <text x="1007" y="636" font-size="19" fill="#40516b" font-weight="400">UI 参考图 → 并排原型 → smyw</text>
-    <text x="1007" y="660" font-size="19" fill="#40516b" font-weight="400">跨步状态用 /statechart</text>
+    <text x="1007" y="660" font-size="19" fill="#40516b" font-weight="400">跨步状态用 tla</text>
     <text x="1007" y="684" font-size="19" fill="#40516b" font-weight="400">多维规则用 Decision Table</text>
   </g>
   <g id="hosts" data-graph-role="node" data-node-id="hosts">

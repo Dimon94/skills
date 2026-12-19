@@ -167,16 +167,16 @@
       ]
     },
     {
-      "id": "cursor-pstack-statechart",
-      "repository": "https://github.com/cursor/plugins.git",
+      "id": "aidenybai-tla-ts",
+      "repository": "https://github.com/aidenybai/tla-ts.git",
       "ref": "main",
-      "commit": "dc596cc050ee187d0a3d67360e764e4c8238f543",
-      "license": "MIT (pstack, Lauren Tan)",
+      "commit": "1bec58819e2ffe4b37ab4e96a6cd8754a3ef431d",
+      "license": "MIT (tla-ts, Aiden Bai)",
       "skills": [
         {
-          "name": "statechart",
-          "sourcePath": "pstack/skills/statechart",
-          "treeSha256": "393785d239bc7ff6b65f62172ce460c14158f6bc7fdfefef0e0eeefafb2299ce"
+          "name": "tla",
+          "sourcePath": "skills/tla",
+          "treeSha256": "9eff2e29ab71c7b25277bba8e26dba56e86c9268bdc0ad0a59d422bbad3eb857"
         }
       ]
     },

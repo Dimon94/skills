@@ -800,7 +800,10 @@ function reviewBlocks(facts, add, submit) {
     const why = verdict && verdict.head !== treeHead ? '裁决 head 与集成树不符' : '缺本次 implement 通过裁决';
     add('verdict', why, 'implement', undefined, verdict?.gaps);
   }
-  if (spec && facts.manifest && (!sameSet(facts.manifest.tickets, spec.tickets) || facts.manifest.mode !== spec.mode)) {
+  // 无子票的 MMF（锁 mode=waived）按 delegate 合同派 split 片时，清单归一为 sliced；票集相同即一致，片回执由 implement 逐片核验。
+  const delegatedWaived = spec?.mode === 'waived' && facts.manifest?.mode === 'sliced';
+  if (spec && facts.manifest && (!sameSet(facts.manifest.tickets, spec.tickets) ||
+      (facts.manifest.mode !== spec.mode && !delegatedWaived))) {
     add('dispatch', `M1 已派清单与原生票 ${spec.tickets} 不一致`, 'mmf');
   }
   const aelThinNoScenarios = isElasticSpec(spec) && Boolean(spec.ael) && Array.isArray(spec.scenarios) && spec.scenarios.length === 0;

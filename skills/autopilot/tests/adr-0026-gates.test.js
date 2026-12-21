@@ -613,6 +613,16 @@ test('AEL 薄 MMF 经 dev-dispatch.collectSpecChain 与 lanes.decide 全程无 P
 
   const awaiting = lanes.decide(lane, 'awaiting_merge', { ...baseFacts, aelCloseout: { ok: true } });
   assert.equal(awaiting.kind, 'advance', JSON.stringify(awaiting));
+
+  // 无子票 MMF（锁 waived）按 delegate 合同派 split 片：同票集时清单一致；票集不同仍拦截
+  const delegated = lanes.decide(lane, 'awaiting_merge', {
+    ...baseFacts, aelCloseout: { ok: true }, manifest: { tickets: baseFacts.spec.tickets, mode: 'sliced' },
+  });
+  assert.ok(!(delegated.blocks || []).some((b) => b.gate === 'dispatch'), JSON.stringify(delegated));
+  const strayTicket = lanes.decide(lane, 'awaiting_merge', {
+    ...baseFacts, aelCloseout: { ok: true }, manifest: { tickets: ['DD-404'], mode: 'sliced' },
+  });
+  assert.ok(strayTicket.blocks.some((b) => b.gate === 'dispatch'));
   assert.equal(awaiting.delivery.compare.file, 'elastic-no-preview');
 
   const confirmed = lanes.decide({ ...lane, delivery: awaiting.delivery }, 'merge_confirmed', {
@@ -716,6 +726,15 @@ test('AEL Closeout 实跑门禁、.ael/ specDigest 与可选场景保留', () =>
 
     const ok = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: fakeAel, FAKE_AEL_EXIT: '0' });
     assert.deepEqual(ok, { ok: true });
+
+    // 4b. 存量仓 strict 报告超过 1MB 时仍按真实退出码判定，不得以 ENOBUFS 失败
+    const loudAel = path.join(root, 'loud-ael.sh');
+    fs.writeFileSync(loudAel, '#!/bin/sh\nhead -c 3000000 /dev/zero | tr "\\0" x\nexit "${FAKE_AEL_EXIT:-0}"\n', { mode: 0o755 });
+    const loudOk = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: loudAel, FAKE_AEL_EXIT: '0' });
+    assert.deepEqual(loudOk, { ok: true });
+    const loudFail = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: loudAel, FAKE_AEL_EXIT: '1' });
+    assert.equal(loudFail.ok, false);
+    assert.doesNotMatch(loudFail.reason, /ENOBUFS/);
 
     // 5. .ael/ 内容变更必须驱动 specDigest 变化，避免 2-block Repair 收敛死锁
     const d1 = aelTreeDigest(root);

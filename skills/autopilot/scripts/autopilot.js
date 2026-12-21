@@ -424,7 +424,8 @@ function collectAelCloseout(tree, spec, env = process.env) {
     return { ok: false, reason: `存在未溶解的临时变更契约：${leftover.join(', ')}` };
   }
   const bin = env?.AEL_BIN || 'ael';
-  const run = spawnSync(bin, ['check', '--no-daemon', '--strict'], { cwd: treePath, encoding: 'utf8', env });
+  // 存量仓的 strict 报告可达数 MB，默认 1MB 缓冲会以 ENOBUFS 掩盖真实退出码。
+  const run = spawnSync(bin, ['check', '--no-daemon', '--strict'], { cwd: treePath, encoding: 'utf8', env, maxBuffer: 256 * 1024 * 1024 });
   if (run.error) {
     return { ok: false, reason: `无法执行 ${bin} check：${run.error.message}` };
   }

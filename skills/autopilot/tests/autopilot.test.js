@@ -438,6 +438,26 @@ test('顶层 plan 给出原生 modelSelection 与技能前缀；fix 要求显式
   assert.throws(() => h.run('plan', '--stage', 'fix', '--task', 'odd', '--issue', 'JB-4', '--label', '终态修复', '--group-label', '终态修复'), /没有 T3 provider/);
 });
 
+test('Coord #116/#129 回放：Epic 总控合入后发现缺陷，Fix 挂进原 Epic 分组由同一总控派发收口', () => {
+  const h = harness();
+  const mmf = planAndRegisterMmf(h);
+  const fix = (...extra) => h.run('plan', '--stage', 'fix', '--task', 'backend', '--issue', 'DD-779', '--label', '账本校验', ...extra).output;
+  assert.throws(() => fix('--group-label', '账本校验'), /--epic DD-725 挂进原分组/, '拒绝时指明挂载路径');
+  const plan = fix('--epic', 'DD-725');
+  assert.equal(plan.group.id, mmf.group.id, 'Fix 不另起分组，也不被“本线程已持有分组”拒绝');
+  assert.equal(plan.group_key, 'epic:DD-725');
+  assert.equal(plan.title, '[Fix] DD-779 账本校验');
+  h.threads.fix = topThread(mmf.group.id, plan.title, { firstUserText: plan.callback_prompt,
+    providerInstanceId: plan.launch_args.modelSelection.instanceId, model: plan.launch_args.modelSelection.model });
+  const args = ['--stage', 'fix', '--issue', 'DD-779', '--epic', 'DD-725'];
+  const lane = h.run('register', ...args, '--plan-id', plan.plan_id, '--id', 'fix-779', '--task-id', 'f1', '--child', 'fix', '--repo', '/repo', '--base', 'main').output;
+  assert.equal(lane.group_key, 'epic:DD-725');
+  assert.equal(lane.owner_thread, EPIC_OWNER);
+  const done = h.run('set-stage', '--id', 'fix-779', '--stage', 'done').output;
+  assert.deepEqual(done.thread_actions.map(a => a.threadId), ['fix'], 'MMF 仍活跃，总控不收口');
+  assert.deepEqual(h.calls.closeout, ['DD-779']);
+});
+
 test('Spec 会话派测试与跨 Harness 开发时使用各自配置，拒绝继承 Spec 模型的线程', () => {
   const h = harness();
   const mmf = planAndRegisterMmf(h);

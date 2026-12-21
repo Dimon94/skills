@@ -123,7 +123,11 @@ function groupId(kind, key) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+// Coord #116/#129：Epic 总控合入后发现本 Epic 的缺陷，Fix 另起分组会被“本线程已持有分组”拒绝，转手派出的
+// 线程又不能当总控，Fix 发不出去。属于本 Epic 的 Fix 用 --epic 挂进原分组，由同一总控登记、收口和归档；
+// 与 Epic 无关的 Fix（keyveil #166）仍走独立顶层会话。
 function resolveGroupRef(stage, spec, flags, issue) {
+  if (stage === 'fix' && flags.epic) return resolveGroupRef('epic', STAGE_SPEC.mmf, { epic: flags.epic }, issue);
   const flagName = spec.groupKind === 'map' ? 'map' : spec.groupKind === 'epic' ? 'epic' : null;
   const raw = flagName && flags[flagName]
     ? requireIssue(flags[flagName], `--${flagName}`)
@@ -154,7 +158,9 @@ function assertGroupCaller(ledger, group, spec, caller) {
       Object.values(ledger.lanes).some((l) => l.group_key === g.group_key && l.status !== 'done'),
   );
   if (conflict) {
-    throw new Error(`本线程已持有分组 ${conflict.name}；新任务请用 t3_thread_launch 开独立顶层会话`);
+    const mount = conflict.kind === 'epic' && spec.groupKind === 'fix'
+      ? `属于本 Epic 的缺陷加 --epic ${conflict.key} 挂进原分组由本线程派发；无关的 Fix ` : '新任务';
+    throw new Error(`本线程已持有分组 ${conflict.name}；${mount}请用户另开独立顶层会话执行 autopilot`);
   }
 }
 

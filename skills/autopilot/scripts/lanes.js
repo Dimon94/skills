@@ -26,7 +26,7 @@ const crypto = require('node:crypto');
 const { standardsExemption } = require('../../implement/scripts/implement.js');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { displayWidth, extractIssueKey } = require('../../herdr-autopilot/scripts/layout.js');
-const { configKey, dispatchModel, assertDispatchedModel } = require('./model-routing.js');
+const { configKey, dispatchModel, assertDispatchedModel, assertInheritedRuntime } = require('./model-routing.js');
 
 const { ISSUE_RE } = herdrLedger;
 const MAX_GROUP_COLS = 24;
@@ -57,7 +57,6 @@ const STAGE_SPEC = {
   grill:  { launch: 'top',      groupKind: 'map',  tag: 'Grill',  task: 'design' },
   proto:  { launch: 'top',      groupKind: 'map',  tag: 'Proto',  task: 'design' },
   search: { launch: 'subagent', groupKind: 'map',  tag: 'Search', task: 'research' },
-  epic:   { launch: 'top',      groupKind: 'epic', tag: 'Epic',   task: 'planning' },
   mmf:    { launch: 'top',      groupKind: 'epic', tag: 'MMF',    task: null },
   dev:    { launch: 'subagent', groupKind: 'epic', tag: 'Dev',    task: null },
   merge:  { launch: 'subagent', groupKind: 'epic', tag: 'Merge',  task: 'backend' },
@@ -69,6 +68,8 @@ const STAGE_SPEC = {
 
 function requireStage(raw) {
   const stage = String(raw || '').trim();
+  // dd841/dd850/epic-91：独立 Epic 会话只写一次计划，lane 永远停在 active，白占一个会话。
+  if (stage === 'epic') throw new Error('Epic 规划由总控在本线程直接执行 to-epic，不再起独立 Epic 会话；拆出的 MMF 用 ap plan --stage mmf 派发');
   const spec = STAGE_SPEC[stage];
   if (!spec) throw new Error(`无效 --stage "${stage}"；允许值：<${Object.keys(STAGE_SPEC).join('|')}>`);
   return { stage, spec };
@@ -295,6 +296,7 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
   const plan = ledger.model_plans?.[planId];
   const model_route = registrationRoute(plan, { owner, group, stage, tag, issue });
   assertDispatchedModel(model_route, childSnap);
+  assertInheritedRuntime(ownerSnap, childSnap);
   if (plan.execution?.mode === 'delegate' && !String(childSnap.firstUserText || '').includes(executionPrompt(stage, plan.execution).trim())) {
     throw new Error(`启动消息缺少${EXECUTOR_CONTRACT}（work.${plan.execution.task}）；原样贴入 plan.callback_prompt`);
   }
@@ -977,6 +979,6 @@ module.exports = {
   axisRounds, reviewChain, validateAttestationShape,
   decide, digest, evidenceKey, sameKey, STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_MMF_ALIGN_REPLIES, MAX_MMF_ALIGN_STALLS, ESCALATION_KINDS,
   isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
-  recordHandoff, ackHandoff, readWake, validTimestamp, recordStalledDelivery, topCallbackPrompt, canHandoff,
+  recordHandoff, ackHandoff, HANDOFF_COMMAND, readWake, validTimestamp, recordStalledDelivery, topCallbackPrompt, canHandoff,
   pollLanes, activeOwned, escalationCard, isThreadIdle,
 };

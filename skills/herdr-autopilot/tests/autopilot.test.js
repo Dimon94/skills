@@ -399,7 +399,7 @@ test('DD-741 done preserves dirty trees and retires trees with only shared depen
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=test',
     '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' });
   git(repo, 'init', '-b', 'main');
-  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n__pycache__/\nignored.txt\n');
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n__pycache__/\nignored.txt\ndist/\n.gen/\n');
   git(repo, 'add', '.gitignore');
   git(repo, 'commit', '-m', 'base');
   git(repo, 'worktree', 'add', '-b', 'feature', tree);
@@ -438,6 +438,12 @@ test('DD-741 done preserves dirty trees and retires trees with only shared depen
   const installed = path.join(tree, 'packages/a/node_modules/pkg');
   fs.mkdirSync(installed, { recursive: true });
   fs.writeFileSync(path.join(installed, 'index.js'), 'installed');
+  // DD-974 回放：被忽略的构建产物 .ael/.gen 与 plugin/dist 不应阻塞 done。
+  const builds = ['plugin/dist', '.ael/.gen'].map(rel => path.join(tree, rel));
+  for (const dir of builds) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'out.js'), 'built');
+  }
   const cache = path.join(tree, 'apps/x space/__pycache__');
   fs.mkdirSync(cache);
   fs.writeFileSync(path.join(cache, 'mod.cpython-314.pyc'), 'cache');
@@ -2150,4 +2156,36 @@ test('frontier reads a Wayfinder map: open unclaimed unblocked tickets dispatch,
   assert.deepEqual(output.dispatched.map((t) => [t.issue, t.lane_id]), [['JB-4', 'running']]);
   assert.deepEqual(output.blocked.map((t) => [t.issue, t.blocked_by]), [['JB-3', ['JB-2']]]);
   assert.deepEqual(output.claimed.map((t) => t.issue), ['JB-5']);
+});
+
+test('远端 PR 已合入而本地 main 落后时，inTarget 抓取上游后判定已合入', () => {
+  const { inTarget } = require('../scripts/closeout.js');
+  const { execFileSync } = require('node:child_process');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'intarget-'));
+  const run = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+  const origin = path.join(root, 'origin.git');
+  const local = path.join(root, 'local');
+  const other = path.join(root, 'other');
+  run(root, 'init', '-q', '--bare', '-b', 'main', origin);
+  run(root, 'clone', '-q', origin, local);
+  for (const repo of [local]) {
+    run(repo, 'config', 'user.email', 't@t'); run(repo, 'config', 'user.name', 't');
+  }
+  run(local, 'commit', '-q', '--allow-empty', '-m', 'base');
+  run(local, 'push', '-q', 'origin', 'main');
+  run(local, 'checkout', '-q', '-b', 'feat');
+  run(local, 'commit', '-q', '--allow-empty', '-m', 'work');
+  const tip = run(local, 'rev-parse', 'HEAD');
+  run(local, 'push', '-q', 'origin', 'feat');
+  // DD-974 回放：PR 在 GitHub 合入，本地 main 未快进。
+  run(root, 'clone', '-q', origin, other);
+  run(other, 'config', 'user.email', 't@t'); run(other, 'config', 'user.name', 't');
+  run(other, 'merge', '-q', '--no-ff', '-m', 'Merge PR', 'origin/feat');
+  run(other, 'push', '-q', 'origin', 'main');
+  run(local, 'checkout', '-q', 'main');
+  assert.notEqual(run(local, 'rev-parse', 'main'), run(other, 'rev-parse', 'main'));
+  assert.equal(inTarget(local, tip, 'refs/heads/main'), true);
+  run(local, 'checkout', '-q', 'feat');
+  run(local, 'commit', '-q', '--allow-empty', '-m', 'unmerged');
+  assert.equal(inTarget(local, run(local, 'rev-parse', 'HEAD'), 'refs/heads/main'), false);
 });

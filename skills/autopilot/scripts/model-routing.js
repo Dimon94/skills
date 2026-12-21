@@ -73,7 +73,7 @@ function buildLaunchTarget(key, triple, launch, label = key) {
   const options = { [provider.effortKey]: effort };
   const launch_args = launch === 'top'
     ? { modelSelection: { provider: provider.instance, instanceId: provider.instance, model, options } }
-    : { target: { providerInstanceId: provider.instance, model, options } };
+    : { target: { providerInstanceId: provider.instance, model, options }, runtimeMode: 'inherit' };
   return { model_route: { key, agent, model, effort }, skill_prefix: provider.prefix, launch_args };
 }
 
@@ -93,4 +93,15 @@ function assertDispatchedModel(route, child) {
   if (actual !== expected) throw new Error(`${route.key} 预期 ${expected}，线程读回 ${actual}；请用计划的 launch_args 启动`);
 }
 
-module.exports = { resolveConfiguredRole, readConfiguredCatalog, configKey, dispatchModel, assertDispatchedModel };
+// 子线程权限必须继承总控；收窄模式会在无人值守时停在审批上。
+const RUNTIME_RANK = ['approval-required', 'auto-accept-edits', 'auto', 'full-access'];
+
+function assertInheritedRuntime(owner, child) {
+  const want = RUNTIME_RANK.indexOf(owner.runtimeMode);
+  const got = RUNTIME_RANK.indexOf(child.runtimeMode);
+  if (want < 0 || got < 0 || got < want) {
+    throw new Error(`子线程权限 ${child.runtimeMode || 'Unknown'} 低于总控 ${owner.runtimeMode || 'Unknown'}；用 plan.launch_args 原样启动（runtimeMode: inherit），不要显式降级`);
+  }
+}
+
+module.exports = { assertInheritedRuntime, resolveConfiguredRole, readConfiguredCatalog, configKey, dispatchModel, assertDispatchedModel };

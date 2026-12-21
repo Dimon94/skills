@@ -99,6 +99,7 @@ function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
     showThread: (id) => threads[id] || null,
     activeChildOwners: () => new Set(),
     unsettledThreads: () => new Set(),
+    threadCreator: (id) => threads[id]?.createdBy ?? 'user',
     notifyHuman: (...args) => calls.notifications.push(args),
     syncIssue: (issue, target) => { calls.sync.push([issue, target]); return { issue, target }; },
     childIssues: () => [],
@@ -137,11 +138,11 @@ function topThread(gid, title, extra = {}) {
   const firstUserText = Object.prototype.hasOwnProperty.call(extra, 'firstUserText')
     ? extra.firstUserText
     : `需要父总控 "${owner}" 处理时执行 ap handoff --reason blocked --summary "开发受阻"`;
-  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: null, worktreePath: '/wt/a', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, firstUserText, providerInstanceId: 'claudeAgent', model: 'claude-opus-5-5', ...extra };
+  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: null, worktreePath: '/wt/a', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, firstUserText, providerInstanceId: 'claudeAgent', model: 'claude-opus-5-5', runtimeMode: 'full-access', ...extra };
 }
 
 function subThread(parent, gid, title, extra = {}) {
-  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: parent, worktreePath: '/wt/sub', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, providerInstanceId: 'codex', model: 'gpt-6.2-sol', ...extra };
+  return { status: 'running', updatedAt: new Date().toISOString(), parentThreadId: parent, worktreePath: '/wt/sub', group: gid ? { id: gid } : null, title, pendingRequestCount: 0, providerInstanceId: 'codex', model: 'gpt-6.2-sol', runtimeMode: 'full-access', ...extra };
 }
 
 function approveSpecSignoff(h, laneId = 'm2') {
@@ -444,6 +445,7 @@ test('Spec 会话派测试与跨 Harness 开发时使用各自配置，拒绝继
   const testing = plan('test', 'DD-785');
   assert.deepEqual(testing.launch_args, {
     target: { providerInstanceId: 'codex', model: 'gpt-6.2-sol', options: { reasoningEffort: 'low' } },
+    runtimeMode: 'inherit',
   });
   const dev = plan('dev', 'DD-786', '--task', 'backend');
   const register = () => h.runAs('mmf-2', 'register', '--plan-id', dev.plan_id, '--id', 'dd-786', '--task-id', 't2', '--child', 'dev',
@@ -451,7 +453,10 @@ test('Spec 会话派测试与跨 Harness 开发时使用各自配置，拒绝继
   h.threads.dev = subThread('mmf-2', mmf.group.id, dev.title, { providerInstanceId: 'claudeAgent', model: 'claude-opus-5-5' });
   assert.throws(register, /work\.backend.*claudeAgent\/claude-opus-5-5/);
   assert.deepEqual(h.calls.sync, [['DD-778', 'started']]);
-  Object.assign(h.threads.dev, { providerInstanceId: 'codex', model: 'gpt-6.2-sol' });
+  // DD-974 回放：总控 full-access，委派时显式传 runtimeMode: auto。
+  Object.assign(h.threads.dev, { providerInstanceId: 'codex', model: 'gpt-6.2-sol', runtimeMode: 'auto' });
+  assert.throws(register, /子线程权限 auto 低于总控 full-access/);
+  h.threads.dev.runtimeMode = 'full-access';
   h.deps.resolveRole = () => { throw new Error('登记不得重选已启动线程的模型'); };
   assert.equal(register().output.model_route.key, 'work.backend');
 });
@@ -466,7 +471,7 @@ test('同票审查双轴各自冻结模型；临时跨 Harness task 使用同一
   const spec = plan('spec');
   const selection = h.run('model', '--launch', 'subagent', ...review, '--axis', 'spec').output;
   assert.deepEqual(selection.launch_args, {
-    target: { providerInstanceId: 'antigravity', model: 'gemini-4-neon', options: { thought_level: 'medium' } },
+    target: { providerInstanceId: 'antigravity', model: 'gemini-4-neon', options: { thought_level: 'medium' } }, runtimeMode: 'inherit',
   });
   assert.deepEqual(spec.launch_args, selection.launch_args);
   h.threads.review = subThread('mmf-2', mmf.group.id, standards.title, { providerInstanceId: 'claudeAgent', model: 'claude-sonnet-5-5' });
@@ -482,18 +487,18 @@ test('ap catalog 与 ap model 返回工作目录与映射后的 fallbacks，非�
 
   const sel = h.run('model', '--launch', 'subagent', '--task', 'implement').output;
   assert.deepEqual(sel.launch_args, {
-    target: { providerInstanceId: 'antigravity', model: 'gemini-4-hydrogen', options: { thought_level: 'high' } },
+    target: { providerInstanceId: 'antigravity', model: 'gemini-4-hydrogen', options: { thought_level: 'high' } }, runtimeMode: 'inherit',
   });
   assert.deepEqual(sel.fallbacks, [
     {
       model_route: { key: 'work.implement', agent: 'codex', model: 'gpt-6.2-sol', effort: 'low' },
       skill_prefix: '$',
-      launch_args: { target: { providerInstanceId: 'codex', model: 'gpt-6.2-sol', options: { reasoningEffort: 'low' } } },
+      launch_args: { target: { providerInstanceId: 'codex', model: 'gpt-6.2-sol', options: { reasoningEffort: 'low' } }, runtimeMode: 'inherit' },
     },
     {
       model_route: { key: 'work.implement', agent: 'claude', model: 'claude-sonnet-5-5', effort: 'medium' },
       skill_prefix: '/',
-      launch_args: { target: { providerInstanceId: 'claudeAgent', model: 'claude-sonnet-5-5', options: { effort: 'medium' } } },
+      launch_args: { target: { providerInstanceId: 'claudeAgent', model: 'claude-sonnet-5-5', options: { effort: 'medium' } }, runtimeMode: 'inherit' },
     },
   ]);
 
@@ -700,7 +705,8 @@ test('DD-911 顶层 lane 收口后要求 settle，会话被重新激活时巡检
   h.run('register', '--plan-id', plan.plan_id, '--id', 'fix', '--task-id', 't1',
     '--child', 'fix', '--issue', 'DD-911', '--stage', 'fix', '--repo', '/repo', '--base', 'main');
   const settle = { tool: 't3_thread_organize', action: 'settle', threadId: 'fix' };
-  assert.deepEqual(h.run('set-stage', '--id', 'fix', '--stage', 'done').output.thread_actions, [settle]);
+  const ownerSettle = { ...settle, threadId: EPIC_OWNER };
+  assert.deepEqual(h.run('set-stage', '--id', 'fix', '--stage', 'done').output.thread_actions, [settle, ownerSettle]);
 
   const root = path.dirname(h.ledger);
   fs.mkdirSync(path.join(root, 'userdata'));
@@ -2770,4 +2776,19 @@ test('未配置 executor 时 MMF 自己执行，保留 breakeven 判断', () => 
   assert.deepEqual(plan.execution, { mode: 'direct' });
   assert.doesNotMatch(plan.callback_prompt, /执行转发合同/);
   assert.match(plan.callback_prompt, /只有 plan\.json 的 breakeven/);
+});
+
+test('被 agent 派出却未登记的线程不能再 plan 顶层 Fix，杜绝一票两会话（DD-976 回放）', () => {
+  const h = harness();
+  const plan = () => h.runAs('coord-976', 'plan', '--stage', 'fix', '--issue', 'DD-976', '--task', 'backend', '--label', '桌面兼容', '--group-label', '部署桌面');
+  h.threads['coord-976'] = { ...topThread(null, 'DD-976', { firstUserText: '按 bug-fix 流程处理 DD-976，先执行 plan --stage fix 登记' }), createdBy: 'agent' };
+  assert.throws(plan, /未登记为 lane.*直接在本线程完成工作/);
+  h.threads['coord-976'].createdBy = 'user';
+  assert.equal(plan().output.stage, 'fix');
+});
+
+test('Epic 规划不再起独立会话：plan --stage epic 指回总控本线程（epic-91 回放）', () => {
+  const h = harness();
+  assert.throws(() => h.run('plan', '--stage', 'epic', '--issue', '#91', '--label', '搜索进攻', '--group-label', '搜索进攻'),
+    /总控在本线程直接执行 to-epic/);
 });

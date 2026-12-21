@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 
 function canonicalPath(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -43,6 +43,17 @@ function git(repo, ...args) {
   }).trimEnd();
 }
 
+// 远端 PR 合入后本地目标分支常落后；本地不含时抓一次上游再判定，避免人工快进 main 才能收口。
+function inTarget(repo, sha, target) {
+  const contains = ref => spawnSync('git', ['-C', repo, 'merge-base', '--is-ancestor', sha, ref]).status === 0;
+  if (contains(target)) return true;
+  const upstream = spawnSync('git', ['-C', repo, 'for-each-ref', '--format=%(upstream:remotename) %(upstream)', target], { encoding: 'utf8' })
+    .stdout.trim().split(' ');
+  if (upstream.length !== 2 || !upstream[1]) return false;
+  spawnSync('git', ['-C', repo, 'fetch', '--quiet', upstream[0]], { timeout: 60_000 });
+  return contains(upstream[1]);
+}
+
 function trees(repo) {
   return git(repo, 'worktree', 'list', '--porcelain', '-z').split('\0\0').filter(Boolean).map(row => {
     const fields = row.split('\0');
@@ -74,6 +85,9 @@ function isDependency(repo, rel, artifact) {
     path.resolve(path.dirname(artifact), fs.readlinkSync(artifact)) === path.join(repo, rel);
 }
 
+// 被 .gitignore 覆盖且位于这些目录下的条目是可重建的构建产物；其余忽略文件（如 .env）仍阻塞回收。
+const REBUILT_DIRS = new Set(['dist', 'build', '.gen', '.next', '.turbo', '.cache', 'coverage']);
+
 // L4/L6：先判定整棵树，再清理 Git 报出的工作树产物。保留已跟踪文件与主工作树链接目标。
 function removableArtifacts(repo, tree) {
   const status = git(tree, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching');
@@ -81,7 +95,9 @@ function removableArtifacts(repo, tree) {
     if (entry.startsWith('?? ') || entry.startsWith('!! ')) {
       const rel = entry.slice(3).replace(/\/$/, '');
       const artifact = path.join(tree, rel);
-      if (rel.split('/').includes('__pycache__') || isDependency(repo, rel, artifact)) {
+      const segments = rel.split('/');
+      const rebuilt = entry.startsWith('!! ') && segments.some(name => REBUILT_DIRS.has(name));
+      if (segments.includes('__pycache__') || rebuilt || isDependency(repo, rel, artifact)) {
         return artifact;
       }
     }
@@ -102,7 +118,7 @@ function retireTree(tree, checkpoint) {
     .split('\n').find(line => line.endsWith(' ' + ref))?.split(' ')[0];
   if (!tip && tree.tip && !entry) return;
   if (!tip || (tree.tip && tree.tip !== tip)) throw new Error('任务分支已变化');
-  git(repo, 'merge-base', '--is-ancestor', tip, target);
+  if (!inTarget(repo, tip, target)) throw new Error(`merge-base：${tip.slice(0, 12)} 未进入 ${target} 或其上游`);
   if (entry) {
     const artifacts = removableArtifacts(repo, path);
     if (!tree.tip) {
@@ -169,4 +185,4 @@ function closeout(lane, session, runner, checkpoint, keepTree = null, core = nul
   return { refreshed: second.refreshed || first.refreshed };
 }
 
-module.exports = { ownedTree, retireTree, closeout, canonicalPath, refreshTerminalId };
+module.exports = { inTarget, ownedTree, retireTree, closeout, canonicalPath, refreshTerminalId };

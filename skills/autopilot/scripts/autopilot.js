@@ -30,7 +30,7 @@ const path = require('node:path');
 const { execFile, execFileSync, spawnSync } = require('node:child_process');
 const { promisify } = require('node:util');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
-const { ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeout.js');
+const { inTarget, ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeout.js');
 const { syncIssueState, readMapFrontier, readChildIssues, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
 const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv, notifyHuman } = require('../../herdr-autopilot/scripts/watch.js');
 const { assertFeedbackConfirmed } = require('../../spec-preview/feedback.mjs');
@@ -180,7 +180,7 @@ function defaultDeps() {
     readIssue: dispatch.readIssue, parentOf: (issue, transport) => dispatch.readIssue(issue, transport).parent,
     issueState: dispatch.issueState,
     ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
-    isThreadBusy: defaultIsThreadBusy, activeChildOwners: defaultActiveChildOwners, unsettledThreads: defaultUnsettledThreads, notifyHuman,
+    isThreadBusy: defaultIsThreadBusy, activeChildOwners: defaultActiveChildOwners, unsettledThreads: defaultUnsettledThreads, threadCreator: defaultThreadCreator, notifyHuman,
   };
 }
 
@@ -248,9 +248,31 @@ function executionFor(task, env, deps) {
   return entry.executor ? { mode: 'delegate', task: entry.executor } : { mode: 'direct' };
 }
 
+// DD-952/953/954/976：父总控手写派发一个未登记的顶层线程，该线程再 plan 一次就成了新总控，
+// 又起一个同票会话，一张票两套会话。被 agent 派出却不带回报合同的线程只能自己干活，不能再当总控。
+function assertNotNestedDispatch(ledger, owner, env, deps) {
+  if (Object.values(ledger.lanes).some(lane => lane.thread_id === owner)) return;
+  if (deps.threadCreator(owner, env) !== 'agent') return;
+  const snap = deps.showThread(owner, env, 1, true);
+  if (String(snap?.firstUserText || '').includes(lanes.HANDOFF_COMMAND)) return;
+  throw new Error('本线程由其他 agent 派出且未登记为 lane；不要再 plan 顶层会话或另起同票会话，直接在本线程完成工作并把结果交回派发方。' +
+    '派发方应先 ap plan，再用 plan.callback_prompt 启动并 ap register。');
+}
+
+function defaultThreadCreator(threadId, env) {
+  const db = openT3State(env);
+  try {
+    return db.prepare(`SELECT json_extract(payload_json, '$.createdBy') AS createdBy
+      FROM orchestration_v2_projection_threads WHERE thread_id = ?`).get(threadId)?.createdBy ?? null;
+  } finally {
+    db.close();
+  }
+}
+
 function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
   assertNotReconciled(ledger, flags, owner);
+  if (lanes.STAGE_SPEC[flags.stage]?.launch === 'top') assertNotNestedDispatch(ledger, owner, env, deps);
   const mmfExec = ['dev', 'repair'].includes(flags.stage) && activeMmf(ledger, owner)?.execution;
   if (mmfExec?.mode === 'delegate' && flags.task !== mmfExec.task) {
     throw new Error(`MMF 配置了执行转发 work.${mmfExec.task}；开发与修复切片必须用 --task ${mmfExec.task}`);
@@ -373,7 +395,7 @@ function gitHead(tree) {
 
 function landed(tree, head) {
   return /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(head) && tree.target.startsWith('refs/heads/') &&
-    spawnSync('git', ['-C', tree.repo, 'merge-base', '--is-ancestor', head, tree.target]).status === 0;
+    inTarget(tree.repo, head, tree.target);
 }
 
 // 返回第一个能证明分支合入过目标的提交：当前 head 的分支段（first-parent 链在汇入目标主线之前那段）
@@ -795,7 +817,11 @@ function mmfStage(ledger, lane, target, flags, env, deps, checkpoint) {
 function setStage(ledger, flags, env, deps, checkpoint) {
   const result = changeStage(ledger, flags, env, deps, checkpoint);
   const lane = ledger.lanes[flags.id];
-  return lane.status === 'done' && lane.launch === 'top' ? { ...result, thread_actions: [settleAction(lane)] } : result;
+  if (lane.status !== 'done' || lane.launch !== 'top') return result;
+  // DD-974/DD-976：Fix 总控只为这一张票存在；最后一条 lane 收口时总控一并标记已搞定，不再等人提醒。
+  const ownerDone = lane.group_key.startsWith('fix:') && lanes.activeOwned(ledger, lane.owner_thread).length === 0;
+  const actions = [settleAction(lane), ...(ownerDone ? [settleAction({ thread_id: lane.owner_thread })] : [])];
+  return { ...result, thread_actions: actions };
 }
 
 function changeStage(ledger, flags, env, deps, checkpoint) {

@@ -2844,3 +2844,19 @@ test('Epic 规划不再起独立会话：plan --stage epic 指回总控本线程
   assert.throws(() => h.run('plan', '--stage', 'epic', '--issue', '#91', '--label', '搜索进攻', '--group-label', '搜索进攻'),
     /总控在本线程直接执行 to-epic/);
 });
+
+test('reads Refresh state from the home declared by the CLI shim when no home env is set', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-home-'));
+  t.after(() => fs.rmSync(home, { recursive: true }));
+  fs.mkdirSync(path.join(home, 'bin'));
+  fs.mkdirSync(path.join(home, 'userdata'));
+  const cli = path.join(home, 'bin', 'refresh');
+  fs.writeFileSync(cli, `#!/bin/sh\nexport T3CODE_CLI_PATH='${cli}'\nhome='${home}'\nexport T3CODE_HOME="\${T3CODE_HOME:-$home}"\n`);
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'));
+  t.after(() => db.close());
+  db.exec('CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT, archived_at TEXT, deleted_at TEXT)');
+  db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?,?,NULL,NULL)')
+    .run('fix', JSON.stringify({ settledOverride: null, settledAt: null, unsettledAt: '2026-12-16T16:44:57.954Z' }));
+  assert.deepEqual([...defaultDeps().unsettledThreads(['fix'], { T3CODE_CLI_PATH: cli })], ['fix']);
+});

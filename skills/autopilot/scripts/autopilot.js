@@ -70,9 +70,14 @@ function defaultLedgerPath() {
   return path.join(os.homedir(), '.config', 'autopilot', 'ledger.json');
 }
 
+function shimHome(cliPath) {
+  if (!cliPath || !fs.existsSync(cliPath)) return undefined;
+  return fs.readFileSync(cliPath, 'utf8').match(/^home='([^']*)'$/m)?.[1];
+}
+
 function openT3State(env) {
   const { DatabaseSync } = require('node:sqlite');
-  const home = env.REFRESH_HOME || env.T3CODE_HOME || path.join(os.homedir(), '.t3');
+  const home = env.REFRESH_HOME || env.T3CODE_HOME || shimHome(env.T3CODE_CLI_PATH) || path.join(os.homedir(), '.t3');
   return new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'), { readOnly: true });
 }
 

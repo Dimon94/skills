@@ -93,7 +93,7 @@ function evidence(h, { issue = 'DD-850', tickets = [issue], head = HEAD, reviewT
 
 function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
   const ledger = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 't3ap-')), 'ledger.json');
-  const calls = { sync: [], retire: [], sentinelEnsure: [], sentinelRetire: [], notifications: [] };
+  const calls = { sync: [], retire: [], sentinelEnsure: [], sentinelRetire: [], notifications: [], closeout: [] };
   let sentinelAlive = false;
   const deps = {
     showThread: (id) => threads[id] || null,
@@ -103,6 +103,7 @@ function harness(threads = {}, owner = EPIC_OWNER, overrides = {}) {
     notifyHuman: (...args) => calls.notifications.push(args),
     syncIssue: (issue, target) => { calls.sync.push([issue, target]); return { issue, target }; },
     childIssues: () => [],
+    closeoutTree: (root) => { calls.closeout.push(root); return { root, closed: false, pending: ['open-child'] }; },
     gitHead: () => ({ head: HEAD, branch: 'feat/delivery' }),
     requiredChecks: () => [],
     landed: () => true,
@@ -1062,6 +1063,37 @@ test('S5 分诊确认序号 2，重放序号 1 保持静默且水位不回退', 
   assert.equal(stale.wake.acked_seq, 2);
   assert.equal(stale.wake.pending_handoff, null);
   assert.equal(pollLanes(persisted, EPIC_OWNER, { 'mmf-2': h.threads['mmf-2'] }).status, 'quiet');
+});
+
+test('DD-974 Epic 最后一个 MMF 收口：自动归档 MMF 与 Epic 票树并 settle 总控，归档失败落账后可重跑', () => {
+  const h = harness();
+  const mmf = planAndRegisterMmf(h, { extra: { status: 'waiting' } });
+  const preview = 'http://127.0.0.1:4321/spec';
+  h.runAs('mmf-2', 'handoff', '--reason', 'mmf_signoff', '--summary', '预览已就绪', '--preview', preview);
+  h.run('escalate', '--id', 'm2', '--kind', 'mmf_signoff', '--preview', preview, '--no-proxy-decisions', '--reason', '终审');
+  h.run('resolve', '--id', 'm2');
+  dispatchUnsplit(h, mmf, 'DD-778', 'mmf-2');
+  const e = evidence(h, { issue: 'DD-778' });
+  e.submit();
+  e.approve();
+  e.confirm();
+  h.runAs('mmf-2', 'handoff', '--reason', 'done', '--summary', '已合入');
+  let fail = true;
+  h.deps.closeoutTree = (root) => {
+    h.calls.closeout.push(root);
+    if (fail) throw new Error('credential_unavailable');
+    return { root, closed: true, pending: [], archived: [root], skipped: [] };
+  };
+  assert.throws(() => e.close(), /m2 票树归档失败：credential_unavailable；修好后重跑 ap set-stage --id m2 --stage done/);
+  assert.deepEqual(h.run('list').output.lanes.find(l => l.id === 'm2').closeout, [{ error: 'credential_unavailable' }]);
+  fail = false;
+  const done = e.close();
+  assert.deepEqual(h.calls.closeout.slice(-2), ['DD-778', 'DD-725']);
+  assert.deepEqual(done.thread_actions, [
+    { tool: 't3_thread_organize', action: 'settle', threadId: 'mmf-2' },
+    { tool: 't3_thread_organize', action: 'settle', threadId: EPIC_OWNER },
+  ]);
+  assert.equal(done.closeout.at(-1).root, 'DD-725');
 });
 
 test('S6 分诊、终审待办、重复巡检、解除与收口只有首次升级通知', () => {

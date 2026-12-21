@@ -32,6 +32,7 @@ const { promisify } = require('node:util');
 const herdrLedger = require('../../herdr-autopilot/scripts/ledger.js');
 const { inTarget, ownedTree, retireTree } = require('../../herdr-autopilot/scripts/closeout.js');
 const { syncIssueState, readMapFrontier, readChildIssues, parseIssueRef } = require('../../herdr-autopilot/scripts/issue-sync.js');
+const { closeoutTree } = require('../../herdr-autopilot/scripts/issue-archive.js');
 const { ensureSentinel, sentinelRegistered, retireSentinel, runSentinel, lockedPoll, logSentinelSignals, t3WakeEnv, notifyHuman } = require('../../herdr-autopilot/scripts/watch.js');
 const { assertFeedbackConfirmed } = require('../../spec-preview/feedback.mjs');
 const { approvalState } = require('../../smyw/scripts/approval.mjs');
@@ -174,7 +175,7 @@ const settleAction = lane => ({ tool: 't3_thread_organize', action: 'settle', th
 
 function defaultDeps() {
   return {
-    showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues,
+    showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues, closeoutTree,
     resolveRole: resolveConfiguredRole, readCatalog: readConfiguredCatalog, ownedTree, retireTree,
     verdict: collectVerdict, specChain: dispatch.collectSpecChain, aelCloseout: collectAelCloseout, gitHead, landed, merged, specDigest, requiredChecks: collectRequiredChecks,
     readIssue: dispatch.readIssue, parentOf: (issue, transport) => dispatch.readIssue(issue, transport).parent,
@@ -818,10 +819,29 @@ function setStage(ledger, flags, env, deps, checkpoint) {
   const result = changeStage(ledger, flags, env, deps, checkpoint);
   const lane = ledger.lanes[flags.id];
   if (lane.status !== 'done' || lane.launch !== 'top') return result;
-  // DD-974/DD-976：Fix 总控只为这一张票存在；最后一条 lane 收口时总控一并标记已搞定，不再等人提醒。
-  const ownerDone = lane.group_key.startsWith('fix:') && lanes.activeOwned(ledger, lane.owner_thread).length === 0;
+  const ownerIdle = lanes.activeOwned(ledger, lane.owner_thread).length === 0;
+  const closeout = closeHierarchy(ledger, lane, ownerIdle, deps, checkpoint);
+  // DD-974/DD-976：Fix 总控只为这一张票存在；Epic 总控在整棵票树归档后完成。最后一条 lane 收口时一并 settle。
+  const ownerDone = ownerIdle && (lane.group_key.startsWith('fix:') || closeout.at(-1)?.closed === true);
   const actions = [settleAction(lane), ...(ownerDone ? [settleAction({ thread_id: lane.owner_thread })] : [])];
-  return { ...result, thread_actions: actions };
+  return { ...result, thread_actions: actions, ...(closeout.length && { closeout }) };
+}
+
+// DD-974：Epic Closeout 原是 SKILL.md 手工步骤，两次靠人提醒批量归档。lane 自己的票树先收，
+// 总控空闲时再收整个分组根票；后代未全终态则只报 pending。失败落账后抛错，重跑 set-stage done 续做。
+function closeHierarchy(ledger, lane, ownerIdle, deps, checkpoint) {
+  const group = ledger.groups?.[lane.group_key];
+  if (lane.kept?.issue || lane.delivery?.kept?.issue || !['epic', 'fix'].includes(group?.kind)) return [];
+  const own = extractIssueKey(lanes.isMmf(lane) ? lane.dispatch?.spec || lane.issue : lane.issue);
+  const roots = [own, ...(ownerIdle && group.key !== own ? [group.key] : [])];
+  try {
+    lane.closeout = roots.map(root => deps.closeoutTree(root));
+  } catch (err) {
+    lane.closeout = [{ error: err.message }];
+    checkpoint();
+    throw new Error(`${lane.id} 票树归档失败：${err.message}；修好后重跑 ap set-stage --id ${lane.id} --stage done`);
+  }
+  return lane.closeout;
 }
 
 function changeStage(ledger, flags, env, deps, checkpoint) {

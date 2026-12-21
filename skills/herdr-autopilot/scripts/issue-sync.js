@@ -244,11 +244,11 @@ const MAP_LABEL = 'wayfinder:map';
 const isClosed = (statusType) => TERMINAL_TYPES.has(statusType);
 const ticketType = (labels) => (labels || []).find((l) => l.startsWith('wayfinder:'))?.slice('wayfinder:'.length) || null;
 
-function listChildren(callLinear, parentId) {
+function listChildren(callLinear, parentId, extra = {}) {
   const children = [];
   let cursor;
   do {
-    const page = callLinear('list_issues', { parentId, limit: 250, ...(cursor ? { cursor } : {}) });
+    const page = callLinear('list_issues', { parentId, limit: 250, ...extra, ...(cursor ? { cursor } : {}) });
     if (!Array.isArray(page.issues) || (page.hasNextPage && (!page.cursor || page.cursor === cursor))) {
       throw new Error(`Linear 父项 ${parentId} 的子票页不完整`);
     }
@@ -303,7 +303,10 @@ function readMapFrontier(rawMap, opts = {}) {
 }
 
 module.exports = {
+  TERMINAL_TYPES,
   VALID_TARGETS,
+  defaultLinearCaller,
+  listChildren,
   parseIssueRef,
   planLinearTransition,
   readMapFrontier,

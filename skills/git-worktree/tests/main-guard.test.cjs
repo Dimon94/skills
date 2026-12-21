@@ -93,6 +93,28 @@ test("PreToolUse 放行 Linked Worktree 写入与主树只读/快进/worktree.sh
   }
 });
 
+test("git 门禁跟随 cd 与 shell 变量判定目标树，heredoc 正文不当命令（2026-12-21 误拦回放）", () => {
+  const { main, wt } = makeFixture();
+  const bash = (cwd, command) => runGuard({ hook_event_name: "PreToolUse", cwd, tool_name: "Bash", tool_input: { command } });
+  const allow = [
+    `cd ${wt} && git add a.txt && git commit -q -F - <<'EOF'\nfix: msg\n\nbody line\nEOF\ngit log --oneline -1`,
+    `cd "${wt}" && git fetch -q origin; git add a.txt`,
+    `W=${wt}; git -C $W add a.txt && git -C "$W" commit -m ok && git -C \${W} log -1`,
+    `export W=${wt} && cd $W && git add a.txt`,
+    `cat >> ${wt}/t.js <<'EOF'\nfoo && git add a.txt\nEOF`,
+  ];
+  for (const command of allow) assert.equal(bash(main, command).status, 0, `expected allow: ${command}`);
+
+  const deny = [
+    `cd ${wt} && cd ${main} && git add a.txt`,
+    `W=${main}; git -C $W commit -m bad`,
+    `cd ${wt}/missing; git add a.txt`,
+    `git -C $UNSET add a.txt`,
+  ];
+  for (const command of deny) assert.equal(bash(main, command).status, 2, `expected deny: ${command}`);
+  assert.equal(bash(wt, `cd ${main} && git commit -m bad`).status, 2);
+});
+
 test("Codex PreToolUse 阻断主工作树 apply_patch 并放行 Linked Worktree apply_patch", () => {
   const { main, wt } = makeFixture();
   const patchMain = [

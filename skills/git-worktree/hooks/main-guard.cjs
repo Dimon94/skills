@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { extractPatchTargets, extractWriteTargets } = require("../../test-discipline/hooks/core.cjs");
@@ -9,6 +10,7 @@ const { extractPatchTargets, extractWriteTargets } = require("../../test-discipl
  * IN: stdin 为 Claude/Codex PreToolUse JSON（tool_name、tool_input、cwd）；Pi 经 evaluateToolCall 复用同一核心。
  * OUT: 命中主工作树 main/master 的源码写入、apply_patch、变异 git 命令或裸 git worktree add 时，输出 permissionDecision=deny 并退出码 2；其余放行并退出码 0。
  * INVARIANT: 写入目标与补丁路径解析复用 repo://skills/test-discipline/hooks/core.cjs 的 extractWriteTargets / extractPatchTargets。
+ * INVARIANT: git 目标树按 cd、shell 变量与 -C 逐段推演，heredoc 正文不当命令；cd 到不存在目录不改变目标，未知变量按字面解析。
  * INVARIANT: 放行 linked worktree 写入、/tmp 与 /dev/null 重定向、worktree.sh、只读查询与 git merge --ff-only / fetch / pull --ff-only。
  * FAIL: stdin 非法或非 Git 仓库时静默放行，不阻断无关工具；主树判定只看实时 git common-dir 与 HEAD 分支。
  * TEST: repo://skills/git-worktree/tests/main-guard.test.cjs
@@ -73,21 +75,55 @@ function stripQuotes(token) {
   return token;
 }
 
+function stripHeredocBodies(command) {
+  const kept = [];
+  let terminator = null;
+  for (const line of command.split("\n")) {
+    if (terminator) {
+      if (line.trim() === terminator) terminator = null;
+      continue;
+    }
+    kept.push(line);
+    const opener = line.match(/<<-?\s*(['"]?)([A-Za-z_]\w*)\1/);
+    if (opener) terminator = opener[2];
+  }
+  return kept.join("\n");
+}
+
+function expandWord(token, vars) {
+  return stripQuotes(token)
+    .replace(/^~(?=\/|$)/, os.homedir())
+    .replace(/\$\{(\w+)\}|\$(\w+)/g, (raw, braced, bare) => vars[braced || bare] ?? process.env[braced || bare] ?? raw);
+}
+
 function gitCommandViolation(command, cwd) {
-  for (const segment of splitSegments(command)) {
+  const vars = {};
+  let dir = cwd;
+  for (const segment of splitSegments(stripHeredocBodies(command))) {
     if (WORKTREE_SCRIPT.test(segment)) continue;
     const tokens = segment.trim().split(/\s+/);
+    if (tokens[0] === "export") tokens.shift();
+    const assign = tokens.length === 1 && tokens[0].match(/^([A-Za-z_]\w*)=(.*)$/);
+    if (assign) {
+      vars[assign[1]] = expandWord(assign[2], vars);
+      continue;
+    }
+    if (tokens[0] === "cd" && tokens[1]) {
+      const next = path.resolve(dir, expandWord(tokens[1], vars));
+      if (fs.existsSync(next)) dir = next;
+      continue;
+    }
     if (tokens[0] !== "git") continue;
-    let targetDir = cwd;
+    let targetDir = dir;
     let idx = 1;
     while (idx < tokens.length && tokens[idx].startsWith("-")) {
       if (tokens[idx] === "-C" && tokens[idx + 1]) {
-        targetDir = path.resolve(cwd, stripQuotes(tokens[idx + 1]));
+        targetDir = path.resolve(dir, expandWord(tokens[idx + 1], vars));
         idx += 2;
         continue;
       }
       if (tokens[idx].startsWith("-C") && tokens[idx].length > 2) {
-        targetDir = path.resolve(cwd, stripQuotes(tokens[idx].slice(2)));
+        targetDir = path.resolve(dir, expandWord(tokens[idx].slice(2), vars));
         idx += 1;
         continue;
       }

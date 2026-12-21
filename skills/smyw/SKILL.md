@@ -26,6 +26,16 @@ node <skill_dir>/scripts/serve.mjs <prototype-dir|statechart-dir|decisions.tsv|p
 
 `--daemon` reuses a running server only when its `codeVersion` matches the smyw code on disk; after an smyw upgrade the next `--daemon` call replaces the stale process on the same port, so open review URLs stay valid. Approval files carry a `smyw-binding` digest of the reviewed bytes (format owned by `scripts/approval.mjs`); files without one, or bound to other bytes, read as unapproved and the page asks the user to confirm again.
 
+## Visual Delivery in Chat (Close-Up Crops)
+
+Every `smyw` delivery includes **close-up crops** embedded inline in the chat reply alongside the live review URL:
+
+1. **Frame one key region or state per shot**: Capture each primary section, key component, changed area, and interactive `panels[]` overlay/state individually using element-level or tight viewport captures at legible 1:1 scale (render pure SUT with `[data-smyw-chrome]` hidden). Deliver multiple labeled close-up crops rather than a single full-page or zoomed-out canvas screenshot.
+2. **Store outside the repo and embed inline**: Save PNGs to a scratch/temp path outside the project tree, then embed every crop directly in the reply (Markdown `![<region or state>](/abs/path/to/crop.png)`, or the host's file-send tool) captioned with what it shows.
+3. **Fail explicitly when capture is unavailable**: If no headless browser or screenshot tool exists in the environment, state that plainly instead of omitting the crops silently.
+
+Done when: every key section, changed area, and declared panel/state of the prototype has its own legible **close-up crop** embedded inline in the chat reply alongside the live review URL (or the missing capture capability is explicitly reported).
+
 ## Interactive Prototype Views and Controls
 
 In `prototype` mode, keep **Canvas vs. Controls Separation**: the design canvas renders only the pure product UI (SUT) and real **Wireflow** triggers, while stress tests, accessibility toggles, and lifecycle drills (**Preview Chrome** / **Fixture State**) move out of the artboard into `smyw`'s host Controls bar.
@@ -89,7 +99,7 @@ In `prototype` mode, keep **Canvas vs. Controls Separation**: the design canvas 
   - `panels[].fromSelector` pointing inside `[data-smyw-chrome]` fails closed—Wireflow connects real product controls (SUT) only; move stress-test/drill controls into `smyw-controls`.
   - Single-artboard HTML containing hidden overlays (`role="dialog"`, `<dialog>`, or hidden `.modal`/`.drawer`/`.popover`/`.roster`) or un-exposed multi-state switchers fails unless expanded via `smyw-views` / `smyw-controls` or opted out via `<meta name="smyw-single-view" content="true">`.
   - Flat-dumping `>= 4` non-variant top-level views with `0` `panels[]`, missing `fromSelector`/`triggerLabel`/`afterAction`-or-`query`, dangling/cyclic `parent`, or `param`/`query` without reading `URLSearchParams`/`location.search` all fail closed.
-- Done when: `--check` exits `0`, the canvas shows pure product design with labeled Wireflow connectors, and stress-test/drill controls run from the `smyw` host Controls bar.
+- Done when: `--check` exits `0`, the canvas shows pure product design with labeled Wireflow connectors, stress-test/drill controls run from the `smyw` host Controls bar, and **close-up crops** are delivered in chat per `Visual Delivery in Chat (Close-Up Crops)`.
 
 ## Same-Origin Reverse Proxy Workflow (`plan` Compatibility Mode)
 
@@ -110,7 +120,7 @@ In `prototype` mode, keep **Canvas vs. Controls Separation**: the design canvas 
    ```bash
    node <skill_dir>/scripts/serve.mjs .smyw/<feature>/plan.json --target http://localhost:3000 --daemon --open
    ```
-   - Done when: the command exits `0` and prints a live-probed review URL `http://127.0.0.1:<port>/__smyw/`; send that URL to the user.
+   - Done when: the command exits `0` and prints a live-probed review URL `http://127.0.0.1:<port>/__smyw/`; send that URL with **close-up crops** in chat per `Visual Delivery in Chat (Close-Up Crops)`.
 4. **Handle current-version feedback**:
    - Ask the user to click "Copy Markdown" in Feedback & Decisions and paste it back into the session (or download and send `.md`). Exports include current-version annotations and structured canvas edits (`smyw-edit@1`).
    - Apply feedback by updating `patches/<page>.js` and `plan.json`, incrementing `version`, and re-running `--check`. The page hot-reloads while preserving per-version annotations. Answer same-version questions directly in chat.

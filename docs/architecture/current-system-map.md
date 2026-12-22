@@ -65,6 +65,7 @@ A02/A03 的安装目标为 `~/.agents/skills/{bdd,delegate-ticket}` 和 `~/.clau
 | skills/how | 代码机制讲解与子系统走读（本仓自有，改写自上游，出处见 sync-upstream-skills/references/adapted-sources.md） | 不拥有动机溯源 | SKILL.md + references/ | 无 | `node scripts/check-skills.js`与人工审查 |
 | skills/no-comments | dimon-mode 开发全程或单独调用时的注释清理、必要例外与范围内根因修复（本仓自有，改写自 pstack，出处同上） | 不拥有范围外重构、提交或发布 | SKILL.md + references/comment-sicko.md + agents/openai.yaml | how、why；宿主子 agent（可用时） | `node scripts/check-skills.js` + 隔离案例前向验证 |
 | skills/in-your-own-words | 显式调用时复述用户目标与问题（本仓自有，改写自 pstack，出处同上） | 不拥有实现或文件修改 | SKILL.md + agents/openai.yaml | 无 | `node scripts/check-skills.js` + 隔离案例前向验证 |
+| skills/bro | 显式调用时补上下文并用人话更短重讲上一条回复（本仓自有，合并自 pstack `bro` 与 mattpocock `wait-what`，出处同上） | 不拥有实现、文件修改或继续执行 | SKILL.md + agents/openai.yaml | 无 | `node scripts/check-skills.js` |
 | skills/teach | 显式调用的教学工作区：学习目标、资源、课、参考资料、学习记录；课件自带课程反馈组件（首次作答定结果、错题与补充生成可复制提示词），并处理粘贴回来的课程反馈（本仓自有，取代上游 mattpocock teach，出处同上） | 不拥有工作区内容的持久副本、课程发布 | SKILL.md + assets/lesson-feedback.js + references/ + agents/openai.yaml | 无 | `node scripts/check-skills.js` + `node --test test/teach-lesson-feedback.test.js` |
 | skills/reframe | 显式调用时为用户要构建的内容命名专业术语、借用相邻领域词汇、核实参考链接并重写描述（本仓自有，改写自 pstack，出处同上） | 不拥有任务执行或文件修改 | SKILL.md + agents/openai.yaml | 无 | `node scripts/check-skills.js` |
 | skills/sharpen | 显式调用时保留既有专业术语把用户请求改写得更深而不更大，要求实验可决定的选择先做原型，只交付四问与改写后的请求（本仓自有，改写自 pstack，出处同上） | 不拥有任务执行或文件修改 | SKILL.md + agents/openai.yaml | 无 | `node scripts/check-skills.js` |

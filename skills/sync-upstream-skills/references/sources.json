@@ -190,10 +190,7 @@
         {
           "name": "ketchup",
           "sourcePath": "pstack/skills/ketchup",
-          "treeSha256": "db3c52396100cae768660706cdcf1cf0d4a92f2aa5db582834fcab3e068ad5c9",
-          "knownBrokenLinks": [
-            "../bro/SKILL.md"
-          ]
+          "treeSha256": "db3c52396100cae768660706cdcf1cf0d4a92f2aa5db582834fcab3e068ad5c9"
         },
         {
           "name": "typescript-best-practices",

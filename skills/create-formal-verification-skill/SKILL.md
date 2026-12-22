@@ -22,6 +22,8 @@ Pick the tool that answers the question at the lowest cost: a model checker, a p
 
 For an existing model, use the project's pinned checker. When migrating from TLC to tla-ts, compare the outcomes, state counts, and violated properties on the same model and configurations before switching the project command.
 
+**React.** When the promise lives in a React Hook, component, or external store binding, read [references/react.md](references/react.md) before choosing a tool. It separates state logic that ordinary checkers handle from promises that need React's own scheduling, and decides whether the result may block a merge.
+
 ## What makes it good
 
 - **True to the code.** Every part of the model or proof points to code that a reviewer can open. What the verification treats as one indivisible step is one indivisible step in the code. Names come from this repo.
@@ -35,6 +37,8 @@ For an existing model, use the project's pinned checker. When migrating from TLC
 ## Generate the verify skill
 
 Write a project-local skill at `.agents/skills/formal-verify-<area>/SKILL.md` with frontmatter that names the area and says when to use it. Without frontmatter, the skill never registers. From the skill alone, the next agent must be able to tell whether a change touches the verified code, run the check, tell a real bug from a modeling error, and update the verification when a change is intended. Put the coverage record and the sync commit in the skill, and tell the next agent to move the sync commit forward only after it confirms that the verification describes the code at the new commit. Use this repo's real commands, paths, and nouns, and leave no placeholders.
+
+Write `coverage.json` beside it per [references/coverage-record.md](references/coverage-record.md). Without a valid record, the merge gate blocks instead of running the check. An advisory React skill, as defined in the React reference, has no record.
 
 If the check is a TLA+ model, tell the next agent to read every result with the [`tla`](../tla/SKILL.md) skill. It shows each invariant violation the checker finds as its shortest path in plain words. When the check passes, its `statechart.ts` draws a chart of how the system moves between states. Refer to `tla` by name. Its commands, options, and file paths change between releases and machines, so copy none of them into the generated skill or its scripts.
 

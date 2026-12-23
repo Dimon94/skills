@@ -333,6 +333,21 @@
           "treeSha256": "eb5fb163d7e3b74a31e8c08730630d98dff1e6d874aef62c2ee9d3e7f69debc3"
         }
       ]
+    },
+    {
+      "id": "batuhankarasakal-skills",
+      "repository": "https://github.com/batuhankarasakal/Skills.git",
+      "ref": "main",
+      "commit": "63f63a8ae0d8cafcf26c31509aab0cf95c485395",
+      "license": "MIT (Batuhan Karasakal)",
+      "skills": [
+        {
+          "name": "responsive-strategy",
+          "sourcePath": "skills/responsive-strategy",
+          "targetPath": "skills/ui/upstream/batuhankarasakal/responsive-strategy",
+          "treeSha256": "56b6cba4bd4c1a7c9d30ee952fdbd35949a07bb532f2da2cb10d0ab66227cb2e"
+        }
+      ]
     }
   ]
 }

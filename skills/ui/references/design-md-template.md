@@ -47,10 +47,11 @@ Use this structure when initializing or reshaping `DESIGN.md`. It preserves full
 
 ### 3. Platform-Idiomatic Rules
 - 摘录自命中平台的 3–5 条项目级强约束（导航模型、返回/退出手势、热区/快捷键、安全区或窗口形态）。
+- **Responsive Strategy（Web/多端）**：内容驱动断点（组件用 `@container` + `rem`，页面壳用 `@media` + `em`）；流体字阶与间距采用带 `rem` 截距的 `clamp()` 且 `max ≤ 2.5×min`；声明关键形状变形（如侧栏→轨→底栏 / 表格→卡片）。
 
 ## 视觉与交互约束
 
-- **Craft Floor**: 操作区域保持位置一致与连续性（仅进度/变化区域允许伸缩）；单屏单一视觉主角；数学居中按视觉居中微调；AI/动态流式交互按阅读节奏选逐词或逐句入场。
+- **Craft Floor**: 操作区域保持位置一致与连续性（仅进度/变化区域允许伸缩）；单屏单一视觉主角；数学居中按视觉居中微调；AI/动态流式交互按阅读节奏选逐词或逐句入场；320 CSS px 无横向滚动，全屏按场景选 `100dvh`/`100svh`，仅在 `(hover: hover) and (pointer: fine)` 下隐藏悬停操作。
 - **Anti-Pattern Guardrails**: 首稿未通过遮名测试或落入默认模板时整版推翻重来；局部精修显式声明“仅改目标区域，不动已验收部分”。
 - **改版基线**: 棕地改版优先复用现有真实组件与 Token，不凭空重画平行设计系统。
 ```

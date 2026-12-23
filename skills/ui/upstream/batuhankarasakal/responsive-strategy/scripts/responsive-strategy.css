@@ -1,0 +1,148 @@
+/* responsive-strategy.css — the responsive foundation a product builds on: fluid type and space tokens
+   (clamp() with a rem term, 360 → 1280 px), full-height screens on the dynamic viewport with a 100vh
+   fallback, an app shell that goes sidebar → rail → bottom tab bar at its own content's breakpoints,
+   a table that turns into cards inside its own container, safe areas for notches and the home
+   indicator, a bottom dock that rides above the on-screen keyboard, hover-only reveals that never
+   hide anything from touch, coarse-pointer inputs that don't make iOS zoom, and media that never
+   overflow. Pair it with responsive-strategy.js (viewport() sets --rs-kb and --rs-vh; adapt() and
+   shift() animate the shifts). The breakpoints below are this foundation's measured defaults: measure
+   your own components (measure(el)) and replace them.
+
+   Markup:
+   <div class="rs-app"><div class="rs-shell">
+     <nav class="rs-side">…<a class="rs-nav" href="/invoices"><svg/><span class="rs-nav-label">Invoices</span></a>…</nav>
+     <main class="rs-main"><div class="rs-list"><div class="rs-table" role="table">
+       <div class="rs-row rs-head" role="row"><span role="columnheader">Customer</span>…</div>
+       <div class="rs-row" role="row"><span class="rs-cell rs-primary" role="cell">Linear</span>
+         <span class="rs-cell" role="cell" data-label="Amount">$12,400.00</span>…</div>
+     </div></div></main>
+     <nav class="rs-tabs">…</nav>
+   </div></div> */
+
+/* Tokens. Fluid steps from typeScale({ min: [16, 1.2], max: [18, 1.25] }) and spaceScale({ min: 16,
+   max: 20 }); regenerate both with the CLI for your own range. Fixed sizes stay fixed: UI text,
+   controls, icons, borders and radii don't scale with the viewport. */
+:root {
+  --step--1: clamp(0.8333rem, 0.8072rem + 0.1159vw, 0.9rem);
+  --step-0: clamp(1rem, 0.9511rem + 0.2174vw, 1.125rem);
+  --step-1: clamp(1.2rem, 1.1193rem + 0.3587vw, 1.4063rem);
+  --step-2: clamp(1.44rem, 1.3156rem + 0.5527vw, 1.7578rem);
+  --step-3: clamp(1.728rem, 1.5444rem + 0.8161vw, 2.1973rem);
+  --step-4: clamp(2.0736rem, 1.8103rem + 1.1704vw, 2.7466rem);
+  --step-5: clamp(2.4883rem, 2.1186rem + 1.6433vw, 3.4332rem);
+  --space-2xs: clamp(0.5rem, 0.4511rem + 0.2174vw, 0.625rem);
+  --space-xs: clamp(0.75rem, 0.6766rem + 0.3261vw, 0.9375rem);
+  --space-s: clamp(1rem, 0.9022rem + 0.4348vw, 1.25rem);
+  --space-m: clamp(1.5rem, 1.3533rem + 0.6522vw, 1.875rem);
+  --space-l: clamp(2rem, 1.8043rem + 0.8696vw, 2.5rem);
+  --space-xl: clamp(3rem, 2.7065rem + 1.3043vw, 3.75rem);
+  --space-s-l: clamp(1rem, 0.4130rem + 2.6087vw, 2.5rem);          /* page gutters: 16 → 40 px */
+  --space-l-2xl: clamp(2rem, 0.8261rem + 5.2174vw, 5rem);          /* sections: 32 → 80 px */
+  --rs-gutter: var(--space-s-l);
+  --rs-measure: 68ch;                                              /* 45–75 characters per line */
+  --rs-side: 12.5rem;                                              /* 200 px sidebar */
+  --rs-rail: 3.5rem;                                               /* 56 px rail */
+  --rs-tabbar: 3.0625rem;                                          /* 49 px tab bar, plus the safe area */
+  --rs-target: 2.75rem;                                            /* 44 px on a coarse pointer */
+  --rs-ease: cubic-bezier(.65,0,.25,1);
+  --rs-out: cubic-bezier(.23,1,.32,1);
+}
+
+/* ---------- screens: the height a phone really shows ---------- */
+/* 100vh on a phone is the tallest viewport (toolbars hidden), so the bottom of a 100vh screen starts
+   under the browser's toolbar. dvh follows the toolbar; svh is the smallest and never moves. */
+.rs-screen { min-height: 100vh; min-height: calc(var(--rs-vh, 1vh) * 100); min-height: 100dvh; }
+.rs-screen-fixed { height: 100vh; height: calc(var(--rs-vh, 1vh) * 100); height: 100dvh; }
+.rs-hero { min-height: 100vh; min-height: 100svh; }               /* stable: doesn't grow as the toolbar hides */
+.rs-cover-bg { height: 100vh; height: 100lvh; }                    /* backgrounds that must reach under toolbars */
+
+/* ---------- the shell: sidebar → rail → tab bar, by the shell's own width ---------- */
+.rs-app { container: app / inline-size; }
+.rs-shell { display: grid; grid-template-columns: var(--rs-side) minmax(0, 1fr); min-height: 100%; }
+.rs-side { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px; overflow: hidden; }
+.rs-nav { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 8px; white-space: nowrap; }
+.rs-nav-label { transition: opacity 160ms var(--rs-out); }
+.rs-main { container: main / inline-size; min-width: 0; padding-inline: max(var(--rs-gutter), env(safe-area-inset-left)) max(var(--rs-gutter), env(safe-area-inset-right)); }
+.rs-tabs { display: none; }
+/* measured: the main column's table needs 540 px, plus 2 × 26 px of gutter, an 8 px inset and the 200 px
+   sidebar = 800 px; 16 px of headroom so the table never flips first: under 51rem the sidebar becomes a rail */
+@container app (width < 51rem) {
+  .rs-shell { grid-template-columns: var(--rs-rail) minmax(0, 1fr); }
+  .rs-side { padding-inline: 8px; align-items: center; }
+  .rs-nav { width: 40px; justify-content: center; padding: 0; }
+  .rs-nav-label { position: absolute; left: 44px; opacity: 0; pointer-events: none; }
+}
+/* below 30rem the rail costs over 12% of the width and the thumb is at the bottom: up to 5 destinations
+   become a tab bar; more than 5, or a tree, become a drawer from the leading edge */
+@container app (width < 30rem) {
+  .rs-shell { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(var(--rs-tabbar) + env(safe-area-inset-bottom)); }
+  .rs-side { display: none; }
+  .rs-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: fixed; inset: auto 0 0 0; z-index: 10;
+    min-height: var(--rs-tabbar); padding-bottom: env(safe-area-inset-bottom);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  .rs-tabs a { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: var(--rs-tabbar); font-size: 0.625rem; font-weight: 500; }
+}
+
+/* ---------- a table that becomes cards, by its own container ---------- */
+.rs-list { container: list / inline-size; }
+.rs-table { display: grid; }
+.rs-row { display: grid; grid-template-columns: var(--rs-cols, minmax(11.25rem, 1fr) 8.5rem 6.75rem 6.25rem); align-items: center; column-gap: 16px;
+  min-height: 44px; padding-inline: 8px; box-shadow: inset 0 -1px 0 var(--rs-line, color-mix(in oklab, currentColor 8%, transparent)); }
+.rs-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-num { text-align: end; font-variant-numeric: tabular-nums; }
+/* measured: four columns at their minimum widths need 540 px; below that each row is a card that keeps
+   the name, the two values people compare, and the status, in the same order */
+@container list (width < 33.75rem) {
+  .rs-table { gap: 8px; }
+  .rs-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }   /* still read as headers */
+  .rs-row { grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: row dense; row-gap: 8px; padding: 12px 14px; border-radius: 12px;
+    box-shadow: 0 0 0 1px var(--rs-line, color-mix(in oklab, currentColor 8%, transparent)), 0 1px 2px rgb(0 0 0 / .04); }
+  .rs-row > .rs-primary { grid-column: 1; }
+  .rs-row > .rs-num { grid-column: 2; grid-row: 1; }
+  .rs-cell[data-label]:not(.rs-num):not(.rs-primary)::before { content: attr(data-label) " "; color: var(--rs-muted, color-mix(in oklab, currentColor 55%, transparent)); }
+}
+
+/* ---------- safe areas: notches, the Dynamic Island, the home indicator ---------- */
+/* needs <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">;
+   backgrounds run edge to edge, content keeps its own padding or the inset, whichever is larger */
+.rs-safe { padding: max(var(--rs-pad, 0px), env(safe-area-inset-top)) max(var(--rs-pad, 0px), env(safe-area-inset-right))
+  max(var(--rs-pad, 0px), env(safe-area-inset-bottom)) max(var(--rs-pad, 0px), env(safe-area-inset-left)); }
+.rs-safe-top { padding-top: max(var(--rs-pad, 0px), env(safe-area-inset-top)); }
+.rs-safe-bottom { padding-bottom: max(var(--rs-pad, 0px), env(safe-area-inset-bottom)); }
+
+/* ---------- the keyboard: a bottom dock that stays above it ---------- */
+/* Chrome on Android with interactive-widget=resizes-content shrinks dvh itself; iOS Safari never does,
+   so viewport() reports the covered height as --rs-kb. The dock keeps the safe area only while the
+   keyboard is closed (the keyboard already covers the home indicator). */
+.rs-dock { position: sticky; bottom: 0; padding: 12px var(--rs-gutter) max(12px, env(safe-area-inset-bottom)); }
+.rs-dock-fixed { position: fixed; inset-inline: 0; bottom: var(--rs-kb, 0px); padding: 12px var(--rs-gutter) max(12px, env(safe-area-inset-bottom));
+  transition: bottom 250ms var(--rs-out); }
+[data-rs-keyboard] .rs-dock, [data-rs-keyboard] .rs-dock-fixed { padding-bottom: 12px; }
+[data-rs-keyboard] .rs-hide-with-keyboard { display: none; }       /* tab bars hide while typing */
+
+/* ---------- input modality: hover is an extra, never the only way ---------- */
+/* hide row actions, card overlays and "…" buttons only where a fine pointer can hover; touch and
+   keyboard see them at rest */
+@media (hover: hover) and (pointer: fine) {
+  .rs-reveal { opacity: 0; transition: opacity 120ms var(--rs-out); }
+  :is(:hover, :focus-within) > .rs-reveal, .rs-reveal:focus-within { opacity: 1; }
+}
+/* any touch screen, even on a laptop with a trackpad: targets reach 44 px */
+@media (any-pointer: coarse) {
+  .rs-target { min-width: var(--rs-target); min-height: var(--rs-target); }
+}
+/* iOS zooms the page when a focused field's text is under 16 px */
+@media (pointer: coarse) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: max(16px, 1em); }
+}
+
+/* ---------- nothing overflows the viewport ---------- */
+:where(img, video, canvas, svg, iframe) { max-inline-size: 100%; }
+:where(img, video) { block-size: auto; }
+.rs-measure { max-inline-size: var(--rs-measure); }
+.rs-wrap-anywhere { overflow-wrap: anywhere; }                     /* user content: URLs, hashes, emails */
+
+/* ---------- reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .rs-nav-label, .rs-reveal, .rs-dock-fixed { transition: none; }
+}

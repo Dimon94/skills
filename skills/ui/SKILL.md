@@ -1,6 +1,6 @@
 ---
 name: ui
-description: "UI/UX design, motion, and verification entrypoint: research UI prior art, pick React UI libraries, initialize DESIGN.md, animate/choreograph/gesture interactions, stress-test with worst-case data or review motion, audit existing app animations, or save UI taste corrections to DESIGN.md."
+description: "UI/UX design, responsive strategy, motion, and verification entrypoint: research UI prior art, pick React UI libraries, initialize DESIGN.md, build content-driven breakpoints & fluid scales, animate/choreograph/gesture interactions, stress-test with worst-case data or review motion, audit existing app animations, or save UI taste corrections to DESIGN.md."
 ---
 
 # UI
@@ -9,7 +9,7 @@ Single progressive-disclosure entrypoint for UI work. Open only the 1–2 disclo
 
 ## Invariants
 
-1. **Read-only upstream**: `upstream/emilkowalski/` holds locked Upstream Snapshots (sync via `sync-upstream-skills`); `upstream/external/` holds folded third-party UI skills (`better-*`, `frontend-design`, `webapp-testing`). Never edit them in place.
+1. **Read-only upstream**: `upstream/emilkowalski/` and `upstream/batuhankarasakal/` hold locked Upstream Snapshots (sync via `sync-upstream-skills`); `upstream/external/` holds folded third-party UI skills (`better-*`, `frontend-design`, `webapp-testing`). Never edit them in place.
 2. **Scratch prototypes & lock**: Build prototypes outside the repo via [prototype/UI.md](../prototype/UI.md) and confirm the visual baseline in [smyw](../smyw/SKILL.md) (`UI: confirmed <ref> sha256:<64-hex>`). Do not create in-repo `/prototypes/` routes.
 3. **Dual-zone `DESIGN.md`**: Preserve `spec-preview`'s three managed As-Built headings (`UI 技术栈与源码坐标`, `Design Tokens`, `页面与路由清单`). Write normative intent and `learn-taste` rules under `Design Intent` / `视觉与交互约束`, with real `repo://` paths only.
 
@@ -34,7 +34,8 @@ Single progressive-disclosure entrypoint for UI work. Open only the 1–2 disclo
 - Type scales, line length, truncation, wrapping, punctuation → [better-typography](upstream/external/better-typography/SKILL.md)
 - WCAG 2.2, keyboard/focus, ARIA, screen readers, zoom → [better-accessibility](upstream/external/better-accessibility/SKILL.md)
 - Labels, empty states, error copy, confirmations → [better-writing](upstream/external/better-writing/SKILL.md)
-- Grouping, responsive breakpoints, RTL mirroring, translation room → [better-layout](upstream/external/better-layout/SKILL.md)
+- Grouping, alignment, reading order, RTL mirroring, translation room → [better-layout](upstream/external/better-layout/SKILL.md)
+- Content-driven breakpoints, `@container` queries, fluid `clamp()` scales, shell/table/dialog shape shifts, viewport/keyboard strategy → [responsive-strategy](upstream/batuhankarasakal/responsive-strategy/SKILL.md) (default to native CSS + its `fluid`/`type`/`space` CLI; copy its runtime only when JS container switching or iOS `--rs-kb` is needed; ignore uninstalled sibling cross-references and route motion to `animate`/`choreograph`)
 
 ### 3. Break, Fix & Review
 
@@ -42,7 +43,8 @@ Apply each step's fixes before running the next.
 
 - Worst-case / schema-backed data stress test → [break-ui](upstream/emilkowalski/break-ui/SKILL.md)
 - Layout shift on load or click → [fix-layout-shift](upstream/emilkowalski/fix-layout-shift/SKILL.md)
-- Mobile Web feel (sticky hover, 100vh, zoom, safe areas) → [mobile-native](upstream/emilkowalski/mobile-native/SKILL.md)
+- Mobile Web native feel & hardware fixes (tap highlight, 300ms delay, overscroll, `touch-action`, `theme-color`, real-device verification) → [mobile-native](upstream/emilkowalski/mobile-native/SKILL.md)
+- Responsive static audit (px component media queries, `100vh`, hover-only reveals, fixed widths, non-zoom-safe `clamp`) → run `node skills/ui/upstream/batuhankarasakal/responsive-strategy/scripts/check-responsive-strategy.mjs <dir> --check`
 - Mid-animation interruption → [interrupt-ui](upstream/emilkowalski/interrupt-ui/SKILL.md)
 - Dropped frames / 60fps → [animation-performance](upstream/emilkowalski/animation-performance/SKILL.md)
 - Pre-PR motion review (Approve / Block) → [review-animations](upstream/emilkowalski/review-animations/SKILL.md)

@@ -37,7 +37,15 @@ Use this structure when initializing or reshaping `DESIGN.md`. It preserves full
   - 视觉手法：<底色冷暖、层次手段、材质边界>
 - **Explicit Rejections**: <明确禁止的装饰与反模式，例：禁止暗黑霓虹发光、禁止同质圆角卡片墙、禁止全屏毛玻璃>
 
-### 2. Semantic Design Tokens (Platform-Agnostic Intent)
+### 2. Design System Stack
+- **Component Stack**: <唯一组件来源，例：Base UI + shadcn/ui，目录 `repo://src/components/ui`>
+- **Icon Set**: <唯一图标库与默认尺寸/描边>
+- **Token Source**: <唯一 Token 文件，例：`repo://src/styles/tokens.css`>
+- **Spacing Base Unit**: <例：4px；padding、gap、radius 均取其倍数>
+- **Corner Style**: `circular` | `continuous`（continuous = `corner-shape: superellipse()` 渐进增强）
+- **Themes & Locales**: <例：light + dark；en + zh-CN>
+
+### 3. Semantic Design Tokens (Platform-Agnostic Intent)
 - **Surfaces**: canvas / elevated / sunken / overlay（说明冷暖倾向与层级拉开方式，而非单一框架类名）
 - **Ink & Contrast**: primary / secondary / muted / inverse（正文与控件边界满足 WCAG AA）
 - **Accent & Semantic**: primary action / destructive / success / warning（每屏仅一个最高权重主操作）
@@ -45,7 +53,7 @@ Use this structure when initializing or reshaping `DESIGN.md`. It preserves full
 - **Shape & Elevation**: radius scale + nested concentric rule；elevation via layered shadow vs. structural border
 - **Motion & Continuity**: easing intent、duration band、reduced-motion fallback
 
-### 3. Platform-Idiomatic Rules
+### 4. Platform-Idiomatic Rules
 - 摘录自命中平台的 3–5 条项目级强约束（导航模型、返回/退出手势、热区/快捷键、安全区或窗口形态）。
 - **Responsive Strategy（Web/多端）**：内容驱动断点（组件用 `@container` + `rem`，页面壳用 `@media` + `em`）；流体字阶与间距采用带 `rem` 截距的 `clamp()` 且 `max ≤ 2.5×min`；声明关键形状变形（如侧栏→轨→底栏 / 表格→卡片）。
 
@@ -63,4 +71,4 @@ When one repository hosts multiple platforms (e.g. `apps/web`, `apps/ios`, `apps
 1. Create `<app-dir>/DESIGN.md` per platform app and register each in root `AGENTS.md`:
    `设计基线：repo://apps/web/DESIGN.md、repo://apps/ios/DESIGN.md`
 2. Keep **brand personality, semantic color roles, and tone** consistent across all app `DESIGN.md` files (reference a shared brand doc via `repo://` if one exists).
-3. Diverge deliberately in **Section 3 (Platform-Idiomatic Rules)** and **Information Density** so iOS feels like iOS, Android feels like Android, and Desktop feels like a native power tool.
+3. Diverge deliberately in **Section 4 (Platform-Idiomatic Rules)** and **Information Density** so iOS feels like iOS, Android feels like Android, and Desktop feels like a native power tool.

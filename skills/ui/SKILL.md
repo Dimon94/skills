@@ -1,6 +1,6 @@
 ---
 name: ui
-description: "UI/UX design, responsive strategy, motion, and verification entrypoint: research UI prior art, pick React UI libraries, initialize DESIGN.md, build content-driven breakpoints & fluid scales, animate/choreograph/gesture interactions, stress-test with worst-case data or review motion, audit existing app animations, or save UI taste corrections to DESIGN.md."
+description: "UI/UX design, responsive strategy, motion, and verification entrypoint: research UI prior art, pick React UI libraries, initialize DESIGN.md, build content-driven breakpoints & fluid scales, animate/choreograph/gesture interactions, stress-test with worst-case data or review motion, redesign an existing frontend or audit its animations, or save UI taste corrections to DESIGN.md."
 ---
 
 # UI
@@ -35,6 +35,7 @@ Single progressive-disclosure entrypoint for UI work. Open only the 1–2 disclo
 - WCAG 2.2, keyboard/focus, ARIA, screen readers, zoom → [better-accessibility](upstream/external/better-accessibility/SKILL.md)
 - Labels, empty states, error copy, confirmations → [better-writing](upstream/external/better-writing/SKILL.md)
 - Grouping, alignment, reading order, RTL mirroring, translation room → [better-layout](upstream/external/better-layout/SKILL.md)
+- Continuous corners on large radii → keep `border-radius`, add `corner-shape: superellipse(1.25)` inside `@supports (corner-shape: superellipse(1.25))`, set `corner-shape: round` on pills and circles (Chrome/Edge 139+; others fall back to plain radius; Kubai `vibedesign.tips/zh/004-continuous-corners`). Nested radii stay concentric per [better-ui surfaces](upstream/external/better-ui/surfaces.md) with a 4px floor.
 - Content-driven breakpoints, `@container` queries, fluid `clamp()` scales, shell/table/dialog shape shifts, viewport/keyboard strategy → [responsive-strategy](upstream/batuhankarasakal/responsive-strategy/SKILL.md) (default to native CSS + its `fluid`/`type`/`space` CLI; copy its runtime only when JS container switching or iOS `--rs-kb` is needed; ignore uninstalled sibling cross-references and route motion to `animate`/`choreograph`)
 
 ### 3. Break, Fix & Review
@@ -59,7 +60,19 @@ Run in order (subtract first):
 2. Audit remaining motion and write fix plans → [improve-animations](upstream/emilkowalski/improve-animations/SKILL.md)
 3. Propose missing motion → [find-animation-opportunities](upstream/emilkowalski/find-animation-opportunities/SKILL.md) (build accepted ones with `animate`)
 
-### 5. Closeout & Taste
+### 5. Brownfield Redesign
+
+Overhaul an existing frontend in this order; each step ends with its result written to `DESIGN.md` or shipped, before the next starts:
+
+1. **Flow audit**: walk every primary user task end to end in the running app; list dead ends, redundant steps, missing feedback, and wrong control choices (overlay vs. page, toggle vs. select). Done when each task has a before/after step list and the user approved the flow changes.
+2. **System lock**: fill `Design System Stack` in `DESIGN.md` per [design-md-template.md](references/design-md-template.md) (component stack via `pick-ui-library`, icon set, token source, spacing base unit, corner style). Done when one token file and one component directory are named as the only sources.
+3. **Tokens**: color + dark mode → `better-colors`; type → `better-typography`; spacing on the base unit with one step per nesting level → `better-layout`; radii and continuous corners → Section 2. Done when components read only tokens and a grep for raw hex/px in component styles returns only documented exceptions.
+4. **Converge components**: migrate callers onto the single component source and delete the parallel copies. Done when no duplicate primitive (button, input, dialog) remains.
+5. **Responsive & mobile**: `responsive-strategy` + its checker, then `mobile-native`. Done when the checker exits 0.
+6. **i18n**: externalize every user-visible string for each requested locale, then give room per `better-layout`. Done when switching locale leaves no hard-coded string.
+7. **Verify**: `break-ui`, then `webapp-testing` screenshots across light/dark × mobile/desktop × each locale. Done when every `break-ui` finding is fixed or listed as accepted and every screenshot cell was inspected.
+
+### 6. Closeout & Taste
 
 Run in the same session before clearing context whenever the user corrected UI or edited values by hand:
 

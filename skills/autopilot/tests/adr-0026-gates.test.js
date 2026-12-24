@@ -711,18 +711,18 @@ test('AEL Closeout 实跑门禁、.ael/ specDigest 与可选场景保留', () =>
     assert.equal(undissolved.ok, false);
     assert.match(undissolved.reason, /未溶解.*\.ael\/changes\/mmf-1\.k/);
 
-    // 4. 删除临时 overlay 后，按真实 CLI 退出码判定（0 通过、3 报 readonly-spec、1 报 check 失败）
+    // 4. 删除临时 overlay 后，按真实 CLI 退出码判定（0 通过、3 报 spec/readonly、1 报 check 失败）
     fs.rmSync(path.join(root, '.ael', 'changes', 'mmf-1.k'));
     const fakeAel = path.join(root, 'fake-ael.sh');
     fs.writeFileSync(fakeAel, '#!/bin/sh\necho "$FAKE_AEL_MSG" >&2\nexit "${FAKE_AEL_EXIT:-0}"\n', { mode: 0o755 });
 
     const readonlyFail = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: fakeAel, FAKE_AEL_EXIT: '3' });
     assert.equal(readonlyFail.ok, false);
-    assert.match(readonlyFail.reason, /model\/readonly-spec/);
+    assert.match(readonlyFail.reason, /spec\/readonly/);
 
-    const checkFail = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: fakeAel, FAKE_AEL_EXIT: '1', FAKE_AEL_MSG: 'drift/needs-lock' });
+    const checkFail = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: fakeAel, FAKE_AEL_EXIT: '1', FAKE_AEL_MSG: 'pin/needs-update' });
     assert.equal(checkFail.ok, false);
-    assert.match(checkFail.reason, /drift\/needs-lock/);
+    assert.match(checkFail.reason, /pin\/needs-update/);
 
     const ok = collectAelCloseout({ path: root }, { elastic: true, ael: '.ael/' }, { ...process.env, AEL_BIN: fakeAel, FAKE_AEL_EXIT: '0' });
     assert.deepEqual(ok, { ok: true });

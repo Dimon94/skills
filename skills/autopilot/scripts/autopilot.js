@@ -458,7 +458,7 @@ function collectAelCloseout(tree, spec, env = process.env) {
     return { ok: false, reason: `无法执行 ${bin} check：${run.error.message}` };
   }
   if (run.status === 3) {
-    return { ok: false, reason: 'ael check 退出 3 (model/readonly-spec)：.ael/ 相对基线存在未授权改动，需人类确认或刷新 .ael/ael.lock' };
+    return { ok: false, reason: 'ael check 退出 3 (spec/readonly)：.ael/ 相对基线存在未授权改动，需人类确认或刷新 .ael/ael.pins' };
   }
   if (run.status !== 0) {
     const firstLine = `${run.stderr || ''}\n${run.stdout || ''}`.split('\n').map(l => l.trim()).find(Boolean) || `exit ${run.status}`;

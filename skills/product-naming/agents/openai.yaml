@@ -1,0 +1,4 @@
+interface:
+  display_name: "产品命名与品牌查重"
+  short_description: "从产品定位、英语语感与同行查重，到域名成本和目标市场商标初筛"
+  default_prompt: "用 $product-naming 为我的产品筛选英文名，核实同行、域名和目标市场商标并推荐首选。"

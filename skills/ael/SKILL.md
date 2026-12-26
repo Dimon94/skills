@@ -1,6 +1,6 @@
 ---
 name: ael
-description: AEL spec work in a repo with `.ael/` or one being onboarded: understand/review, first spec, spec edits, coding under contracts, CLI upgrades.
+description: "AEL spec work in a repo with `.ael/` or one being onboarded: understand/review, first spec, spec edits, coding under contracts, CLI upgrades."
 ---
 
 # AEL overlay

@@ -3,9 +3,10 @@ set -euo pipefail
 
 # 把本仓库 skills/ 下的所有 skill 以 symlink 方式接入本地 agent 目录：
 #   - ~/.claude/skills: Claude Code
+#   - ~/.codex/skills: Codex
 #   - ~/.agents/skills: Codex / pi 等 Agent Skills 兼容运行时
 #   - ~/.gemini/config/skills: Antigravity / Gemini
-# 每个条目都是指向本仓库的 symlink。普通目录可能含用户改造，拒绝覆盖。
+# 保留 Claude 和 Codex 的 KitMesh 投影，拒绝覆盖其他普通目录。
 # 指向本仓 skills/ 但目标已不存在的 symlink（Skill 被删或改名）会被清掉；其他悬空链接不碰。
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,7 +18,35 @@ fi
 AGENTS_SKILLS_DIR="${AGENTS_SKILLS_DIR:-$HOME/.agents/skills}"
 CLAUDE_SKILLS_DIR="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
 GEMINI_SKILLS_DIR="${GEMINI_SKILLS_DIR:-$HOME/.gemini/config/skills}"
-DESTS=("$CLAUDE_SKILLS_DIR" "$AGENTS_SKILLS_DIR" "$GEMINI_SKILLS_DIR")
+CODEX_SKILLS_DIR="${CODEX_SKILLS_DIR:-$HOME/.codex/skills}"
+
+check_projections() {
+  node - "$@" <<'NODE'
+const fs = require("node:fs");
+const path = require("node:path");
+const [host, ...targets] = process.argv.slice(2);
+
+function isProjection(target) {
+  if (host !== "claude" && host !== "codex") return false;
+  const marker = path.join(target, ".kitmesh-managed.json");
+  try {
+    if (!fs.lstatSync(marker).isFile() || !fs.lstatSync(path.join(target, "SKILL.md")).isFile()) return false;
+    const data = JSON.parse(fs.readFileSync(marker, "utf8"));
+    return data?.schemaVersion === 1 && data.kind === "skill-projection" && data.host === host;
+  } catch {
+    return false;
+  }
+}
+
+for (const target of targets) {
+  if (!isProjection(target)) {
+    console.error(`error: refusing to replace non-symlink: ${target}`);
+    process.exit(1);
+  }
+  console.log(`skipped KitMesh: ${target}`);
+}
+NODE
+}
 
 names=()
 srcs=()
@@ -28,7 +57,9 @@ while IFS= read -r -d '' skill_md; do
   srcs+=("$src")
 done < <(find "$REPO/skills" -maxdepth 2 -name SKILL.md -not -path '*/node_modules/*' -print0)
 
-for DEST in "${DESTS[@]}"; do
+link_destination() {
+  local host="$1" DEST="$2" target name src i link resolved
+  local -a conflicts=() pending=()
   # 若 $DEST 本身是指回本仓库的 symlink，继续写会污染工作区，直接报错退出
   if [ -L "$DEST" ]; then
     resolved="$(readlink -f "$DEST")"
@@ -43,6 +74,18 @@ for DEST in "${DESTS[@]}"; do
 
   mkdir -p "$DEST"
 
+  for i in "${!names[@]}"; do
+    target="$DEST/${names[$i]}"
+    if [ -e "$target" ] && [ ! -L "$target" ]; then
+      conflicts+=("$target")
+    else
+      pending+=("$i")
+    fi
+  done
+  if [ "${#conflicts[@]}" -gt 0 ]; then
+    check_projections "$host" "${conflicts[@]}"
+  fi
+
   for link in "$DEST"/*; do
     [ -L "$link" ] && [ ! -e "$link" ] || continue
     case "$(readlink "$link")" in
@@ -53,7 +96,8 @@ for DEST in "${DESTS[@]}"; do
     esac
   done
 
-  for i in "${!names[@]}"; do
+  if [ "${#pending[@]}" -eq 0 ]; then return 0; fi
+  for i in "${pending[@]}"; do
     name="${names[$i]}"
     src="${srcs[$i]}"
     target="$DEST/$name"
@@ -66,4 +110,9 @@ for DEST in "${DESTS[@]}"; do
     ln -sfn "$src" "$target"
     echo "linked $name -> $src ($DEST)"
   done
-done
+}
+
+link_destination claude "$CLAUDE_SKILLS_DIR"
+link_destination codex "$CODEX_SKILLS_DIR"
+link_destination agents "$AGENTS_SKILLS_DIR"
+link_destination gemini "$GEMINI_SKILLS_DIR"

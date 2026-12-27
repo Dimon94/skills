@@ -11,7 +11,7 @@ Status: current
 - 业务目标：Unknown。
 - 技术栈：Markdown skill + bash/Node.js 契约脚本，无全仓构建。Oracle 检查使用独立的 Vitest、fast-check 和 TanStack Oracles。
 - 运行入口：`skills/<name>/SKILL.md` 由 agent 运行时（Claude Code / Codex / pi 等）读取；脚本由 SKILL.md 显式调用。
-- 部署拓扑：无部署；`~/.agents/skills`、`~/.claude/skills` 与 `~/.gemini/config/skills` 经 symlink 消费本仓。
+- 部署拓扑：无部署；`~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills` 与 `~/.gemini/config/skills` 经 symlink 消费本仓。
 - 持久状态 owner：skill 文档与脚本本身；运行期状态归调用方项目。
 - 外部系统：GitHub（Dimon94/skills 的代码与 PR，以及 repo://skills/sync-upstream-skills/references/sources.json 声明的上游来源）；Linear（本仓 Issue、Epic、Spec 与 ticket 的唯一 tracker，坐标见 repo://docs/agents/issue-tracker.md；另提供 Issue 归档与回读）。
 - CI：GitHub Actions 当前未配置，状态为 absent。
@@ -95,7 +95,7 @@ A02/A03 的安装目标为 `~/.agents/skills/{bdd,delegate-ticket}` 和 `~/.clau
 | skills/grill-with-docs | 对照真实代码、测试、GLOSSARY 与远端 Spec 的逐项拷问对齐；保留 GLOSSARY/Termbase 更新，禁止新建独立 ADR 或静态调研文档，把 Design Rationale 路由到 Commit-Level Rationale 或 Linear Issue | 不拥有独立 ADR 目录、代码实现或远端写入授权 | SKILL.md | `grilling`、`domain-modeling`（仅术语纪律） | `node scripts/check-skills.js` + `node --test test/check-skills.test.js` |
 | skills/ael | 新项目（greenfield）与老项目（brownfield）接入 `.ael/` 的自动化流程、语言与 CLI 能力分流、MMF 变更态 `.ael/changes/<mmf>.k` 结晶溶解闭环与上游版本升级重跑指南 | 不拥有上游 `@0xff-ai/ael` CLI 实现、Linear 排波或 UI 视觉审阅（归 `smyw`） | SKILL.md | `@0xff-ai/ael` CLI、`to-mmf`、`implement` | `node scripts/check-skills.js` + 真实业务仓 `ael check --no-daemon` |
 | scripts/check-skills.js | Skill 与仓库静态门禁：name 等于目录名、有 description、相对链接可解析、自有 Skill 禁建第二份 README.md、禁止任何自有 Skill 引导写入 `docs/adr/` 或 `docs/research/`、禁止仓内存在已弃用的 `docs/adr/` 目录、非上游快照 AGENTS.md 必配同目录 `@AGENTS.md` 的 CLAUDE.md、根 AGENTS.md 的 `repo://` 指针不悬空、非豁免 Skill 术语与纯英文校验；上游快照的已知断链读来源清单 `knownBrokenLinks`，只报告 | 不拥有 Skill 内容或来源清单 | CLI，退出码 0/1 | node | `node --test test/check-skills.test.js` |
-| scripts/link-skills.sh | 把 skills/ 链入 agent 目录并拒绝覆盖普通目录；拒绝在任务工作树里运行 | 不拥有 skill 内容 | CLI | bash | `bash -n` + `node --test test/link-skills.test.js`；工作树守卫由 `test/git-worktree.test.js` 覆盖 |
+| scripts/link-skills.sh | 把 skills/ 链入四个宿主目录。保留 Claude 与 Codex 的 KitMesh v1 投影，拒绝其他同名普通目录和任务树运行 | 不更新 KitMesh 投影内容 | CLI | bash，遇到非软链冲突时用 Node.js 校验 | `bash -n` + `node --test test/link-skills.test.js`；工作树守卫由 `test/git-worktree.test.js` 覆盖 |
 | scripts/install-development-workflow.sh | 链接本仓 Skill，并为独立第三方项目获取 clone 与建立链接依赖 | 不安装整套 Review Skill 套件、Agent CLI、Herdr 或 Second Opinion | CLI | bash、git、python3、独立第三方 Skill 仓库 | `bash -n` + 隔离 HOME 的 offline install/check |
 
 依赖方向：
@@ -120,7 +120,7 @@ A02/A03 的安装目标为 `~/.agents/skills/{bdd,delegate-ticket}` 和 `~/.clau
 
 任何实现不能破坏的根约束：
 
-- 根目录（`~/.agents/skills`、`~/.claude/skills`、`~/.gemini/config/skills`）里指向本仓的条目必须是 symlink，不能是副本。
+- 根目录（`~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills`、`~/.gemini/config/skills`）里指向本仓的条目必须是 symlink，不能是副本。
 - 第三方套件只复制来源清单点名的单个 Skill，不安装整套套件。
 - 每个上游快照必须匹配来源清单的 commit 与内容 hash；仓内漂移阻断自动更新。
 - 独立单-Skill 项目保留上游 clone，经链接依赖接入。

@@ -73,7 +73,7 @@ cd "$HOME/.local/share/dimon-agent-workflow/skills"
 - `GLOSSARY.md`：统一语言与 canonical term。
 - `docs/architecture/current-system-map.md`：模块、依赖与验证入口。
 - `skills/`：本仓自有 Skill 与精选上游快照的 Canonical source。
-- `scripts/link-skills.sh`：链接 `skills/` 中的自有 Skill 与上游快照。
+- `scripts/link-skills.sh`：链接 `skills/` 中的自有 Skill 与上游快照。默认也链接到 `~/.codex/skills`，可用 `CODEX_SKILLS_DIR` 改路径。Claude 和 Codex 中的 KitMesh v1 投影会保留并显示为跳过，其他同名普通目录仍会报错。
 - `scripts/install-development-workflow.sh`：安装完整开发链路 Skill Bundle。
 - `skills/sync-upstream-skills/references/sources.json`：上游快照的来源、路径、commit 与内容 hash。
 - `skills/sync-upstream-skills/references/adapted-sources.md`：改写自上游的自有 Skill 的出处与基于 commit。

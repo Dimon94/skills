@@ -74,7 +74,7 @@ To deliver work with several coordinated agents after installing, follow the [mu
 - `GLOSSARY.md`: canonical vocabulary.
 - `docs/architecture/current-system-map.md`: modules, dependencies, and verification entry points.
 - `skills/`: the canonical source for repository-owned Skills and curated upstream snapshots.
-- `scripts/link-skills.sh`: links repository-owned Skills and upstream snapshots from `skills/`.
+- `scripts/link-skills.sh`: links repository-owned Skills and upstream snapshots from `skills/`. It also targets `~/.codex/skills` (override with `CODEX_SKILLS_DIR`). It preserves KitMesh v1 projections in Claude and Codex, reports them as skipped, and rejects other conflicting directories.
 - `scripts/install-development-workflow.sh`: installs the complete development-workflow Skill Bundle.
 - `skills/sync-upstream-skills/references/sources.json`: source, path, commit, and content hash for every upstream snapshot, plus `knownBrokenLinks` for links inside a snapshot that this repo does not import.
 - `skills/sync-upstream-skills/references/adapted-sources.md`: upstream source and base commit for repo-owned Skills adapted from upstream.

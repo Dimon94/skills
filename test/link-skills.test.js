@@ -8,7 +8,7 @@ const test = require("node:test");
 const script = path.resolve(__dirname, "../scripts/link-skills.sh");
 
 // ---------------------------------------------------------------------------
-// 夹具：临时主工作树 + 三个运行时目录
+// 夹具：临时主工作树 + 四个运行时目录
 // ---------------------------------------------------------------------------
 function fixture() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "link-skills-")));
@@ -18,7 +18,7 @@ function fixture() {
   fs.writeFileSync(path.join(repo, "skills/kept/SKILL.md"), "---\nname: kept\n---\n");
   fs.copyFileSync(script, path.join(repo, "scripts/link-skills.sh"));
   spawnSync("git", ["init", "-q", repo]);
-  const dests = ["claude", "agents", "gemini"].map((d) => path.join(root, d));
+  const dests = ["claude", "agents", "gemini", "codex"].map((d) => path.join(root, d));
   for (const d of dests) fs.mkdirSync(d);
   return { root, repo, dests };
 }
@@ -26,7 +26,7 @@ function fixture() {
 function run({ repo, dests }) {
   return spawnSync("bash", [path.join(repo, "scripts/link-skills.sh")], {
     encoding: "utf8",
-    env: { ...process.env, CLAUDE_SKILLS_DIR: dests[0], AGENTS_SKILLS_DIR: dests[1], GEMINI_SKILLS_DIR: dests[2] },
+    env: { ...process.env, CLAUDE_SKILLS_DIR: dests[0], AGENTS_SKILLS_DIR: dests[1], GEMINI_SKILLS_DIR: dests[2], CODEX_SKILLS_DIR: dests[3] },
   });
 }
 
@@ -67,9 +67,10 @@ function createFixtureRepo(t) {
   return { repo, home };
 }
 
-test("默认把 skills/ 链入 claude、agents 与 gemini 三个目录", (t) => {
+test("默认把 skills/ 链入 claude、codex、agents 与 gemini 四个目录", (t) => {
   const { repo, home } = createFixtureRepo(t);
   const env = { ...process.env, HOME: home };
+  delete env.CODEX_SKILLS_DIR;
   delete env.AGENTS_SKILLS_DIR;
   delete env.CLAUDE_SKILLS_DIR;
   delete env.GEMINI_SKILLS_DIR;
@@ -82,6 +83,7 @@ test("默认把 skills/ 链入 claude、agents 与 gemini 三个目录", (t) => 
 
   const expectedDests = [
     path.join(home, ".claude/skills"),
+    path.join(home, ".codex/skills"),
     path.join(home, ".agents/skills"),
     path.join(home, ".gemini/config/skills"),
   ];
@@ -107,6 +109,7 @@ test("支持 GEMINI_SKILLS_DIR 覆盖并拒绝替换普通目录", (t) => {
     env: {
       ...process.env,
       HOME: home,
+      CODEX_SKILLS_DIR: path.join(home, "codex"),
       CLAUDE_SKILLS_DIR: path.join(home, "c"),
       AGENTS_SKILLS_DIR: path.join(home, "a"),
       GEMINI_SKILLS_DIR: geminiDir,
@@ -114,4 +117,49 @@ test("支持 GEMINI_SKILLS_DIR 覆盖并拒绝替换普通目录", (t) => {
   });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /refusing to replace non-symlink/);
+});
+
+test("重复重链保留 Claude 和 Codex 的 KitMesh 投影，继续链接其他 Skill", (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(f.repo, "skills/new"));
+  fs.writeFileSync(path.join(f.repo, "skills/new/SKILL.md"), "new");
+  const projections = [f.dests[0], f.dests[3]].map((dest) => {
+    const target = path.join(dest, "kept");
+    const marker = JSON.stringify({ host: path.basename(dest), kind: "skill-projection", schemaVersion: 1 });
+    fs.mkdirSync(target);
+    fs.writeFileSync(path.join(target, ".kitmesh-managed.json"), marker);
+    fs.writeFileSync(path.join(target, "SKILL.md"), "managed");
+    return { target, marker };
+  });
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = run(f);
+    assert.equal(result.status, 0, result.stderr);
+    for (const { target, marker } of projections) {
+      assert.ok(result.stdout.includes(`skipped KitMesh: ${target}`));
+      assert.ok(fs.lstatSync(target).isDirectory());
+      assert.equal(fs.readFileSync(path.join(target, ".kitmesh-managed.json"), "utf8"), marker);
+      assert.equal(fs.readFileSync(path.join(target, "SKILL.md"), "utf8"), "managed");
+    }
+    for (const dest of f.dests) {
+      assert.equal(fs.readlinkSync(path.join(dest, "new")), path.join(f.repo, "skills/new"));
+    }
+  }
+});
+
+test("拒绝损坏、宿主不匹配或不完整的 KitMesh 投影", (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+  const target = path.join(f.dests[0], "kept");
+  fs.mkdirSync(target);
+  const marker = { host: "claude", kind: "skill-projection", schemaVersion: 1 };
+  for (const data of [marker, "{", { ...marker, host: "codex" }, { ...marker, schemaVersion: 2 }, { ...marker, kind: "other" }]) {
+    fs.writeFileSync(path.join(target, ".kitmesh-managed.json"), typeof data === "string" ? data : JSON.stringify(data));
+    if (data !== marker) fs.writeFileSync(path.join(target, "SKILL.md"), "local");
+    const result = run(f);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /refusing to replace non-symlink/);
+    assert.ok(fs.lstatSync(target).isDirectory());
+  }
 });

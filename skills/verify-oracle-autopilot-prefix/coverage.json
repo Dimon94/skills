@@ -1,0 +1,8 @@
+{
+  "fingerprint": "2afa94302ce82762589f9fb0c6bd99ca6df8b678a454e4371409503c15bea9dc",
+  "covers": ["skills/autopilot/scripts/topology.js"],
+  "harness": ["skills/create-oracle-skill/assets/kit/"],
+  "deps": [".tmp/oracle-tools/node_modules/"],
+  "run": ["node", "skills/create-oracle-skill/assets/kit/run.mjs", "skills/verify-oracle-autopilot-prefix"],
+  "pass": "RESULT: PASS"
+}

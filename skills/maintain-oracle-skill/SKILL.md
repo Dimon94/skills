@@ -1,0 +1,12 @@
+---
+name: maintain-oracle-skill
+description: Reconcile an existing verify-oracle-* Skill after source drift, a stale fingerprint, missing campaigns, mutation gaps or a TanStack Oracles counterexample. Diagnose the rule before updating evidence.
+---
+
+# Maintain an Oracle
+
+1. Locate the named check in `skills/` or `.agents/skills/`. Read its Coverage Record, law inventory and public contract. If none exists use [creation](../create-oracle-skill/SKILL.md). Resolve `KIT` and `DIR` from the record. Follow [setup](../create-oracle-skill/SKILL.md#setup) if necessary. Run the existing check before edits. Record seed, path, law and minimized history before changing the generator.
+2. Find the last confirmed revision from the fingerprint change in Git history. Verify its digest using `required-checks.js fingerprint --head <sha> --skill <name>` against that revision's covers. Inspect every subsequent change to owned functions, imports, harness, callers and contract. If the baseline cannot be established, report it and revalidate all laws from their independent sources.
+3. Replay with `node "$KIT/run.mjs" "$DIR" replay <id> <seed> <path>` or rerun the enumerated check. Separate setup failure, stale model, unresolved behavior, product defect and weak checks. For a product defect report input, expected, actual and reproduction. Preserve a regression case. Change product behavior only on request. For a surviving mutant determine whether the generator reaches it, the driver observes it and the law distinguishes it. Report equivalent or undecided cases explicitly. Never suppress an owner or count a crash as a kill.
+4. Update the smallest affected verification artifact. Rerun the [proof and registration steps](../create-oracle-skill/SKILL.md#prove-and-register), including gaps and the isolated negative control. Keep the original failing replay when it still resolves. After generator changes retain the concrete input even if its old path no longer resolves.
+5. A green run alone cannot refresh a fingerprint. Require confirmed intent, complete ownership and matching committed sources. For unchanged verification update only the fingerprint. Changes to rules, tooling or coverage require the [separate confirmation path](../create-formal-verification-skill/references/coverage-record.md#change-the-verification-itself). Leave blocked records stale. Report each check as in sync, updated, defect or blocked with evidence and boundaries.

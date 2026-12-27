@@ -27,6 +27,7 @@ Use `grill-with-docs` first when the scope or trade-offs are unclear. If a bug o
 | Create or update a personal working-style Skill | run `/automate-me`: gather cross-session evidence, calibrate preferences, then write an independent `<handle>-mode` |
 | Assess a change's blast radius | `blast-radius` proves what a change breaks beyond the diff by running real code; foggy, wide impact goes to `wayfinder` |
 | No scripted way to prove a project works | Run `create-verification-skill` once per project to generate a local `verify-<app>` skill; `maintain-verification-skill` keeps its feature map honest |
+| Check a JS/TS decision against independent rules | Use `create-oracle-skill` for generated examples and mutation checks, then `maintain-oracle-skill` after drift. See [Autopilot prefix](skills/verify-oracle-autopilot-prefix/SKILL.md). |
 
 Every row that writes files starts in its own tree from `git-worktree`, even a one-line doc fix; the main checkout only integrates. `git-worktree` supports any number of task trees, symlinks `node_modules`/`.env`/`.venv` from main instead of reinstalling, and reclaims merged, clean, idle trees before creating a new one.
 

@@ -1,0 +1,9 @@
+{
+  "name": "skill-oracle-tools",
+  "private": true,
+  "devDependencies": {
+    "@tanstack/oracles": "0.0.11",
+    "fast-check": "4.11.1",
+    "vitest": "4.1.12"
+  }
+}

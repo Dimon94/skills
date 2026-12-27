@@ -27,6 +27,7 @@
 | 创建或迭代个人工作方式 Skill | 运行 `/automate-me`：采集跨会话证据，校准偏好，再写独立的 `<handle>-mode` |
 | 评估改动影响面 | `blast-radius` 跑真实代码证明改动在 diff 之外会不会炸；影响面起雾时转 `wayfinder` |
 | 项目缺少行为验证手段 | 每个项目跑一次 `create-verification-skill` 生成本地 `verify-<app>` skill；漂移后用 `maintain-verification-skill` 校正 |
+| 对照独立规则检查 JS/TS 逻辑 | 用 `create-oracle-skill` 创建生成式测试和变异检查，发生漂移后用 `maintain-oracle-skill` 复核。见 [Autopilot 合入前缀](skills/verify-oracle-autopilot-prefix/SKILL.md)。 |
 
 重构和优化分析也是分流前置步骤，不是独立交付链。Push、PR 和远程合并始终需要单独授权。
 

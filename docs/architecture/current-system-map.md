@@ -9,7 +9,7 @@ Status: current
 - 仓库：dverity（个人 skill 库）。
 - 阶段：技能维护与迭代。本仓无产品交付阶段；延后加固清单归 repo://docs/deferred-hardening.md。
 - 业务目标：Unknown。
-- 技术栈：Markdown skill + bash/Node.js 契约脚本，无构建、无框架。
+- 技术栈：Markdown skill + bash/Node.js 契约脚本，无全仓构建。Oracle 检查使用独立的 Vitest、fast-check 和 TanStack Oracles。
 - 运行入口：`skills/<name>/SKILL.md` 由 agent 运行时（Claude Code / Codex / pi 等）读取；脚本由 SKILL.md 显式调用。
 - 部署拓扑：无部署；`~/.agents/skills`、`~/.claude/skills` 与 `~/.gemini/config/skills` 经 symlink 消费本仓。
 - 持久状态 owner：skill 文档与脚本本身；运行期状态归调用方项目。
@@ -74,6 +74,9 @@ A02/A03 的安装目标为 `~/.agents/skills/{bdd,delegate-ticket}` 和 `~/.clau
 | skills/why | 代码与决策的动机溯源（本仓自有，改写自上游，出处同上） | 不拥有机制讲解 | SKILL.md + references/ | git CLI、gh CLI；环境可用的证据类 MCP | `node scripts/check-skills.js`与人工审查 |
 | skills/create-verification-skill | 生成项目本地 verify skill 与 feature map（本仓自有，改写自上游，出处同上） | 不拥有生成物的运行节奏与产品修复 | SKILL.md + references/ | 无 | `node scripts/check-skills.js`与人工审查 |
 | skills/maintain-verification-skill | 项目本地 verify skill 与 feature map 的漂移审计（本仓自有，改写自上游，出处同上） | 不拥有产品代码修复 | SKILL.md | 无 | `node scripts/check-skills.js`与人工审查 |
+| skills/create-oracle-skill | 为 JS/TS 纯逻辑和确定性状态机建立独立判定与变异检查，提供隔离运行工具 | 不改应用测试运行器或生产逻辑 | SKILL.md + assets/kit/ | TanStack Oracles、Vitest、fast-check、Coverage Record | `node --test skills/create-oracle-skill/tests/judge.test.mjs`，按 SKILL.md 安装后运行 `node --test skills/create-oracle-skill/tests/acceptance.mjs` |
+| skills/maintain-oracle-skill | 复现反例并区分实现缺陷、规则漂移与验证缺口 | 不自动修生产代码或放宽规则 | SKILL.md | create-oracle-skill、Required Check | 同上验收中的过期阻断和反例重放 |
+| skills/verify-oracle-autopilot-prefix | 验证连续合入前缀、输入拒绝与补丁身份复用 | 不验证真实 Git、合并或并发 | SKILL.md + coverage.json + laws.json + oracle.mjs | create-oracle-skill 的 kit、autopilot 的 topology.js | SKILL.md 的日常检查和 gaps |
 | skills/create-formal-verification-skill | 选一条承诺做形式验证，生成项目本地 formal-verify skill（本仓自有，改写自上游，出处同上） | 不拥有验证工具安装、产品修复或生成物的运行节奏 | SKILL.md + references/coverage-record.md + references/react.md | 目标项目可安装的验证工具（TLA+、Kani、react-tla 等）；autopilot 的 scripts/required-checks.js | `node scripts/check-skills.js`与人工审查 |
 | skills/maintain-formal-verification-skill | 代码变更后让 formal-verify skill 重新描述现行代码，并区分漂移与 bug（本仓自有，改写自上游，出处同上） | 不拥有产品代码修复 | SKILL.md | 目标项目的 formal-verify skill | `node scripts/check-skills.js`与人工审查 |
 | skills/investigate | 只读调研的路由与收口：机制走 how、动机叠加 why、决策给推荐与 tradeoffs（本仓自有，改写自上游，出处同上） | 不拥有机制讲解、动机溯源或代码变更 | SKILL.md | how、why | `node scripts/check-skills.js`与人工审查 |

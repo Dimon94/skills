@@ -1,0 +1,14 @@
+{
+  "stage-transition": [
+    "fixed seed 731: generated",
+    "random seed: generated"
+  ],
+  "recover-lane": [
+    "fixed seed 731: generated",
+    "random seed: generated"
+  ],
+  "invalidate-verification": [
+    "fixed seed 731: generated",
+    "random seed: generated"
+  ]
+}

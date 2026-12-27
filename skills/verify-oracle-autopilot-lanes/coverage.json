@@ -1,0 +1,33 @@
+{
+  "fingerprint": "7fbd42b9f43954aa35519abc4f3ba0e84d4dc22a0b9d6a172d316ab3d8c8b3e7",
+  "covers": [
+    "skills/autopilot/scripts/dev-dispatch.js",
+    "skills/autopilot/scripts/lanes.js",
+    "skills/autopilot/scripts/model-routing.js",
+    "skills/delegate-ticket/scripts/prepare.js",
+    "skills/herdr-autopilot/scripts/backend.js",
+    "skills/herdr-autopilot/scripts/closeout.js",
+    "skills/herdr-autopilot/scripts/issue-sync.js",
+    "skills/herdr-autopilot/scripts/layout.js",
+    "skills/herdr-autopilot/scripts/ledger.js",
+    "skills/implement/scripts/implement.js",
+    "skills/smyw/scripts/plan-changes.cjs",
+    "skills/spec-preview/lib/change-items.cjs",
+    "skills/spec-preview/lib/confirmed-body.cjs",
+    "skills/spec-preview/lib/preview-error.cjs",
+    "skills/to-mmf/scripts/check-mmf.js",
+    "skills/to-tickets/scripts/check-tickets.js"
+  ],
+  "harness": [
+    "skills/create-oracle-skill/assets/kit/"
+  ],
+  "deps": [
+    ".tmp/oracle-tools/node_modules/"
+  ],
+  "run": [
+    "node",
+    "skills/create-oracle-skill/assets/kit/run.mjs",
+    "skills/verify-oracle-autopilot-lanes"
+  ],
+  "pass": "RESULT: PASS"
+}

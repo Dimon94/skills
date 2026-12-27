@@ -15,6 +15,7 @@
 //   6. 读不到（Git 出错）与不存在严格区分：读不到一律抛错，由调用方阻塞；
 //   7. 威胁模型：面向诚实但会犯错的 lane——通过 git archive 脱离工作树脏改动（含 skip-worktree）
 //      读取与执行；主动篡改 .git 对象库、本地 hook/filter、graft 或宿主环境属于 Out-of-Scope（最高记 P2）。
+//   8. auditCoverage 单独核对工作树全部验证记录与 HEAD，覆盖路径有本地改动即阻塞，不执行 run。
 // - TEST: node --test skills/autopilot/tests/required-checks.test.js
 // ============================================================================
 
@@ -123,6 +124,49 @@ function fingerprint(repo, head, covers, tree = listTree(repo, head)) {
   const hit = (f) => covers.some(c => f === c || f.startsWith(c.endsWith('/') ? c : `${c}/`));
   return sha256([...tree].filter(([f]) => hit(f))
     .map(([f, { mode, type, oid }]) => `${mode} ${type} ${oid}\t${f}\0`).join(''));
+}
+
+function auditCoverage(repo) {
+  const inventory = new Set();
+  for (const root of SKILL_ROOTS) {
+    const parent = path.join(repo, root);
+    if (!fs.existsSync(parent)) continue;
+    for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+      if (entry.isDirectory() && SKILL_NAME.test(entry.name)) inventory.add(`${root}/${entry.name}/SKILL.md`);
+    }
+  }
+  if (!inventory.size && !fs.existsSync(path.join(repo, '.git'))) return [];
+  const tree = listTree(repo, 'HEAD');
+  const files = [...tree.keys()];
+  for (const file of files) if (file.endsWith('/SKILL.md')) inventory.add(file);
+  const dirty = [
+    ...git(repo, 'diff', '--name-only', '--no-renames', '-z', 'HEAD', '--').split('\0'),
+    ...git(repo, 'ls-files', '--others', '--exclude-standard', '-z').split('\0'),
+  ];
+  const problems = [];
+  for (const { dir } of discover(inventory)) {
+    const file = `${dir}/coverage.json`;
+    const record = path.join(repo, file);
+    if (!fs.existsSync(path.join(repo, dir, 'SKILL.md')) || !fs.existsSync(record)) {
+      problems.push({ file, reason: '缺 SKILL.md 或 coverage.json' });
+      continue;
+    }
+    const { coverage, problem } = parseCoverage(fs.readFileSync(record, 'utf8'));
+    if (problem) {
+      problems.push({ file, reason: problem });
+      continue;
+    }
+    const { covers, harness } = coverage;
+    const paths = [...covers, ...harness];
+    const missing = paths.filter(c => !files.some(f => covered(f, [c])));
+    if (missing.length) problems.push({ file, reason: `HEAD 缺覆盖或支撑路径：${missing.join(', ')}` });
+    else if (fingerprint(repo, 'HEAD', covers, tree) !== coverage.fingerprint) {
+      problems.push({ file, reason: 'stale：覆盖指纹与 HEAD 不符，请重新确认验证范围后更新指纹' });
+    } else if (dirty.some(f => covered(f, paths))) {
+      problems.push({ file, reason: 'stale：覆盖或支撑路径有未提交改动，HEAD 指纹不能证明工作树有效' });
+    }
+  }
+  return problems;
 }
 
 // 同一 Skill 在 base 上有合法覆盖记录时，同一改动不得改验证本身（Skill 目录与 harness 声明的支撑文件，
@@ -261,4 +305,4 @@ if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 2; }
 }
 
-module.exports = { parseCoverage, solve, resolve, fingerprint, mergeBase };
+module.exports = { auditCoverage, parseCoverage, solve, resolve, fingerprint, mergeBase };

@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const test = require("node:test");
 
 const script = path.resolve(__dirname, "../scripts/check-skills.js");
@@ -205,4 +205,49 @@ test("frontmatter 未加引号的标量含 ': '、' #' 或未闭合引号时失�
   fs.writeFileSync(path.join(root, "skills/unclosed/SKILL.md"), "---\nname: unclosed\ndescription: \"terminated string\"\n---\n");
   r = check(root);
   assert.equal(r.status, 0, r.stdout);
+});
+
+test("全仓校验发现历史漂移和未提交改动，不执行覆盖记录中的命令", () => {
+  const root = suite({ "verify-core": skill("verify-core") });
+  const git = (...args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  const commit = () => {
+    git("add", "-A");
+    git("-c", "user.name=test", "-c", "user.email=t@test", "commit", "-qm", "fixture");
+  };
+  git("init", "-q");
+  const code = path.join(root, "core.js");
+  const record = path.join(root, "skills/verify-core/coverage.json");
+  fs.writeFileSync(code, "v1");
+  commit();
+  const { fingerprint } = require("../skills/autopilot/scripts/required-checks.js");
+  const confirm = (covers) => fs.writeFileSync(record, JSON.stringify({
+    fingerprint: fingerprint(root, "HEAD", covers), covers, run: ["never-run-this"], pass: "PASS",
+  }));
+  confirm(["core.js"]);
+  commit();
+  assert.equal(check(root).status, 0);
+  fs.writeFileSync(code, "v2");
+  assert.equal(check(root).status, 1);
+  commit();
+  fs.writeFileSync(path.join(root, "other"), "unrelated");
+  commit();
+  const stale = check(root);
+  assert.equal(stale.status, 1);
+  assert.match(stale.stdout, /verify-core\/coverage.json.*stale/);
+  confirm(["core.js"]);
+  assert.equal(check(root).status, 0);
+  fs.mkdirSync(path.join(root, "src"));
+  git("mv", "core.js", "src/core.js");
+  commit();
+  confirm(["src/"]);
+  assert.equal(check(root).status, 0);
+  fs.writeFileSync(path.join(root, "src/new.js"), "new");
+  assert.equal(check(root).status, 1);
+  fs.unlinkSync(path.join(root, "src/new.js"));
+  confirm(["missing"]);
+  assert.equal(check(root).status, 1);
+  fs.writeFileSync(record, "{}");
+  assert.equal(check(root).status, 1);
+  fs.unlinkSync(record);
+  assert.equal(check(root).status, 1);
 });

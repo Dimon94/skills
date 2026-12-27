@@ -19,6 +19,7 @@
 //   FAIL: 根 AGENTS.md 的 `repo://` 指针指向不存在路径 → error
 //   FAIL: 非快照、非豁免 Skill 正文含中文叙述（frontmatter / 代码块 / inline code 外）或命中 termbase.json 无歧义 avoid 词 → error
 //   FAIL: 非快照 Skill 的站内/跨文件 `#anchor` 指向不存在标题 → error
+//   FAIL: 全仓验证记录缺失、无效、指纹过期或覆盖与支撑路径存在未提交改动 → error
 // L6
 //   CHAIN: 上游快照的正文由来源清单哈希锁定，本仓不改；它的断链登记在
 //          该 Skill 条目的 knownBrokenLinks 里，只报告为 known，新断链照样失败
@@ -351,6 +352,12 @@ function main() {
   };
   const names = fs.readdirSync(skillsDir).filter((n) => fs.existsSync(path.join(skillsDir, n, "SKILL.md")));
   for (const name of names) checkSkill(name, snapshots.has(name), known.get(name) || new Set(), termbase, report);
+  try {
+    const { auditCoverage } = require("../skills/autopilot/scripts/required-checks.js");
+    for (const { file, reason } of auditCoverage(root)) report("error", file, reason);
+  } catch (error) {
+    report("error", "coverage.json", error.message);
+  }
   checkRepoGuards(snapshots, report);
   checkDeprecatedAdrDir(report);
   checkAutopilotContractAlignment(report);

@@ -1,20 +1,26 @@
 ---
 name: code-review
-description: "Author/judge-separated Independent Verifier since a fixed point: mechanical + AEL Contract Crystallization gates, real-environment parent vs head Differential Verification, high-risk surface probes, and runnable P0/P1 counterexamples with Interdiff Review. Trigger: review branch, PR, WIP, or \"review since X\"."
+description: "Risk-gated Independent Verifier since a fixed point: deterministic mechanical, AEL Contract Crystallization, and diff-based mutation gates first; skip LLM review when deterministic gates cover the diff, and dispatch one-pass parent vs head Differential Verification only for uncovered high-risk surfaces or explicit user requests."
 ---
 
 # Code Review
 
-Fulfill the **Independent Verifier** role (author/judge separation) for MMF closeout and standalone diff reviews. Verify behavioral truth directly against `Done Means`, `.ael/` architectural boundaries, executable tests, and real-environment `parent vs head` **Differential Verification** (degrading to real public API verification for pure libraries/headless projects) plus one round of P0/P1 critical-defect gating—without relying on static Prose Specs or author self-reports. Retain **Interdiff Review**, pre-run **Required Checks**, and stopping after 2 consecutive `block` rounds.
+Fulfill the **Independent Verifier** role (author/judge separation) for MMF closeout and standalone diff reviews. Deterministic checks own routine correctness; LLM verification runs only when risk triggers fire or the user explicitly requests it. Verify behavioral truth directly against `Done Means`, `.ael/` architectural boundaries, executable tests, diff-based **Mutation Testing**, and real-environment `parent vs head` **Differential Verification** (degrading to real public API verification for pure libraries/headless projects) plus one round of P0/P1 critical-defect gating—without relying on static Prose Specs or author self-reports. Retain **Interdiff Review**, pre-run **Required Checks**, and stopping after 2 consecutive `block` rounds.
 
-## 1. Pin Baseline, Mechanical Gates, and AEL Contract Crystallization
+## 1. Deterministic Gate and Risk Triage (Zero LLM)
 
 1. Pin the fixed point (`parent` / `main` / commit SHA; ask if unspecified). Verify `git rev-parse <fixed-point>` resolves and the diff is non-empty.
 2. Capture unified scope: `git diff --merge-base <fixed-point>` + `git ls-files --others --exclude-standard` + `git log <fixed-point>..HEAD --oneline`. Reuse a caller-supplied Review Evidence Bundle only after verifying its fixed point, HEAD, and file list.
 3. Run the project's canonical CI / lint / typecheck / **Required Checks** first (cite existing results if the caller already ran them and HEAD is unchanged). If mechanical checks fail, return directly to the caller to fix; do not dispatch the Independent Verifier.
 4. **AEL & Contract Crystallization gate (when `.ael/` exists)**: Run `ael check --no-daemon --strict` and `ael diff --base <fixed-point> --fail-on-breaking --no-daemon` (if `ael diff` exits `70` because `<fixed-point>` predates an upstream AEL schema upgrade, fall back to inspecting `git diff <fixed-point> -- .ael/`). Fail fast on any error or warning from `ael check --strict` (look up meanings with `ael doc rules`) and on breaking spec weakening such as removed `Forbid` edges or loosened invariants; trace each finding with `ael skill show understand` (Review a change). At MMF closeout, verify **Contract Crystallization**: no ephemeral `.ael/changes/<mmf>.k` or temporary `Waiver` remains on the branch, `.ael/ael.pins` is in sync, and every cross-PR invariant introduced by the diff is encoded in code types, BDD tests, or `.ael/` public boundaries (`impl.Bind.verified_by`).
+5. **Diff-based Mutation Testing (when configured)**: Run the project's incremental mutation check on the diff (`verify-oracle-*` `gaps` for pure logic/state machines; StrykerJS `--mutate <file:startLine-endLine>` / `--incremental` for JS/TS unit suites; `cargo mutants --in-diff` for Rust) to catch **Low-Value Tests** mechanically. Fail fast on surviving non-equivalent mutants in modified logic.
+6. **Risk-gated skip decision**: If Steps 3–5 are green AND none of the triggers below match, skip Section 2 completely and emit `PASS (deterministic-only)` with **Verifiable Attestation** in Section 3:
+   - Diff touches **permissions, auth, data exposure, persistent state/migrations, or external wire contracts** without formal/oracle/automated contract coverage;
+   - Diff modifies or weakens existing test assertions and no diff-based **Mutation Testing** or `verify-oracle-*` covers the changed logic;
+   - Diff changes live UI/runtime behavior without automated `verify-*` / **Deterministic Replay** coverage;
+   - User or orchestrator explicitly requested an LLM Independent Verifier pass.
 
-Exit criteria: valid baseline, non-empty diff, and green mechanical + AEL gates.
+Exit criteria: valid baseline, non-empty diff, green deterministic gates, and an explicit `skip-to-attestation` or `dispatch-verifier` decision with matched triggers.
 
 ## 2. Independent `parent vs head` Differential Verification
 

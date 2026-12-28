@@ -1,6 +1,6 @@
 # Unattended Multi-PR Execution Through Merge (Autopilot-Full)
 
-The Coordinator owns verification and gates only — never edit product code directly. One owner carries each PR from implementation to merge; no PR merges until an Independent Verifier that did not write the code has proven the code that will land.
+The Coordinator owns verification and gates only — never edit product code directly. One owner carries each PR from implementation to merge; no PR merges without a [`code-review`](../../code-review/SKILL.md) verdict covering the code that will land.
 
 When an external host schedules via Herdr, runtime ledgers, layout, model launch, and event wakeups are owned by [`herdr-autopilot`](../../herdr-autopilot/SKILL.md); this playbook owns the multi-PR unattended verification, pre-merge classification, gate integrity, and stuck-replacement contracts. For verification without merge or dependency stacks, use [`autopilot-stack.md`](autopilot-stack.md) instead.
 
@@ -8,15 +8,13 @@ When an external host schedules via Herdr, runtime ledgers, layout, model launch
 2. **One PR, one owner, isolated worktree, parallel off trunk, persistent handoff state.**
    - Branch each PR directly off trunk in its own worktree ([`git-worktree`](../../git-worktree/SKILL.md)) and run in parallel without stacking (stacking applies only in `autopilot-stack.md`).
    - Open the PR early ([`git-push-pr`](../../git-push-pr/SKILL.md)) so CI and automated review run alongside the work.
-   - **Code-ready gate**: before submitting to independent verification, the owner strips redundancy and AI slop, reviews the diff per [Throughout Development](../SKILL.md#throughout-development), rebases onto current trunk, runs checks for touched paths on the committed head, and reports the code-ready head to the Coordinator. Keep subsequent fix rounds on that base unless trunk conflicts, breaks CI, or edits the same files, to avoid needless CI restarts.
+   - **Code-ready gate**: before review, the owner strips redundancy and AI slop, reviews the diff per [Throughout Development](../SKILL.md#throughout-development), rebases onto current trunk, runs checks for touched paths on the committed head, and reports the code-ready head to the Coordinator. Keep subsequent fix rounds on that base unless trunk conflicts, breaks CI, or edits the same files, to avoid needless CI restarts.
    - **Assume workers crash at any time**: push early and record progress in a persistent ledger/decision log; push each completed unit before starting the next; when spawning a Subagent, record its ID, state, and `stuck-after` timeout so the Coordinator can probe and take over if the parent dies. Owners use `git push --force-with-lease` only on their own branch (pinned to the SHA they last pushed or took over); on any remote push not made by themselves, stop immediately and report to the Coordinator.
-   - Owners babysit their PR to green per [`babysit.md`](babysit.md); the one exception is rebase — the owner rebases its own branch and pushes with `--force-with-lease`.
+   - Owners babysit their PR to green per [`babysit.md`](babysit.md) `drive`.
    Done criteria: every PR has a clear owner, isolated worktree, reported code-ready head, and auditable trail.
-3. **Run full independent verification once.**
-   - Launch author-independent verification at the code-ready head ([`code-review`](../../code-review/SKILL.md) plus real-surface `verify-*` or named-driver verification and diff audit). Re-run full verification only for new behavior, redesign, or a large new diff; pure rebases, conflict resolutions, or minor fixes get targeted verification only, and wording-only edits get none.
-   - A verdict is not clean without real-surface verification (when applicable) or auditing the merge-ready report's observed receipts.
+3. **Review once at the code-ready head.** `code-review` decides between `PASS (deterministic-only)` and an Independent Verifier, and owns re-checks after fixes. Runs scheduled by [`autopilot`](../../autopilot/SKILL.md) scripts still need the verifier receipt their merge gate enforces.
    - **Pre-existing baseline issues do not block**: block only for reproducible issues newly introduced or newly reached by this PR (user-hitting bugs, failed gates, docs broken by this PR); park pre-existing base issues as follow-ups.
-   Done criteria: every PR has an independent verdict bound to its current patch.
+   Done criteria: every PR has a verdict bound to its current patch.
 4. **Classify trunk delta before merge; merge only verified code tested against the landing target.** Green CI alone never authorizes merge; every new head still needs its own green CI, and post-rebase verdict carryover follows [`shipping.md`](shipping.md) step 3. Fetch trunk right before merging and classify trunk changes to avoid endless rebase loops:
    - Conflict, both sides edited the same file, or trunk changed which checks run for this PR: rebase onto latest trunk and wait for fresh green CI.
    - Both sides edited lockfiles only: if a frozen install passes on the merge result and packages changed by this PR resolve identically, no rebase needed; if install fails, rebase and fix.

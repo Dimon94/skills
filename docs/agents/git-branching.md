@@ -16,7 +16,7 @@
 
 ## 推送与合并授权
 
-- force-push 只在用户明确要求改写该分支已发布历史时执行。普通 push 因 non-fast-forward 被拒时，报告原因并等待指示，不强推。
+- force-push 只在用户明确要求改写该分支已发布历史，或授权 `babysit` 的 `drive` 模式处理本任务分支时执行。普通 push 因 non-fast-forward 被拒时，报告原因并等待指示，不强推。
 - 合并 PR 或开启 auto-merge 只在用户明确要求合并该 PR 时执行。CI 通过、review 批准和“继续”指令都不构成合并授权。
 
 ## 工作树流程

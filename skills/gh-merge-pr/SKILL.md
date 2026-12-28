@@ -21,19 +21,11 @@ Every Review Subagent must receive the exact same Review Packet; block immediate
 
 Done when: the Packet uniquely identifies the repo, PR, base, head, diff, MMF/contract inputs (`Done Means`, `.ael/`, `UI:` if any), and standards sources, and all closeout targets are locatable.
 
-## Review Rounds
+## 2. Primary Review
 
-Review this PR in a single round, as defined by `code-review`; one round includes the primary review and any triggered specialist reviews. If the caller already has an MMF Review covering this PR, reference it directly without rerunning.
+Run `code-review` against the Review Packet; it owns the risk-gated decision, rounds, fix verification, and growth stop. Reuse a caller's verdict that already covers this head. When its triggers fire, dispatch the verifier as a Read-Only Subagent. When no MMF Issue is linked, verify against executable tests, `.ael/` (if present), and the PR diff; never fabricate requirements. Finish the primary review before choosing specialist reviews.
 
-Fix commits do not open a re-review: once the counterexample for each P0/P1 turns green and Required Checks pass again, close the finding and list the counterexample commands and results in the report. Clean merges and conflict resolutions are likewise verified by tests. If a counterexample cannot be turned green, return `BLOCKED` with unresolved items and do not proceed to landing.
-
-## 2. Fixed Primary Review
-
-Launch a Read-Only Subagent to run `code-review` against the Review Packet. `code-review` owns the single-backbone **Independent Verifier** pass (mechanical + `.ael/` **Contract Crystallization** gates, real-environment `parent vs head` **Differential Verification**, inline high-risk surface probes, and P0/P1 counterexamples); this skill supplies only the fixed point, full diff, commit list, MMF/contract inputs, and standards sources without duplicating its review rules.
-
-When `.ael/` exists in the target repo, `code-review` verifies `ael check --no-daemon` passes and no ephemeral `.ael/changes/<mmf>.k` remains. When no remote MMF Issue is linked, verify directly against executable tests, `.ael/` (if present), and the PR diff; never fabricate requirements. Wait for the primary review to finish before deciding on specialist reviews so later steps do not dilute the fixed primary review.
-
-Done when: the Independent Verifier emits a current-head `PASS` or `BLOCK` verdict (with **Verifiable Attestation** when required by MMF closeout/orchestrator gates).
+Done when: `code-review` returns `PASS`, `PASS (deterministic-only)`, or `BLOCK` for the current head.
 
 ## 3. Evidence-Based Specialist Reviews
 
@@ -58,9 +50,9 @@ Done when: every piece of trigger evidence maps to a selected skill or an explic
 
 ## 4. Aggregate Current-Head Verdict
 
-Preserve the primary Independent Verifier verdict and findings (plus any compatibility `ItemVerdict` output), and place each specialist report in its own section. Never let specialist conclusions override the primary review, and never collapse separate findings into a single score.
+Preserve the primary verdict and findings (plus any compatibility `ItemVerdict` output), and place each specialist report in its own section. Never let specialist conclusions override the primary review, and never collapse separate findings into a single score.
 
-Treat provider state strictly as evidence: read `reviewDecision`, checks, mergeability, and unresolved discussions separately. Green CI and automated bot approvals do not replace an independently verified Verdict (see step 1 of [`shipping.md`](../dimon-mode/playbooks/shipping.md)).
+Treat provider state strictly as evidence: read `reviewDecision`, checks, mergeability, and unresolved discussions separately. Green CI and bot approvals alone are not a Verdict.
 Return `REVIEWED` only when all of the following hold:
 
 - Primary review is complete and the counterexample for every blocker is green;
@@ -110,4 +102,4 @@ Done when: the contract returns `COMPLETE`; direct issues are closed, and the so
 
 Report the Review Packet base/head, primary review, specialist selections and rationale, Verdict, merge SHA, parity evidence, per-item closeout contract results, unrun checks, and remaining risks. Report `REVIEWED`, `MERGED`, and closeout `COMPLETE` separately; if merged but closeout is incomplete, still report `BLOCKED` with recovery actions.
 
-Route confirmed product defects from review findings to the debugging workflow; file new issues for requirement or product-intent gaps. This skill does not fix product code: handle PR discussion and CI cleanup via [`babysit.md`](../dimon-mode/playbooks/babysit.md), and multi-PR or stacked landing via [`shipping.md`](../dimon-mode/playbooks/shipping.md). On a real merge/rebase conflict, verify both sides' intent, resolve it, and rerun checks—never `--abort` unilaterally.
+Route confirmed product defects from review findings to the debugging workflow; file new issues for requirement or product-intent gaps. This skill does not fix product code: handle PR discussion and CI cleanup via [`babysit.md`](../dimon-mode/playbooks/babysit.md), and multi-PR or stacked landing via [`shipping.md`](../dimon-mode/playbooks/shipping.md).

@@ -91,7 +91,7 @@ The verification unit is one MMF (`1 MMF = 1 MR`). Zero LLM review inside slices
 - **Standalone small change without a spec**: Skip this step and deliver on Step 3 checks.
 - **Orchestrated dispatch** (packet carries a Lane ID): Skip this step; the orchestrator schedules independent verification and morning `Attention` synthesis at MMF closeout.
 
-One round only. Stack post-review fixes as new commits on top without rewriting the reviewed commit. Handle findings by severity:
+One round only, bounded by the **Growth stop** in `code-review` Section 4. Stack post-review fixes as new commits on top without rewriting the reviewed commit. Handle findings by severity:
 
 - **P0/P1**: State the Root Cause, identify which equivalence class the counterexample belongs to and which decision dimension is missing, and fix the entire class rather than that single input. Add a row to the Spec's Decision Table if one exists; otherwise write table-driven tests covering values along that dimension. Turn the counterexample and sibling values green together, then rerun the full test suite and CI command. Do not open a re-review; under orchestrated dispatch, the orchestrator verifies via Interdiff Review.
 - **Spec gap**: Hand to the user to tighten the spec wording, then reconcile against the tightened criteria. Under orchestrated dispatch, do not ask the user: write the gap and evidence coordinates into the artifact and exit with `LANE_DONE <lane> BLOCKED needs-decision:spec-gap; <artifact-path>`.

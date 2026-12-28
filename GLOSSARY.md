@@ -125,6 +125,12 @@
 - **Checklist Model**：Lens 产出主结论后逐项拿来证伪它的跨学科模型（反演、激励、二阶效应、基础比率、安全边际）。
 - **Accommodation**：SSM 产出的候选变更，几方世界观都能接受；只能由各方本人确认，模型产出时一律待确认。
 - **Intervention Point**：CLD 模型里选定的干预目标（变量或回路），带 Meadows 杠杆等级、证伪条件与停止条件。
+- **Model-Based Testing (MBT)**：用极简参考模型驱动随机动作序列对拍真实系统，并将失败轨迹自动缩减（shrink）为最小反例的测试方法。
+- **Mutation Testing**：向源码自动注入微小缺陷（**Mutant**）并重跑测试，以杀伤率（Mutation Score）度量测试套件真实检错力的方法。
+- **Deterministic Simulation Testing (DST)**：将时钟、网络、并发调度与故障注入收敛到单一随机种子，在单进程内确定性重演异步与分布式边界故障的验证方法。
+- **Metamorphic Testing (MT)**：在缺乏廉价精确真值（Oracle Problem）时，通过检验输入变换与输出之间的蜕变关系（Metamorphic Relations）做确定性判定的方法。
+- **Deterministic Replay**：开发期允许 agent 探索并缓存交互轨迹，CI 期严格按缓存零 LLM 确定性回放的 E2E 验证模式。
+- **Coverage-Guided Fuzzing (CGF)**：借助代码覆盖率插桩反馈持续变异输入语料，自动探索深层边界与崩溃路径的零 LLM 动态验证方法。
 
 ## 词条详情
 
@@ -551,6 +557,30 @@
 **Accommodation**
 : SSM（Checkland）中让持不同世界观的参与方都能接受并行动的变更，不要求达成共识。`system-lens` 中记录接受方、反对方与 `status: pending-confirmation`；模型不能把候选写成已确认。用户报告各方确认后，才能以 unitary 重新做 **Methodology Selection**，新记录用 `reroutedFrom` 指回该 SSM 版本。
 : _Avoid_: 共识、方案（泛指）、妥协。
+
+**Model-Based Testing (MBT)**
+: 用极简参考模型生成合法动作序列并同步作用于模型与真实系统，在每个承诺检查点对比可观测状态，并将失败路径自动缩减（shrink）为最小可复现序列的验证方法（如 `fast-check`、Hypothesis、TanStack Oracles 领域）。与 **Bounded Exhaustive Checking** 区分：后者在声明的小边界内穷举全部状态与时序，MBT 面向状态空间更大的代码逻辑做受控随机探索与对拍。
+: _Avoid_: 基于模型测试（中译混用）、手写状态机单测。
+
+**Mutation Testing**
+: 向目标源码自动注入微小语法/逻辑缺陷（**Mutant**）并重跑测试套件，以杀伤率（Mutation Score）客观衡量断言有效性的元验证方法（如 Stryker、Oracle `gaps` 检查）。与 **Mutant** 区分：**Mutant** 是单个设想缺陷实例，**Mutation Testing** 是套件级的自动化变异度量体系，用于拦截“高覆盖率但无有效断言”的假绿测试。
+: _Avoid_: 变异测试（仅作口语解释）、代码覆盖率（混同）。
+
+**Deterministic Simulation Testing (DST)**
+: 将时钟、网络、并发调度、IO 与故障注入全部虚拟化并绑定单一随机种子，使整个异步或分布式系统在单进程内以确定性顺序执行并可按种子精确复现故障的验证方法（如 FoundationDB、TigerBeetle、Antithesis）。与 **Ephemeral Environment** 区分：后者隔离真实进程与端口，DST 消除运行环境的非确定性本身。
+: _Avoid_: 混沌测试（泛指不可复现随机故障）、压测。
+
+**Metamorphic Testing (MT)**
+: 面向缺乏廉价精确期望输出（Oracle Problem，如复杂 UI、排序/检索、AI 输出）的场景，不直接断言单次输出的绝对值，而是验证“输入按给定规则变换后，多次输出之间是否满足必然关系（Metamorphic Relations）”的确定性判定方法。与 **Independent Oracle** 互补：有精确独立真值时用 **Independent Oracle**，无精确真值时用 **Metamorphic Testing** 替代高成本非确定性的 LLM-as-a-Judge。
+: _Avoid_: 蜕变测试（仅作中文解释）、主观打分、LLM 裁判。
+
+**Deterministic Replay**
+: 将 E2E 验证拆分为“录制/修复期（允许 agent 探索交互并写入缓存）”与“验证/CI 期（严格按缓存零 LLM 确定性回放，如 `--strict-cache`）”两阶段，消除 CI 阶段大模型调用成本与非确定性波动。与 **Execution Trace Artifact** 区分：后者是单次运行留下的取证产物，**Deterministic Replay** 是把探索轨迹沉淀为可重复执行门禁的机制。
+: _Avoid_: 录制回放（泛指脆弱坐标脚本）、每次跑 Agent E2E。
+
+**Coverage-Guided Fuzzing (CGF)**
+: 借助代码覆盖率插桩实时收集新触发的分支与路径，驱动语料库持续变异以钻入深层边界、解析漏洞与未处理异常的零 LLM 动态验证方法（如 libFuzzer、AFL++）。与 **Model-Based Testing (MBT)** 区分：MBT 依赖显式参考模型与动作前置条件，CGF 面向解析器、协议与边界输入以覆盖率反馈驱动无模型探索。
+: _Avoid_: 模糊测试（泛指盲目随机输入）、红队测试（泛指 LLM 对抗）。
 
 ## 待确认词汇
 

@@ -140,12 +140,7 @@ for skill_md in "$ROOT"/skills/*/SKILL.md; do
   link_named_skill "$name" "$(dirname "$skill_md")"
 done
 
-for name in \
-  research \
-  domain-modeling
-do
-  link_named_skill "$name" "$MATTPOCOCK_SKILLS_DIR/skills/engineering/$name"
-done
+link_named_skill domain-modeling "$MATTPOCOCK_SKILLS_DIR/skills/engineering/domain-modeling"
 link_named_skill grilling "$MATTPOCOCK_SKILLS_DIR/skills/productivity/grilling"
 
 link_named_skill brainstorming-only "$BRAINSTORMING_SKILLS_DIR/brainstorming-only"

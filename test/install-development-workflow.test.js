@@ -60,6 +60,8 @@ test("重装链接本仓 smyw，链接依赖仍按最终来源检查", (t) => {
     const smyw = path.join(destination, "smyw");
     assert.ok(fs.lstatSync(smyw, { throwIfNoEntry: false })?.isSymbolicLink());
     assert.equal(fs.realpathSync(smyw), path.join(root, "skills/smyw"));
+    // 上游夹具也有 research，本仓版本必须胜出。
+    assert.equal(fs.realpathSync(path.join(destination, "research")), path.join(root, "skills/research"));
   }
   assert.equal(fs.readFileSync(upstreamSkill, "utf8"), "old upstream\n");
   fs.renameSync(env.SMYW_REPO_DIR, path.join(home, "retired-smyw-source"));

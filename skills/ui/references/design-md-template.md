@@ -51,15 +51,25 @@ Use this structure when initializing or reshaping `DESIGN.md`. It preserves full
 - **Accent & Semantic**: primary action / destructive / success / warning（每屏仅一个最高权重主操作）
 - **Typography**: display / heading / body / mono（字阶区分、中英文混排节奏、数字使用等宽 tabular）
 - **Shape & Elevation**: radius scale + nested concentric rule；elevation via layered shadow vs. structural border
-- **Motion & Continuity**: easing intent、duration band、reduced-motion fallback
+- **Motion & Continuity**: easing intent、duration band、reduced-motion fallback（具体档位与中断规则见第 5 节）
 
 ### 4. Platform-Idiomatic Rules
 - 摘录自命中平台的 3–5 条项目级强约束（导航模型、返回/退出手势、热区/快捷键、安全区或窗口形态）。
 - **Responsive Strategy（Web/多端）**：内容驱动断点（组件用 `@container` + `rem`，页面壳用 `@media` + `em`）；流体字阶与间距采用带 `rem` 截距的 `clamp()` 且 `max ≤ 2.5×min`；声明关键形状变形（如侧栏→轨→底栏 / 表格→卡片）。
 
+### 5. Dynamic UX & State Contract
+- **The UI Stack**:
+  - `Empty`（空态分类）：首次无数据 / 筛选无结果 / 清空完成各自的布局、语气与下一步 CTA
+  - `Loading`：防闪烁延迟阈值（默认 200–300ms）、最短可视驻留（~300ms）与骨架屏几何占位规则
+  - `Partial`：稀疏数据（1 条/缺省字段/同步中）的降级展示
+  - `Error`（异常恢复）：就近字段校验、可重试瞬时故障（保留用户输入）与致命边界
+- **State & Concurrency**: 异步与交互流程使用显式状态机/穷尽联合类型（禁散落互斥布尔）；声明提交幂等、过期请求丢弃与 Optimistic UI 挂起/回滚规则
+- **Motion Bands（Productive vs. Expressive）**: 效率型（高频控件，例 `150–220ms`）与表达型（关键转折，例 `260–400ms`）曲线、时长 Token 及 `prefers-reduced-motion` 退化
+- **Microinteraction & Focus**: 主操作 Trigger → Rules → Feedback（首反馈 ≤100–200ms）；弹层开关、删除与报错后的焦点归属及 `aria-live` 播报
+
 ## 视觉与交互约束
 
-- **Craft Floor**: 操作区域保持位置一致与连续性（仅进度/变化区域允许伸缩）；单屏单一视觉主角；数学居中按视觉居中微调；AI/动态流式交互按阅读节奏选逐词或逐句入场；320 CSS px 无横向滚动，全屏按场景选 `100dvh`/`100svh`，仅在 `(hover: hover) and (pointer: fine)` 下隐藏悬停操作。
+- **Craft Floor**: 操作区域保持位置一致与连续性（零 Layout Shift，仅进度/变化区域允许伸缩）；可中断动画（Interruptible Animation：动画中途随时可反向或重定目标，不跳回起点、不锁死用户输入）；单屏单一视觉主角；数学居中按视觉居中微调；AI/动态流式交互按阅读节奏选逐词或逐句入场；320 CSS px 无横向滚动，全屏按场景选 `100dvh`/`100svh`，仅在 `(hover: hover) and (pointer: fine)` 下隐藏悬停操作。
 - **Anti-Pattern Guardrails**: 首稿未通过遮名测试或落入默认模板时整版推翻重来；局部精修显式声明“仅改目标区域，不动已验收部分”。
 - **改版基线**: 棕地改版优先复用现有真实组件与 Token，不凭空重画平行设计系统。
 ```

@@ -1,6 +1,6 @@
 ---
 name: ui
-description: "UI/UX design, responsive strategy, motion, and verification entrypoint: research UI prior art, pick React UI libraries, initialize DESIGN.md, build content-driven breakpoints & fluid scales, animate/choreograph/gesture interactions, stress-test with worst-case data or review motion, redesign an existing frontend or audit its animations, or save UI taste corrections to DESIGN.md."
+description: "UI/UX design, dynamic states, motion, responsive strategy, and verification entrypoint: research UI prior art, pick React UI libraries, initialize/update DESIGN.md, build The UI Stack (empty/loading/partial/error) & interruptible motion, stress-test or verify interactions, redesign an existing frontend, or persist UI/UX conventions and taste corrections to DESIGN.md."
 ---
 
 # UI
@@ -11,7 +11,8 @@ Single progressive-disclosure entrypoint for UI work. Open only the 1–2 disclo
 
 1. **Read-only upstream**: `upstream/emilkowalski/` and `upstream/batuhankarasakal/` hold locked Upstream Snapshots (sync via `sync-upstream-skills`); `upstream/external/` holds folded third-party UI skills (`better-*`, `frontend-design`, `webapp-testing`). Never edit them in place.
 2. **Scratch prototypes & lock**: Build prototypes outside the repo via [prototype/UI.md](../prototype/UI.md) and confirm the visual baseline in [smyw](../smyw/SKILL.md) (`UI: confirmed <ref> sha256:<64-hex>`). Do not create in-repo `/prototypes/` routes.
-3. **Dual-zone `DESIGN.md`**: Preserve `spec-preview`'s three managed As-Built headings (`UI 技术栈与源码坐标`, `Design Tokens`, `页面与路由清单`). Write normative intent and `learn-taste` rules under `Design Intent` / `视觉与交互约束`, with real `repo://` paths only.
+3. **Dual-zone `DESIGN.md`**: Preserve `spec-preview`'s three managed As-Built headings (`UI 技术栈与源码坐标`, `Design Tokens`, `页面与路由清单`). Write normative intent, dynamic UX conventions, and `learn-taste` rules under `Design Intent` / `视觉与交互约束`, with real `repo://` paths only.
+4. **Dynamic UX Floor & Persistence**: Every interactive or async view must cover **The UI Stack** (Ideal, Empty, Loading, Partial, Error), **Interruptible Animation**, and focus/reduced-motion rules per [dynamic-ux.md](references/dynamic-ux.md), and persist new project-level state/motion conventions into `DESIGN.md` during build/redesign.
 
 ## Route
 
@@ -25,6 +26,7 @@ Single progressive-disclosure entrypoint for UI work. Open only the 1–2 disclo
 
 ### 2. Build Motion, Interaction & Static Craft
 
+- **Stateful/interactive UI baseline (required for every interactive or async view)** → [dynamic-ux.md](references/dynamic-ux.md) (The UI Stack, Statechart/race hygiene, Productive vs. Expressive motion, interruptibility, and build-time `DESIGN.md` persistence)
 - Single Web animation → [animate](upstream/emilkowalski/animate/SKILL.md)
 - Multi-element sequence, stagger, or view swap → [choreograph](upstream/emilkowalski/choreograph/SKILL.md)
 - Drag, swipe, drawer, or snap-point gesture → [gestures](upstream/emilkowalski/gestures/SKILL.md)
@@ -40,7 +42,7 @@ Single progressive-disclosure entrypoint for UI work. Open only the 1–2 disclo
 
 ### 3. Break, Fix & Review
 
-Apply each step's fixes before running the next.
+Apply each step's fixes before running the next. Static renders alone never verify interactive UI—exercise state transitions (**The UI Stack**), mid-flight interruption, and layout stability.
 
 - Worst-case / schema-backed data stress test → [break-ui](upstream/emilkowalski/break-ui/SKILL.md)
 - Layout shift on load or click → [fix-layout-shift](upstream/emilkowalski/fix-layout-shift/SKILL.md)
@@ -70,13 +72,12 @@ Overhaul an existing frontend in this order; each step ends with its result writ
 4. **Converge components**: migrate callers onto the single component source and delete the parallel copies. Done when no duplicate primitive (button, input, dialog) remains.
 5. **Responsive & mobile**: `responsive-strategy` + its checker, then `mobile-native`. Done when the checker exits 0.
 6. **i18n**: externalize every user-visible string for each requested locale, then give room per `better-layout`. Done when switching locale leaves no hard-coded string.
-7. **Verify**: `break-ui`, then `webapp-testing` screenshots across light/dark × mobile/desktop × each locale. Done when every `break-ui` finding is fixed or listed as accepted and every screenshot cell was inspected.
+7. **Verify**: `break-ui` + `interrupt-ui` + `fix-layout-shift`, then `webapp-testing` interaction checks across **The UI Stack** states × light/dark × mobile/desktop × each locale. Done when every finding is fixed or listed as accepted and every interaction/screenshot cell was inspected.
 
 ### 6. Closeout & Taste
 
-Run in the same session before clearing context whenever the user corrected UI or edited values by hand:
-
-- Extract corrections into `DESIGN.md` → [learn-taste](upstream/emilkowalski/learn-taste/SKILL.md) (non-UI engineering mistakes stay in `correct` / `retro`)
+- **Build/redesign closeout (automatic)**: persist newly established project conventions for **The UI Stack**, motion bands, microinteractions, or error recovery into `DESIGN.md` (`Design Intent › 5. Dynamic UX & State Contract`), then run `spec-preview refresh-design`.
+- **User-correction closeout**: run in the same session whenever the user corrected UI or edited values by hand → [learn-taste](upstream/emilkowalski/learn-taste/SKILL.md) (non-UI engineering mistakes stay in `correct` / `retro`).
 
 ## References
 
@@ -89,4 +90,5 @@ Run in the same session before clearing context whenever the user corrected UI o
 ## Done Criteria
 
 - Name the disclosed file(s) followed and satisfy each file's completion criterion.
-- Confirm all 3 invariants hold; run `spec-preview refresh-design` and exit 0 whenever `DESIGN.md` changed.
+- Confirm all 4 invariants hold; for any interactive or async UI, verify **The UI Stack** (all 5 states), **Interruptible Animation** (mid-flight reversal), zero layout shift, and `prefers-reduced-motion` via interaction checks—not static render alone.
+- Persist any new or changed state, empty/error, or motion conventions to `DESIGN.md` and run `spec-preview refresh-design` (exit 0) whenever `DESIGN.md` changed.

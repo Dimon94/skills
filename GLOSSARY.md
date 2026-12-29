@@ -49,7 +49,8 @@
 - **Developer**：按派发合同实现并交回本片证据的人。
 - **As-Built UI Baseline**：目标项目 `DESIGN.md` 中以真实源码、组件与 Design Tokens 为唯一真相源的描述性现状半区，由 `spec-preview` 托管刷新与零悬空校验（多应用仓经仓根 `AGENTS.md` 的 `设计基线：` 指针索引）。
 - **Design Intent**：目标项目 `DESIGN.md` 中的规范性设计意图半区，记录目标平台、信息密度、风格原型、语义 Token 意图与反模式护栏，由 `ui` 初始化并在 `spec-preview refresh-design` 时逐字节保留。
-- **Craft Floor**：跨平台不可妥协的通用界面手艺与交互底线（如操作区零 Layout Shift、单一视觉主角、光学对齐与反 AI 模板默认态），区别于随产品定位变化的风格原型。
+- **Craft Floor**：跨平台不可妥协的通用界面手艺与交互底线（如操作区零 Layout Shift、可中断动画、单一视觉主角、光学对齐与反 AI 模板默认态），区别于随产品定位变化的风格原型。
+- **The UI Stack**：任一交互视图须一等建模的五态全集（Ideal、Blank/Empty、Loading、Partial、Error），区别于只画理想态的静态界面与仅用于审阅的 **Fixture State**。
 - **Wireflow**：描述多页面、弹层（`panels[]`）与流程步骤（`flows[]`）之间真实产品控件触发与跳转关系的机械可校验交互连线。
 - **Preview Chrome**：原型 HTML 中用于压测、演练或切态的辅助调试外壳（不属于产品设计面），须与被审阅设计面隔离，不进入 `smyw` 设计画布。
 - **Fixture State**：由预设数据或全局环境维度（规模压测、空态、降级态等）直接驱动的静态审阅场景，区别于由真实产品控件点击触发的 **Wireflow** 跳转。
@@ -255,8 +256,12 @@
 : _Avoid_: 风格备忘录、纯口头审美要求、脱离 `DESIGN.md` 的第二份设计规范。
 
 **Craft Floor**
-: 适用于所有平台与风格原型的通用界面手艺与可用性底线，包括操作区位置连续性（零 Layout Shift）、单一视觉主角与主操作、材质克制、光学对齐与去 AI 模板反模式。它是默认生效的卫生底线，不把个人风格偏好硬化为唯一模板。
+: 适用于所有平台与风格原型的通用界面手艺与可用性底线，包括操作区位置连续性（零 Layout Shift）、可中断动画（Interruptible Animation：动画中途收到新指令时从当前位置与速度无缝转向，不跳回起点、不锁死用户输入）、单一视觉主角与主操作、材质克制、光学对齐与去 AI 模板反模式。它是默认生效的卫生底线，不把个人风格偏好硬化为唯一模板。
 : _Avoid_: 固定模板风、个人审美硬编码、主观形容词规范。
+
+**The UI Stack**
+: 任一交互视图在设计与实现阶段必须一等覆盖的五种状态全集：Ideal（理想态）、Blank/Empty（空态，含首次无数据、筛选无结果与清空完成）、Loading（加载态，含防闪烁延迟）、Partial（部分数据态）与 Error（异常态，含就近报错、现场保留与恢复出口）。它属于产品界面的动态生命周期规范（落于 **Design Intent**），区别于仅用于原型压测与静态审阅的数据夹具 **Fixture State**。
+: _Avoid_: 五态（泛指）、边界态、空态异常态（零散罗列）、Happy Path 补丁。
 
 **Wireflow**
 : 预览方案中描述页面、弹层（`panels[]` 的 `from` / `fromSelector` / `parent`）与流程步骤（`flows[].steps[]` 的 `page` / `target`）之间由真实产品控件触发与联动关系的机械可校验交互连线。多页面或含弹层方案由 `smyw --check` 与 `spec-preview build` 强制校验无悬空、无环且不可省略；不用于承载由 **Preview Chrome** 驱动的压测或切态。

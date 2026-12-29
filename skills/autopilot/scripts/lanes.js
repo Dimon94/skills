@@ -207,7 +207,7 @@ function topCallbackPrompt(owner, stage, execution = null) {
     const workers = contract
       ? `${contract} ${WORKER_GATES}`
       : ` 只有 plan.json 的 breakeven 证明并行墙钟短于本会话直做时，才按 worker-dispatch 拆成互不相交的均衡叶切片（单份 plan.json + gate validate-plan/render-prompt/merge-wave），${WORKER_GATES}`;
-    return `${base}${routing} ${MMF_DISPATCH}${workers} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 mmf_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后跑独立 verifier 验真（Verifiable Attestation）并生成经 implement.js 校验通过的验收计划 JSON，按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），执行 ap handoff --reason awaiting_merge --mmf-plan <abs-path> [--compare <abs-path>] --summary "<一句话>" 交接。总控送审并经人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
+    return `${base}${routing} ${MMF_DISPATCH}${workers} 本 MMF 按自动调度执行（planning_mode: auto）。用 coordinator-review 交回 MMF 合同草稿（AEL 支持栈走 .ael/ 薄合同，否则走弹性 Spec）与 Type 2 可逆分歧。Epic 对齐后以 mmf_signoff 交接终审（含 UI 变更时经 smyw 确认原型并附 --preview；UI: none 无需预览），等人工确认后开始开发。PR/MR 就绪后默认走确定性门禁收口（未命中 code-review §1.6 风险触发项时记录 deterministic-only 豁免与 Verifier n/a 回执，仅命中风险项或显式要求时派独立 verifier 验真）并生成经 implement.js 校验通过的验收计划 JSON，按 closeout.md#preview-gate 准备送审（含 UI 变更附 --compare compare/plan.json，非 UI 附 Attention.md），执行 ap handoff --reason awaiting_merge --mmf-plan <abs-path> [--compare <abs-path>] --summary "<一句话>" 交接。总控送审并经人工确认、登记 merge_confirmed 后再合入，最后用 done 交接。`;
   }
   return base + routing + executionPrompt(stage, execution);
 }
@@ -724,7 +724,7 @@ const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const isElasticSpec = spec => spec?.elastic === true && !nonempty(spec.planSha) && !nonempty(spec.specSha);
 const COMMIT_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/i;
 const DIGEST_HEX = /^[0-9a-f]{64}$/i;
-const VERIFIER_EXEMPTIONS = new Set(['docs-only']);
+const VERIFIER_EXEMPTIONS = new Set(['docs-only', 'deterministic-only']);
 
 function validateAttestationShape(att, expectedHead) {
   if (!att || typeof att !== 'object') return { ok: false, reason: '缺 Verifiable Attestation 对象' };
@@ -759,6 +759,11 @@ function validateAttestationShape(att, expectedHead) {
 function hasVerifierExemption(spec) {
   const ex = spec?.verifierExemption;
   return Boolean(ex && VERIFIER_EXEMPTIONS.has(ex.kind) && nonempty(ex.reason));
+}
+
+function isDeterministicOnlyExemption(spec) {
+  const ex = spec?.verifierExemption;
+  return ex?.kind === 'deterministic-only' && nonempty(ex?.reason);
 }
 
 function evidenceKey(facts) {
@@ -836,9 +841,14 @@ function reviewBlocks(facts, add, submit) {
       add('review', `verifier 需要唯一的当前提交独立验真、零未处理 P0/P1、通过结论与有效 Verifiable Attestation${detail}，增量复审须经 base 接回整段验真`, 'review',
         `按 verifier Review lane 的 result_file 补齐当前 head 的 JSON 结论与 Verifiable Attestation，再运行 ${submit}`);
     }
+  } else if (isElasticSpec(spec) && isDeterministicOnlyExemption(spec)) {
+    const verifierReceipt = verdict?.checks?.find(g => g.name === 'Verifier');
+    if (verifierReceipt?.status !== 'n/a') {
+      add('review', 'deterministic-only 豁免须携带 implement.js 校验通过的 Verifier n/a 确定性回执', 'implement', submit);
+    }
   } else if (isElasticSpec(spec) && !hasVerifierExemption(spec)) {
-    add('review', '当前 head 要求独立 verifier 实证（Verifiable Attestation）；禁止静默回退旧双轴，仅 docs-only 豁免须显式声明 verifierExemption', 'review',
-      `为当前 head 派发独立 verifier 并提交 Verifiable Attestation，再运行 ${submit}`);
+    add('review', '当前 head 要求独立 verifier 实证（Verifiable Attestation）；禁止静默回退旧双轴，仅 deterministic-only / docs-only 豁免须显式声明 verifierExemption', 'review',
+      `为当前 head 派发独立 verifier 并提交 Verifiable Attestation，或按确定性门禁声明 deterministic-only 豁免后重新运行 ${submit}`);
   } else {
     for (const axis of ['standards', 'spec']) {
       const current = linkedCurrent(reviews, axis, treeHead);

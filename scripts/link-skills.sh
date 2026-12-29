@@ -9,9 +9,20 @@ set -euo pipefail
 # 保留 Claude 和 Codex 的 KitMesh 投影，拒绝覆盖其他普通目录。
 # 指向本仓 skills/ 但目标已不存在的 symlink（Skill 被删或改名）会被清掉；其他悬空链接不碰。
 
+# 用法：
+#   scripts/link-skills.sh          把本仓 skills/ 软链到四个宿主目录
+#   scripts/link-skills.sh --check  只读校验四个宿主目录是否存在缺失、静态副本或外指软链漂移
+MODE="link"
+if [ "${1:-}" = "--check" ]; then
+  MODE="check"
+elif [ "$#" -gt 0 ]; then
+  echo "usage: link-skills.sh [--check]" >&2
+  exit 2
+fi
+
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # 运行时链接只能指向主工作树；任务工作树会随收尾删除，链接会悬空
-if [ "$(git -C "$REPO" rev-parse --absolute-git-dir)" != "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)" ]; then
+if [ "$MODE" = "link" ] && [ "$(git -C "$REPO" rev-parse --absolute-git-dir)" != "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)" ]; then
   echo "error: run link-skills.sh from the main worktree, not a task worktree ($REPO)." >&2
   exit 1
 fi
@@ -111,6 +122,45 @@ link_destination() {
     echo "linked $name -> $src ($DEST)"
   done
 }
+
+check_destination() {
+  local host="$1" DEST="$2" target name src i resolved
+  for i in "${!names[@]}"; do
+    name="${names[$i]}"
+    src="${srcs[$i]}"
+    target="$DEST/$name"
+    if [ -L "$target" ]; then
+      resolved="$(readlink -f "$target" 2>/dev/null || true)"
+      if [ "$resolved" != "$(readlink -f "$src")" ]; then
+        echo "drift	$host	$target	symlink points to $(readlink "$target") (expected $src)"
+        DRIFT=$((DRIFT + 1))
+      fi
+    elif [ -e "$target" ]; then
+      if check_projections "$host" "$target" >/dev/null 2>&1; then
+        continue
+      fi
+      echo "drift	$host	$target	non-symlink directory/file shadows $src"
+      DRIFT=$((DRIFT + 1))
+    else
+      echo "drift	$host	$target	missing symlink to $src"
+      DRIFT=$((DRIFT + 1))
+    fi
+  done
+}
+
+if [ "$MODE" = "check" ]; then
+  DRIFT=0
+  check_destination claude "$CLAUDE_SKILLS_DIR"
+  check_destination codex "$CODEX_SKILLS_DIR"
+  check_destination agents "$AGENTS_SKILLS_DIR"
+  check_destination gemini "$GEMINI_SKILLS_DIR"
+  if [ "$DRIFT" -gt 0 ]; then
+    echo "drift check failed: $DRIFT issue(s)" >&2
+    exit 1
+  fi
+  echo "ok: ${#names[@]} skills linked across 4 hosts"
+  exit 0
+fi
 
 link_destination claude "$CLAUDE_SKILLS_DIR"
 link_destination codex "$CODEX_SKILLS_DIR"

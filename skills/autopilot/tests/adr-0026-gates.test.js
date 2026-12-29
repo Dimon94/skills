@@ -288,6 +288,29 @@ test('autopilot CLI 透传 decisions / topology，model-routing 支持 verifier 
       reviews: twoAxisReviews,
     });
     assert.equal(explicitExempt.kind, 'advance', JSON.stringify(explicitExempt));
+
+    // deterministic-only 豁免：无需 LLM review 记录，但必须携带 implement.js 产出的 Verifier n/a 确定性回执
+    const detOnlyVerdict = {
+      ...facts.verdict,
+      checks: [{ name: 'Verifier', status: 'n/a' }],
+    };
+    const detOnlyPass = lanes.decide(lane, 'awaiting_merge', {
+      ...elasticFacts,
+      spec: { ...elasticFacts.spec, verifierExemption: { kind: 'deterministic-only', reason: 'CI 与 AEL 门禁全绿，未命中 code-review §1.6 风险触发项' } },
+      verdict: detOnlyVerdict,
+      reviews: [],
+    });
+    assert.equal(detOnlyPass.kind, 'advance', JSON.stringify(detOnlyPass));
+
+    // deterministic-only 若缺 Verifier n/a 回执仍必须阻断（fail-close）
+    const detOnlyMissingReceipt = lanes.decide(lane, 'awaiting_merge', {
+      ...elasticFacts,
+      spec: { ...elasticFacts.spec, verifierExemption: { kind: 'deterministic-only', reason: '声称确定性通过但缺回执' } },
+      verdict: { ...facts.verdict, checks: [] },
+      reviews: [],
+    });
+    assert.equal(detOnlyMissingReceipt.kind, 'blocked');
+    assert.ok(detOnlyMissingReceipt.blocks.some((b) => b.gate === 'review' && /deterministic-only/i.test(b.missing)));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

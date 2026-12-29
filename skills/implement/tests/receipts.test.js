@@ -81,8 +81,17 @@ test('单轴 Verifier 回执通过时不强制要求 Standards/Spec，非法或�
   assert.equal(passed.verdict, 'pass', JSON.stringify(passed));
   assert.deepEqual(passed.checks.find(g => g.name === 'Verifier'), { name: 'Verifier', status: 'pass', source: 'receipt' });
 
+  const detOk = 'deterministic-only | node --test; ael check | 无未覆盖高风险面，未削弱测试断言';
+  const detPrefixed = 'code-review: deterministic-only | npm test | 纯内部重构且全量测试通过';
+  for (const detail of [detOk, detPrefixed]) {
+    const detPassed = run([...baseGates, { name: 'Verifier', base, status: 'n/a', detail }]);
+    assert.equal(detPassed.verdict, 'pass', `${detail}: ${JSON.stringify(detPassed)}`);
+    assert.deepEqual(detPassed.checks.find(g => g.name === 'Verifier'), { name: 'Verifier', status: 'n/a', source: 'receipt' });
+  }
+
   for (const [label, extra] of [
-    ['Verifier 不可豁免', [{ name: 'Verifier', base, status: 'n/a', detail: 'code-review: no-risk | check.js | 跳过' }]],
+    ['Verifier 不可用旧 Standards 理由豁免', [{ name: 'Verifier', base, status: 'n/a', detail: 'code-review: no-risk | check.js | 跳过' }]],
+    ['Verifier deterministic-only 缺字段', [{ name: 'Verifier', base, status: 'n/a', detail: 'deterministic-only | npm test | ' }]],
     ['Verifier 空 detail', [{ name: 'Verifier', base, status: 'pass', detail: '   ' }]],
     ['Verifier 重复回执', [
       { name: 'Verifier', base, status: 'pass', detail: '第一条' },

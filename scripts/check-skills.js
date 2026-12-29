@@ -300,6 +300,13 @@ function checkAutopilotContractAlignment(report) {
       report("error", "skills/autopilot/SKILL.md", "残留旧双轴 `--axis <standards|spec>`（缺 `verifier`）；改用 `--axis <verifier|standards|spec>`");
     }
   }
+  const codeReviewSkill = path.join(skillsDir, "code-review/SKILL.md");
+  if (fs.existsSync(codeReviewSkill)) {
+    const text = fs.readFileSync(codeReviewSkill, "utf8");
+    if (/Only an explicit\s+`?verifierExemption`?\s+with\s+`?kind:\s*"docs-only"`?/i.test(text)) {
+      report("error", "skills/code-review/SKILL.md", "残留仅允许 docs-only 跳过 Differential Verification 的旧约束；须与 §1.6 deterministic-only 风险门控一致");
+    }
+  }
   const lanesScript = path.join(skillsDir, "autopilot/scripts/lanes.js");
   if (fs.existsSync(lanesScript)) {
     const text = fs.readFileSync(lanesScript, "utf8");

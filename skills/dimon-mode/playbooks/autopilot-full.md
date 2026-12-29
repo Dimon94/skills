@@ -1,6 +1,6 @@
 # Unattended Multi-PR Execution Through Merge (Autopilot-Full)
 
-The Coordinator owns verification and gates only — never edit product code directly. One owner carries each PR from implementation to merge; no PR merges without a [`code-review`](../../code-review/SKILL.md) verdict covering the code that will land.
+The Coordinator owns verification and gates only — never edit product code directly. One owner carries each PR from implementation to merge; no PR merges without a current-head verification verdict (`PASS (deterministic-only)` or a [`code-review`](../../code-review/SKILL.md) verifier verdict) covering the code that will land.
 
 When an external host schedules via Herdr, runtime ledgers, layout, model launch, and event wakeups are owned by [`herdr-autopilot`](../../herdr-autopilot/SKILL.md); this playbook owns the multi-PR unattended verification, pre-merge classification, gate integrity, and stuck-replacement contracts. For verification without merge or dependency stacks, use [`autopilot-stack.md`](autopilot-stack.md) instead.
 
@@ -12,7 +12,7 @@ When an external host schedules via Herdr, runtime ledgers, layout, model launch
    - **Assume workers crash at any time**: push early and record progress in a persistent ledger/decision log; push each completed unit before starting the next; when spawning a Subagent, record its ID, state, and `stuck-after` timeout so the Coordinator can probe and take over if the parent dies. Owners use `git push --force-with-lease` only on their own branch (pinned to the SHA they last pushed or took over); on any remote push not made by themselves, stop immediately and report to the Coordinator.
    - Owners babysit their PR to green per [`babysit.md`](babysit.md) `drive`.
    Done criteria: every PR has a clear owner, isolated worktree, reported code-ready head, and auditable trail.
-3. **Review once at the code-ready head.** `code-review` decides between `PASS (deterministic-only)` and an Independent Verifier, and owns re-checks after fixes. Runs scheduled by [`autopilot`](../../autopilot/SKILL.md) scripts still need the verifier receipt their merge gate enforces.
+3. **Verify once at the code-ready head.** Default to `PASS (deterministic-only)` when deterministic gates are green and no risk trigger in [`code-review`](../../code-review/SKILL.md) Section 1.6 fires (in [`autopilot`](../../autopilot/SKILL.md) scripts, declare `verifierExemption: deterministic-only` with an `implement.js`-validated `Verifier` `n/a` receipt). Invoke `code-review` only when risk triggers fire or explicitly requested; when invoked, it owns re-checks after fixes.
    - **Pre-existing baseline issues do not block**: block only for reproducible issues newly introduced or newly reached by this PR (user-hitting bugs, failed gates, docs broken by this PR); park pre-existing base issues as follow-ups.
    Done criteria: every PR has a verdict bound to its current patch.
 4. **Classify trunk delta before merge; merge only verified code tested against the landing target.** Green CI alone never authorizes merge; every new head still needs its own green CI, and post-rebase verdict carryover follows [`shipping.md`](shipping.md) step 3. Fetch trunk right before merging and classify trunk changes to avoid endless rebase loops:

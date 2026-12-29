@@ -163,3 +163,39 @@ test("拒绝损坏、宿主不匹配或不完整的 KitMesh 投影", (t) => {
     assert.ok(fs.lstatSync(target).isDirectory());
   }
 });
+
+test("--check 检测静态副本、外指软链与缺失项，恢复软链后通过", (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+  const check = () => spawnSync("bash", [path.join(f.repo, "scripts/link-skills.sh"), "--check"], {
+    encoding: "utf8",
+    env: { ...process.env, CLAUDE_SKILLS_DIR: f.dests[0], AGENTS_SKILLS_DIR: f.dests[1], GEMINI_SKILLS_DIR: f.dests[2], CODEX_SKILLS_DIR: f.dests[3] },
+  });
+
+  // 初始全部缺失 -> 必红
+  assert.equal(check().status, 1);
+
+  // 先正常软链 -> 必绿
+  assert.equal(run(f).status, 0);
+  const ok = check();
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+
+  // 模拟 Magpie 静态副本覆盖 agents 目录 -> 必红
+  const agentsTarget = path.join(f.dests[1], "kept");
+  fs.unlinkSync(agentsTarget);
+  fs.mkdirSync(agentsTarget);
+  fs.writeFileSync(path.join(agentsTarget, ".magpie-library"), "copied");
+  const copyDrift = check();
+  assert.equal(copyDrift.status, 1);
+  assert.match(copyDrift.stdout, /non-symlink directory\/file shadows/);
+
+  // 模拟外指软链覆盖 claude 目录 -> 必红
+  fs.rmSync(agentsTarget, { recursive: true, force: true });
+  fs.symlinkSync(path.join(f.repo, "skills/kept"), agentsTarget);
+  const claudeTarget = path.join(f.dests[0], "kept");
+  fs.unlinkSync(claudeTarget);
+  fs.symlinkSync(path.join(f.root, "elsewhere"), claudeTarget);
+  const symDrift = check();
+  assert.equal(symDrift.status, 1);
+  assert.match(symDrift.stdout, /symlink points to/);
+});

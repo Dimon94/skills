@@ -21,11 +21,16 @@ Every Review Subagent must receive the exact same Review Packet; block immediate
 
 Done when: the Packet uniquely identifies the repo, PR, base, head, diff, MMF/contract inputs (`Done Means`, `.ael/`, `UI:` if any), and standards sources, and all closeout targets are locatable.
 
-## 2. Primary Review
+## 2. Primary Verification and Risk-Gated Review
 
-Run `code-review` against the Review Packet; it owns the risk-gated decision, rounds, fix verification, and growth stop. Reuse a caller's verdict that already covers this head. When its triggers fire, dispatch the verifier as a Read-Only Subagent. When no MMF Issue is linked, verify against executable tests, `.ael/` (if present), and the PR diff; never fabricate requirements. Finish the primary review before choosing specialist reviews.
+Reuse a caller's verdict that already covers this head. Otherwise, run deterministic gates first (canonical CI, lint/typecheck, Required Checks, `.ael/` closeout when present, and diff-based Mutation Testing / `verify-oracle-*` when configured) and evaluate the risk triggers in `code-review` Section 1.6 (uncovered permissions/auth/data-exposure/persistent-state/external-contract paths, weakened test assertions without mutation/oracle coverage, uncovered live UI/runtime behavior, or explicit user request).
 
-Done when: `code-review` returns `PASS`, `PASS (deterministic-only)`, or `BLOCK` for the current head.
+- **No risk trigger fires and deterministic gates are green**: record `PASS (deterministic-only)` with exact commands and outputs directly—do not invoke `code-review`.
+- **Any risk trigger fires or the user explicitly requests LLM review**: invoke `code-review` against the Review Packet (dispatching the verifier as a Read-Only Subagent); it owns rounds, fix verification, and growth stop. When no MMF Issue is linked, verify against executable tests, `.ael/` (if present), and the PR diff; never fabricate requirements.
+
+Finish primary verification before choosing specialist reviews.
+
+Done when: the current head has `PASS (deterministic-only)` or a `code-review` verdict (`PASS` or `BLOCK`).
 
 ## 3. Evidence-Based Specialist Reviews
 

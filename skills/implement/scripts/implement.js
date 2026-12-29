@@ -223,6 +223,13 @@ function standardsExemption(reason) {
   return risks.sort().join(',');
 }
 
+function deterministicOnlyExemption(reason) {
+  if (typeof reason !== 'string') return false;
+  const [basis, gatesRun, observation, ...extra] = reason.split('|').map(field => field.trim());
+  if (!gatesRun || !observation || extra.length) return false;
+  return basis === 'deterministic-only' || basis === 'code-review: deterministic-only';
+}
+
 function receipts(gates, head, gaps) {
   const checks = [];
   const hasVerifier = list(gates).some(gate => gate?.name === 'Verifier' && gate.base === head);
@@ -230,9 +237,10 @@ function receipts(gates, head, gaps) {
   for (const name of required) {
     const matches = list(gates).filter(gate => gate?.name === name && gate.base === head);
     const [gate] = matches;
-    // Standards 免查理由沿用 detail，审查出处由调度核对独立 Review lane。
+    // Standards / Verifier 免查理由沿用 detail，审查出处由调度核对独立 Review lane 或 deterministic-only 豁免。
     const exempt = gate?.status === 'n/a' && (['E2E', 'ablation'].includes(name) ||
-      (name === 'Standards' && standardsExemption(gate.detail) !== null));
+      (name === 'Standards' && standardsExemption(gate.detail) !== null) ||
+      (name === 'Verifier' && deterministicOnlyExemption(gate.detail)));
     if (matches.length !== 1 || !text(gate?.detail) || !(exempt || gate.status === 'pass')) {
       gaps.push({ kind: 'gate', actual: `${name} 缺当前提交的唯一通过回执或合法豁免`, rerun: [] });
     }

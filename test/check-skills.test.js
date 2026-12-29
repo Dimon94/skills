@@ -251,3 +251,19 @@ test("全仓校验发现历史漂移和未提交改动，不执行覆盖记录�
   fs.unlinkSync(record);
   assert.equal(check(root).status, 1);
 });
+
+test("拦截 code-review 残留仅 docs-only 豁免旧文案，修复后通过", () => {
+  const root = suite({
+    "code-review": "---\nname: code-review\ndescription: test\n---\n\nOnly an explicit `verifierExemption` with `kind: \"docs-only\"` may skip runtime Differential Verification.\n",
+  });
+  const bad = check(root);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /code-review\/SKILL\.md.*deterministic-only/);
+
+  fs.writeFileSync(
+    path.join(root, "skills/code-review/SKILL.md"),
+    "---\nname: code-review\ndescription: test\n---\n\nAn explicit `verifierExemption` with `kind: \"deterministic-only\"` or `kind: \"docs-only\"` may skip runtime Differential Verification.\n"
+  );
+  const good = check(root);
+  assert.equal(good.status, 0, good.stdout);
+});

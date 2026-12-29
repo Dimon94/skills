@@ -9,8 +9,7 @@ test('R10 PR 在推送和合并前都必须走共享预览门', () => {
   const push = read('../../git-push-pr/SKILL.md');
   const merge = read('../../gh-merge-pr/SKILL.md');
   const gate = read('../references/closeout.md').split('## Preview Gate\n')[1].split('\n## 1.')[0];
-  assert.match(gate, /has a `Preview:` lock line[\s\S]*?`compare [^\n]+/);
-  assert.match(gate, /no `Preview:` lock line[\s\S]*?`delta [^\n]+[\s\S]*?explicit user confirmation of the current preview before merging or pushing/);
+  assert.match(gate, /When the task changes UI[^\n]*before pushing the PR branch, merging the PR, or fast-forwarding local `main`[^\n]*`smyw`[^\n]*Wait for explicit user confirmation of the current visual review before pushing or merging/);
   assert.doesNotMatch(push, /If the linked Spec has a `Preview:` lock/i);
   const pushGate = push.indexOf(previewGate);
   const mergeGate = merge.indexOf(previewGate);

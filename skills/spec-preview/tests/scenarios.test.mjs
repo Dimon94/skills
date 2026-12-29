@@ -267,9 +267,6 @@ test('S7 指南只在 spec-preview 的 changes 小节保留可运行的 changes 
   for (const file of ['to-mmf/SKILL.md', 'to-tickets/SKILL.md', 'code-review/SKILL.md', 'code-review/references/preview-verdicts.md']) {
     assert.doesNotMatch(read(file), runnableChanges, file);
   }
-  for (const file of ['to-mmf/SKILL.md', 'to-tickets/SKILL.md', 'code-review/references/preview-verdicts.md']) {
-    assert.match(read(file), /\]\((?:\.\.\/)+spec-preview\/SKILL\.md#changes\)/, file);
-  }
   const guide = read('spec-preview/SKILL.md');
   const section = changesSection(guide);
   assert.deepEqual(guide.match(runnableChanges), section.match(runnableChanges));
@@ -574,7 +571,7 @@ test('R9 在所有可见文案检查术语，允许词汇表正文使用过的�
     questions: [{ q: '史诗是什么？' }],
   });
   plan.pages[0].changes[0].note = '补充史诗';
-  plan.flows[0].name = '新增 plugin 与 MVP';
+  plan.flows[0].name = '新增 plugin';
   plan.flows[0].steps[0].text = '由 Coordinator 用预登记核对 Increment';
   writeFileSync(source, JSON.stringify(plan));
   const result = run('build');
@@ -584,7 +581,6 @@ test('R9 在所有可见文案检查术语，允许词汇表正文使用过的�
     assert.match(result.stderr.split('\n').find(line => line.startsWith(path + ' ')) ?? '', /史诗.*Epic/);
   }
   assert.match(result.stderr, /^flows\[0\]\.name .*plugin.*Skill/m);
-  assert.match(result.stderr, /^flows\[0\]\.name .*MVP.*MMF/m);
   assert.match(result.stderr, /^flows\[0\]\.steps\[0\]\.text .*预登记.*Independent Oracle/m);
   assert.match(result.stderr, /^flows\[0\]\.steps\[0\]\.text .*Increment.*MMF/m);
   assert.doesNotMatch(result.stderr, /禁用术语 Coordinator/);

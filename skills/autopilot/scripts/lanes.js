@@ -48,6 +48,7 @@ const IDLE = new Set(['idle', 'waiting', 'completed', 'failed', 'interrupted', '
 const TERMINAL_STAGES = new Set(['awaiting_merge', 'merge_confirmed', 'done']);
 const GROUP_PREFIX = { map: 'Map', epic: 'Epic', fix: 'Fix' };
 const COORD_TAG = 'Coord';
+const BOT_EPIC = { launch: 'top', groupKind: 'epic', tag: 'Epic', task: 'planning' };
 
 // ----------------------------------------------------------------------------
 // 阶段拓扑表：单一真相源，决定 launch 方式、分组归属、标题前缀与默认模型角色
@@ -66,10 +67,13 @@ const STAGE_SPEC = {
   fix:    { launch: 'top',      groupKind: 'fix',  tag: 'Fix',    task: null },
 };
 
-function requireStage(raw) {
+function requireStage(raw, botDispatch) {
   const stage = String(raw || '').trim();
   // dd841/dd850/epic-91：独立 Epic 会话只写一次计划，lane 永远停在 active，白占一个会话。
-  if (stage === 'epic') throw new Error('Epic 规划由总控在本线程直接执行 to-epic，不再起独立 Epic 会话；拆出的 MMF 用 ap plan --stage mmf 派发');
+  if (stage === 'epic') {
+    if (botDispatch) return { stage, spec: BOT_EPIC };
+    throw new Error('Epic 规划由总控在本线程直接执行 to-epic，不再起独立 Epic 会话；拆出的 MMF 用 ap plan --stage mmf 派发');
+  }
   const spec = STAGE_SPEC[stage];
   if (!spec) throw new Error(`无效 --stage "${stage}"；允许值：<${Object.keys(STAGE_SPEC).join('|')}>`);
   return { stage, spec };
@@ -93,7 +97,7 @@ function stageTag(stage, seq) {
     if (!/^[1-9]\d*$/.test(num)) throw new Error(`--seq 需要正整数，收到 "${seq}"`);
     return `M${num}`;
   }
-  return STAGE_SPEC[stage].tag;
+  return (STAGE_SPEC[stage] || BOT_EPIC).tag;
 }
 
 // ----------------------------------------------------------------------------
@@ -140,9 +144,13 @@ function isMmf(lane) {
   return /^(MMF|M[1-9]\d*)$/.test(lane.tag);
 }
 
+function isClosed(lane) {
+  return lane.status === 'done' || lane.status === 'superseded';
+}
+
 function isRegisteredMmf(ledger, groupKey, caller) {
   return Object.values(ledger.lanes).some(
-    (l) => isMmf(l) && l.status !== 'done' && l.group_key === groupKey && l.thread_id === caller,
+    (l) => isMmf(l) && !isClosed(l) && l.group_key === groupKey && l.thread_id === caller,
   );
 }
 
@@ -155,7 +163,7 @@ function assertGroupCaller(ledger, group, spec, caller) {
   }
   const conflict = Object.values(ledger.groups || {}).find(
     (g) => g.group_key !== group.group_key && g.owner_thread === caller &&
-      Object.values(ledger.lanes).some((l) => l.group_key === g.group_key && l.status !== 'done'),
+      Object.values(ledger.lanes).some((l) => l.group_key === g.group_key && !isClosed(l)),
   );
   if (conflict) {
     const mount = conflict.kind === 'epic' && spec.groupKind === 'fix'
@@ -220,10 +228,14 @@ function ownerTitleForGroup(group) {
   return `[${COORD_TAG}] ${rest}`;
 }
 
-function planLane(ledger, resolveRole, flags, caller, executionFor = () => null) {
-  const { stage, spec } = requireStage(flags.stage);
+function planLane(ledger, resolveRole, flags, caller, executionFor = () => null, botLaunch = null) {
+  const { stage, spec } = requireStage(flags.stage, botLaunch);
   const issue = requireIssue(flags.issue, '--issue');
   const ref = resolveGroupRef(stage, spec, flags, issue);
+  const currentOwner = ledger.groups?.[ref.groupKey]?.owner_thread;
+  if (botLaunch && currentOwner && currentOwner !== caller) {
+    throw new Error(`分组 ${ref.groupKey} 已有项目总控 ${currentOwner}；由派发 Bot 联系现有总控，请该总控为 ${issue} 执行 ap plan --stage ${stage} 并按普通派工登记`);
+  }
   const group = ensureGroup(ledger, ref, flags['group-label'], caller, spec);
   const tag = stageTag(stage, flags.seq);
   const title = formatPrefixedLabel({ prefix: `[${tag}]`, issue, label: flags.label, maxCols: MAX_TITLE_COLS, kind: '会话标题' });
@@ -232,7 +244,15 @@ function planLane(ledger, resolveRole, flags, caller, executionFor = () => null)
   const key = configKey(flags, spec.task, stage === 'review');
   const execution = stage === 'mmf' || stage === 'fix' ? executionFor(key.slice('work.'.length)) : null;
   const callback_prompt = spec.launch === 'top' ? topCallbackPrompt(caller, stage, execution) : null;
-  const selection = dispatchModel(key, resolveRole(key, flags), spec.launch);
+  let selection = dispatchModel(key, resolveRole(key, flags), spec.launch);
+  if (botLaunch) {
+    const expected = selection.launch_args.modelSelection;
+    selection = [selection, ...selection.fallbacks].find(({ launch_args: { modelSelection: model } }) =>
+      model.instanceId === botLaunch.providerInstanceId && model.model === botLaunch.model);
+    if (!selection) {
+      throw new Error(`${key} 首轮使用 ${botLaunch.providerInstanceId}/${botLaunch.model}，不在当前配置的主选或回退中；派发 Bot 用 ap model --launch top --task ${key.slice(5)} 取得 launch_args 后重新启动（主选 ${expected.instanceId}/${expected.model}）`);
+    }
+  }
   const plan_id = crypto.randomUUID();
   const plans = ledger.model_plans ??= {};
   plans[plan_id] = { caller, group: group.id, stage, tag, issue, title, route: selection.model_route, ...(execution && { execution }) };
@@ -285,25 +305,25 @@ function assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, 
   }
 }
 
-function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
+function registerLane(ledger, flags, { owner, ownerSnap, childSnap, botDispatch }) {
   const id = String(flags.id || '').trim();
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(id)) throw new Error(`--id "${id}" 需匹配 [a-z0-9][a-z0-9._-]{0,63}`);
   if (ledger.lanes[id]) throw new Error(`lane "${id}" 已登记`);
-  const { stage, spec } = requireStage(flags.stage);
+  const { stage, spec } = requireStage(flags.stage, botDispatch);
   const issue = requireIssue(flags.issue, '--issue');
   const ref = resolveGroupRef(stage, spec, flags, issue);
   const group = ledger.groups?.[ref.groupKey];
   if (!group) throw new Error(`分组 ${ref.groupKey} 不存在；先跑 plan`);
   const tag = stageTag(stage, flags.seq);
   const isMmfCaller = spec.groupKind === 'epic' && spec.launch === 'subagent' && isRegisteredMmf(ledger, group.group_key, owner);
-  assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, isMmfCaller });
+  if (!botDispatch) assertTopology({ owner, ownerSnap, childSnap, group, stage, spec, tag, isMmfCaller });
   assertGroupCaller(ledger, group, spec, owner);
   const planId = flags['plan-id'];
   const plan = ledger.model_plans?.[planId];
   const model_route = registrationRoute(plan, { owner, group, stage, tag, issue });
   assertDispatchedModel(model_route, childSnap);
-  assertInheritedRuntime(ownerSnap, childSnap);
-  if (plan.execution?.mode === 'delegate' && !String(childSnap.firstUserText || '').includes(executionPrompt(stage, plan.execution).trim())) {
+  if (!botDispatch) assertInheritedRuntime(ownerSnap, childSnap);
+  if (!botDispatch && plan.execution?.mode === 'delegate' && !String(childSnap.firstUserText || '').includes(executionPrompt(stage, plan.execution).trim())) {
     throw new Error(`启动消息缺少${EXECUTOR_CONTRACT}（work.${plan.execution.task}）；原样贴入 plan.callback_prompt`);
   }
   if (stage === 'dev') {
@@ -318,6 +338,7 @@ function registerLane(ledger, flags, { owner, ownerSnap, childSnap }) {
   const now = new Date().toISOString();
   const lane = {
     id, issue, group_key: ref.groupKey, stage, launch: spec.launch, tag, model_route,
+    ...(botDispatch && { bot_dispatch: botDispatch }),
     ...(plan.execution && { execution: plan.execution }),
     task_id: requireText(flags['task-id'], '--task-id'),
     thread_id: childSnap.threadId,
@@ -643,7 +664,7 @@ function pollLanes(ledger, owner, snapshots, opts = {}) {
     awaiting_merge: [], escalated: [], dispatch_diagnostics: [], other_threads: 0,
   };
   for (const lane of Object.values(ledger.lanes)) {
-    if (lane.status === 'done') continue;
+    if (isClosed(lane)) continue;
     const owned = lane.owner_thread === owner;
     if (!owned) out.other_threads += 1;
     if (lane.status !== 'escalated' && (owned || lane.thread_id === owner)) {
@@ -706,7 +727,8 @@ function brief(lane) {
 }
 
 function isWatched(lane) {
-  return lane.status !== 'done' && (lane.status !== 'awaiting_merge' || isMmf(lane));
+  return !(lane.bot_dispatch && lane.owner_thread === lane.thread_id)
+    && !isClosed(lane) && (lane.status !== 'awaiting_merge' || isMmf(lane));
 }
 
 function activeOwned(ledger, owner) {
@@ -994,7 +1016,7 @@ function decide(lane, target, facts) {
 module.exports = {
   axisRounds, reviewChain, validateAttestationShape,
   decide, digest, evidenceKey, sameKey, STAGE_SPEC, DEFAULT_STALL_MINUTES, MAX_MMF_ALIGN_REPLIES, MAX_MMF_ALIGN_STALLS, ESCALATION_KINDS,
-  isMmf, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
+  isMmf, isClosed, groupId, planLane, registerLane, setLaneStage, recordLaneReply, escalateLanePolicy, resolveLanePolicy, adoptLaneWithGroup,
   recordHandoff, ackHandoff, HANDOFF_COMMAND, readWake, validTimestamp, recordStalledDelivery, topCallbackPrompt, canHandoff,
   pollLanes, activeOwned, escalationCard, isThreadIdle,
 };

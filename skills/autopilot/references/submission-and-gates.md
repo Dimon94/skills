@@ -2,6 +2,8 @@
 
 Read this reference when submitting an MMF to `awaiting_merge`, dispatching or auditing `Required Check` / `Interdiff Review`, confirming `merge_confirmed`, or running S11 gate regressions.
 
+The project Coordinator owns these gates on a Bot dispatch. Follow [the human approval receipt](bot-dispatch.md#decisions-and-delivery) when recording a chat approval for that lane.
+
 ## MMF Submission and Merge Signoff
 
 1. **Verify current-head gates**: Wait for Dev, Test, Repair, and Review lanes to finish. Each reviewer writes the `result_file` returned by `ap register` at `<ledger-abs-path>.<lane_id>.json` inside its dedicated Review lane. Example pass record:

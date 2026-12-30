@@ -30,3 +30,5 @@ Done when: `closeout` for the Epic root reads `closed: true`, `ap poll` returns 
 ## Coordinator Context Handoff
 
 When Coordinator context grows too large, a new top-level session runs `ap adopt --id <lane_id> --from <old_thread_id>` for each active lane (migrating group Coordinator binding), joins the group, runs `ap poll --full`, and recreates the heartbeat while the old thread deletes its old heartbeat.
+
+For a Bot dispatch, keep the project thread and its ledger claim when the Bot conversation changes. For a change of Coordinator or a stopped executor, follow [Bot recovery](bot-dispatch.md#recover-a-dispatch).

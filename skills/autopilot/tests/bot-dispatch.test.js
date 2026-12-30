@@ -86,10 +86,13 @@ function fixture(t) {
     state.prepare("INSERT INTO orchestration_command_receipts VALUES (?, ?, 'thread', ?, 'accepted')")
       .run(commandId, thread, commandType);
   };
-  const approve = (thread, id, text, createdBy = 'user') => {
+  const approve = (thread, id, text, createdBy = 'user', status = 'completed') => {
     const payload = { id, role: 'user', text, createdBy, creationSource: createdBy === 'user' ? 'web' : 'mcp',
       createdAt: new Date(Date.now() + 1000).toISOString(), ...(createdBy === 'agent' && { senderThreadId: ORIGIN }) };
-    addMessage(thread, 'approval', id, payload);
+    const runId = `approval-${id}`;
+    state.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, 2, ?, ?, ?)')
+      .run(thread, runId, 'codex', JSON.stringify({ userMessageId: id }), status);
+    addMessage(thread, runId, id, payload);
     approvalEvent(thread, `dispatch-${id}`, 'message.dispatch', payload);
   };
   const edit = (thread, id, text) => {
@@ -97,9 +100,9 @@ function fixture(t) {
     const payload = JSON.parse(update.get(text, thread, id).payload_json);
     approvalEvent(thread, `edit-${id}`, 'queued-run.edit', payload);
   };
-  const delivery = (action, id, sender, status = 'completed') => {
+  const delivery = (action, id, sender, status = 'completed', firstMessage = id) => {
     state.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, 2, ?, ?, ?)')
-      .run(action.threadId, id, 'codex', JSON.stringify({ userMessageId: id }), status);
+      .run(action.threadId, id, 'codex', JSON.stringify({ userMessageId: firstMessage }), status);
     addMessage(action.threadId, id, id, { text: action.message, senderThreadId: sender });
   };
   return { launch, link, run, args, state, bots, approve, edit, delivery, synced, ledger, deps };
@@ -190,6 +193,32 @@ test('Bot notices stay pending while queued and retarget on rotation before deli
   assert.throws(() => f.run(SECOND, ...f.args), err => err.message.includes(FIRST) && err.message.includes('done'));
 });
 
+test('a terminal Bot delivery failure issues a new same-conversation request without skipping its notice', (t) => {
+  const f = fixture(t);
+  f.launch(FIRST, ORIGIN);
+  const { lane } = f.run(FIRST, ...f.args);
+  f.run(FIRST, 'handoff', '--reason', 'coordinator-review', '--summary', '第一条');
+  f.run(FIRST, 'handoff', '--reason', 'blocked', '--summary', '第二条');
+  const notify = (...args) => f.run(FIRST, 'bot-notify', '--id', lane.id, ...args);
+  let current = notify();
+  assert.equal(current.pending, 2);
+  for (const status of ['failed', 'interrupted', 'cancelled', 'rolled_back']) {
+    f.delivery(current.action, status, FIRST, status);
+    const failure = notify('--message-id', status);
+    assert.equal(failure.pending, 2);
+    const next = notify();
+    assert.equal(next.action.threadId, current.action.threadId);
+    assert.equal(next.event_seq, current.event_seq);
+    assert.notEqual(next.action.clientRequestId, current.action.clientRequestId);
+    notify('--message-id', status);
+    assert.equal(notify().action.clientRequestId, next.action.clientRequestId);
+    current = next;
+  }
+  f.delivery(current.action, 'promoted', FIRST, 'completed', 'first-message-in-target-run');
+  assert.equal(notify('--message-id', 'promoted').pending, 1);
+  assert.equal(notify().event_seq, 2);
+});
+
 test('Bot-delegated MMF keeps the human approval gates and admits ordinary child planning', (t) => {
   const f = fixture(t);
   f.launch(FIRST, ORIGIN);
@@ -207,6 +236,8 @@ test('Bot-delegated MMF keeps the human approval gates and admits ordinary child
     f.approve(FIRST, `${kind}-edited`, '审批意见待定');
     f.edit(FIRST, `${kind}-edited`, text);
     assert.throws(() => resolve(`${kind}-edited`), /Bot 转述保留待签状态/);
+    f.approve(FIRST, `${kind}-cancelled`, text, 'user', 'cancelled');
+    assert.throws(() => resolve(`${kind}-cancelled`), /Bot 转述保留待签状态/);
     assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
     f.approve(FIRST, `${kind}-human`, text);
     assert.equal(resolve(`${kind}-human`).status, 'active');
@@ -286,6 +317,27 @@ test('a registered child keeps the Bot approval requirement after Coordinator ta
   assert.throws(() => f.run(AGENT, 'resolve', '--id', child.id), /请董事长/);
   f.approve(AGENT, 'takeover-approval', `批准 irreversible ${child.id}`);
   assert.equal(f.run(AGENT, 'resolve', '--id', child.id, '--approval-message', 'takeover-approval').status, 'active');
+});
+
+test('a child first registered by the new Coordinator still requires the Chairman to approve', (t) => {
+  const f = fixture(t);
+  f.launch(FIRST, ORIGIN);
+  const root = f.run(FIRST, 'plan', '--stage', 'epic', '--issue', ISSUE);
+  f.run(AGENT, 'adopt', '--id', root.lane.id, '--from', FIRST);
+  const mmf = f.run(AGENT, 'plan', '--stage', 'mmf', '--issue', 'DD-1235', '--epic', ISSUE, '--task', 'backend', '--label', '接任开发');
+  f.launch(SECOND, AGENT);
+  const show = f.deps.showThread;
+  f.deps.showThread = id => ({ ...show(id), group: mmf.group,
+    title: id === AGENT ? mmf.owner_title : mmf.title,
+    ...(id === SECOND && { firstUserText: mmf.callback_prompt }),
+  });
+  f.deps.ensureSentinel = () => ({ label: 'fixture-sentinel' });
+  const child = f.run(AGENT, 'register', '--stage', 'mmf', '--issue', 'DD-1235', '--epic', ISSUE, '--id', 'new-child',
+    '--task-id', SECOND, '--child', SECOND, '--plan-id', mmf.plan_id, '--base', 'main', '--repo', '/fixture/repo');
+  f.run(AGENT, 'escalate', '--id', child.id, '--kind', 'irreversible', '--reason', '确认不可逆操作');
+  assert.throws(() => f.run(AGENT, 'resolve', '--id', child.id), /请董事长/);
+  f.approve(AGENT, 'new-child-approval', `批准 irreversible ${child.id}`);
+  assert.equal(f.run(AGENT, 'resolve', '--id', child.id, '--approval-message', 'new-child-approval').status, 'active');
 });
 
 test('superseding a stopped legacy lane requires human approval and preserves its tree and audit record', (t) => {

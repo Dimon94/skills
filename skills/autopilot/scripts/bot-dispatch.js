@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const FAILED_DELIVERIES = new Set(['failed', 'interrupted', 'cancelled', 'rolled_back']);
 
 function withBotState(home, read) {
   const file = path.join(home, 'bots.sqlite');
@@ -74,10 +75,13 @@ function nextNotice(lane, home, db, messageId) {
   `).get(destination);
   if (!live) throw new Error(`Bot ${dispatch.bot_id} 暂无可用的当前会话；在 Refresh 打开该 Bot 的聊天，再由本执行会话重跑 ap bot-notify --id ${lane.id}。交接仍待投递`);
   const pendingCount = outstanding.length;
-  const requestId = createHash('sha256').update(JSON.stringify([lane.thread_id, lane.id, pending.seq, destination])).digest('hex');
   const message = `[autopilot Bot 交接] ${lane.issue} · ${lane.id} · #${pending.seq} · ${pending.reason}\n` +
     `执行线程 ${lane.thread_id}，当前总控 ${lane.owner_thread}\n${JSON.stringify(pending.detail)}`;
   if (messageId === undefined) {
+    const attempts = pending.failed_attempts?.filter(attempt => attempt.thread_id === destination).length ?? 0;
+    const identity = [lane.thread_id, lane.id, pending.seq, destination];
+    if (attempts) identity.push(attempts);
+    const requestId = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
     return { lane_id: lane.id, pending: pendingCount, event_seq: pending.seq, action: {
       tool: 't3_thread_send', threadId: destination, message, mode: 'queue', clientRequestId: `autopilot:${requestId}`,
     } };
@@ -85,7 +89,6 @@ function nextNotice(lane, home, db, messageId) {
   const received = typeof messageId === 'string' && db.prepare(`
     SELECT r.status FROM orchestration_v2_projection_messages m
     JOIN orchestration_v2_projection_runs r ON r.thread_id = m.thread_id AND r.run_id = m.run_id
-      AND json_extract(r.payload_json, '$.userMessageId') = m.message_id
     WHERE m.thread_id = ? AND m.message_id = ? AND m.role = 'user'
       AND json_extract(m.payload_json, '$.senderThreadId') = ?
       AND json_extract(m.payload_json, '$.text') = ?
@@ -94,8 +97,14 @@ function nextNotice(lane, home, db, messageId) {
     throw new Error(`当前 Bot 会话 ${destination} 尚未回读到本次交接；本执行会话重跑 ap bot-notify --id ${lane.id}，按返回的 action 重试。交接仍待投递`);
   }
   if (received.status !== 'completed') {
+    const delivery = { thread_id: destination, message_id: messageId, run_status: received.status };
+    const retry = FAILED_DELIVERIES.has(received.status);
+    if (retry) {
+      const failures = pending.failed_attempts ??= [];
+      if (!failures.some(attempt => attempt.thread_id === destination && attempt.message_id === messageId)) failures.push(delivery);
+    }
     return { lane_id: lane.id, pending: pendingCount, event_seq: pending.seq,
-      delivery: { thread_id: destination, message_id: messageId, run_status: received.status } };
+      delivery, ...(retry && { retry: true }) };
   }
   pending.receipt = { thread_id: destination, message_id: messageId, at: new Date().toISOString() };
   return { lane_id: lane.id, pending: pendingCount - 1, receipt: pending.receipt, event_seq: pending.seq };
@@ -107,6 +116,8 @@ function hasHumanApproval(db, thread, messageId, expected, since) {
   const receipt = typeof messageId === 'string' && db.prepare(`
     SELECT json_extract(e.payload_json, '$.createdAt') AS at
     FROM orchestration_v2_projection_messages m
+    JOIN orchestration_v2_projection_runs run ON run.thread_id = m.thread_id AND run.run_id = m.run_id
+      AND run.status IN ('running', 'waiting', 'completed')
     JOIN orchestration_events e ON e.stream_id = m.thread_id AND e.aggregate_kind = 'thread'
       AND e.application_event_version = 2 AND e.event_type = 'message.updated'
       AND json_extract(e.payload_json, '$.id') = m.message_id

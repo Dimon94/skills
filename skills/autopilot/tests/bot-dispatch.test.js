@@ -149,9 +149,12 @@ test('Bot notifications survive rotation, reject an old-generation receipt and r
   assert.equal(next().pending, 0);
   const closed = f.run(FIRST, 'set-stage', '--id', lane.id, '--stage', 'done');
   assert.equal(closed.status, 'done');
+  assert.equal(closed.bot_notify_cwd, '/fixture/repo');
   assert.deepEqual(closed.thread_actions.map(action => action.threadId), [FIRST]);
   const done = next().action;
   assert.match(done.message, /主线与验收已回读/);
+  assert.equal(acknowledge('new').pending, 1);
+  assert.equal(next().action.clientRequestId, done.clientRequestId);
   f.addMessage(NEXT, 'reply', 'done', { text: done.message, senderThreadId: FIRST });
   assert.equal(acknowledge('done').pending, 0);
   f.launch(SECOND, NEXT);

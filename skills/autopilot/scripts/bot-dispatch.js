@@ -56,7 +56,10 @@ function enqueue(lane, reason, detail) {
 
 function nextNotice(lane, home, db, messageId) {
   const dispatch = lane.bot_dispatch;
-  const pending = dispatch.notices.find(notice => !notice.receipt);
+  const outstanding = dispatch.notices.filter(notice => !notice.receipt);
+  const recorded = messageId && dispatch.notices.find(notice => notice.receipt?.message_id === messageId);
+  if (recorded) return { lane_id: lane.id, pending: outstanding.length, receipt: recorded.receipt, event_seq: recorded.seq };
+  const [pending] = outstanding;
   if (!pending) return { lane_id: lane.id, pending: 0 };
   const destination = withBotState(home, bots => bots.prepare(`
     SELECT b.conversation_thread_id AS target
@@ -69,7 +72,7 @@ function nextNotice(lane, home, db, messageId) {
     WHERE thread_id = ? AND archived_at IS NULL AND deleted_at IS NULL
   `).get(destination);
   if (!live) throw new Error(`Bot ${dispatch.bot_id} 暂无可用的当前会话；在 Refresh 打开该 Bot 的聊天，再由本执行会话重跑 ap bot-notify --id ${lane.id}。交接仍待投递`);
-  const pendingCount = dispatch.notices.filter(notice => !notice.receipt).length;
+  const pendingCount = outstanding.length;
   const requestId = createHash('sha256').update(JSON.stringify([lane.thread_id, lane.id, pending.seq, destination])).digest('hex');
   const message = `[autopilot Bot 交接] ${lane.issue} · ${lane.id} · #${pending.seq} · ${pending.reason}\n` +
     `执行线程 ${lane.thread_id}，当前总控 ${lane.owner_thread}\n${JSON.stringify(pending.detail)}`;

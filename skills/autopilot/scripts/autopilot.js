@@ -992,7 +992,8 @@ function finishBotRoot(ledger, lane, closeout) {
   const group = ledger.groups[lane.group_key];
   const groupOpen = Object.values(ledger.lanes).some(other => other.group_key === lane.group_key && !lanes.isClosed(other));
   if (group?.owner_thread === lane.owner_thread && !groupOpen) group.owner_thread = null;
-  return { ...lane, thread_actions: [settleAction(lane)], bot_notify: `ap bot-notify --id ${lane.id}` };
+  return { ...lane, thread_actions: [settleAction(lane)], bot_notify: `ap bot-notify --id ${lane.id}`,
+    ...(lane.tree && { bot_notify_cwd: lane.tree.repo }) };
 }
 
 // DD-974：Epic Closeout 原是 SKILL.md 手工步骤，两次靠人提醒批量归档。lane 自己的票树先收，

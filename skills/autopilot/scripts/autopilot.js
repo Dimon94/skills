@@ -1229,7 +1229,7 @@ function changedApprovalHead(lane) {
   throw new Error(`lane ${lane.id} 的 PR 或 head 已变化。核对当前提交后重新发起 merge_signoff，请董事长批准新版本`);
 }
 
-function approvalTarget(lane, kind, request) {
+function approvalTarget(lane, kind, request = {}) {
   const pr = request.pr?.url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/i);
   return {
     laneId: lane.id, kind, issue: dispatch.issueKey(lane.issue), repo: pr?.[1].toLowerCase(), number: pr?.[2],
@@ -1243,14 +1243,22 @@ function approvalScope(ledger, lane, at) {
   return Object.values(ledger.lanes)
     .filter(candidate => candidate.bot_dispatch?.bot_id === lane.bot_dispatch.bot_id)
     .flatMap(candidate => candidate.bot_dispatch.notices
-      .filter(({ detail }) => Date.parse(detail.approval_request?.requested_at) <= cutoff)
+      .filter(({ reason, detail }) => {
+        if (!lanes.ESCALATION_KINDS.has(reason) || detail.lane_id !== candidate.id) return false;
+        const issuedAt = Date.parse(detail.approval_request?.requested_at);
+        // Older escalation notices have a lane and action, but no request timestamp or PR binding.
+        return !Number.isFinite(issuedAt) || issuedAt <= cutoff;
+      })
       .map(({ reason, detail }) => approvalTarget(candidate, reason, detail.approval_request)));
 }
 
 function uniquelyNamesApproval(target, kind, current, scope) {
-  const matches = request => kind === request.kind && (target.issue
-    ? target.issue === request.issue
-    : target.number === request.number && (!target.repo || target.repo === request.repo));
+  const matches = request => {
+    if (kind !== request.kind) return false;
+    if (target.issue) return target.issue === request.issue;
+    if (!request.number && !lanes.validTimestamp(request.requestedAt)) return request.issue === current.issue;
+    return target.number === request.number && (!target.repo || target.repo === request.repo);
+  };
   return matches(current) && !scope.some(request => matches(request) &&
     (request.laneId !== current.laneId || request.requestedAt !== current.requestedAt || request.reply !== current.reply));
 }

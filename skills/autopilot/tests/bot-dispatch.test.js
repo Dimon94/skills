@@ -379,6 +379,41 @@ test('a late natural reply cannot approve a replacement PR or changed operation'
   }
 });
 
+test('old-format notices prevent a late reply from approving a reissued request after upgrade', async (t) => {
+  for (const [kind, ambiguous] of [
+    ['merge_signoff', ['合并 #1', '合并 owner/repo#1', '批准 DD-1234 合并']],
+    ['irreversible', ['批准 DD-1234 不可逆操作']],
+  ]) {
+    await t.test(kind, (t) => {
+      const f = fixture(t);
+      f.launch(FIRST, ORIGIN);
+      const { lane } = f.run(FIRST, ...f.args);
+      const request = reason => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', kind, '--reason', reason).approval_request;
+      const notify = (...args) => f.run(FIRST, 'bot-notify', '--id', lane.id, ...args);
+      const resolve = id => f.run(FIRST, 'resolve', '--id', lane.id, '--approval-thread', ORIGIN, '--approval-message', id);
+      const { pr } = request('升级前已发出的请求');
+      const state = JSON.parse(fs.readFileSync(f.ledger));
+      const legacy = state.lanes[lane.id];
+      delete legacy.approval_request;
+      delete legacy.bot_dispatch.notices[0].detail.approval_request;
+      fs.writeFileSync(f.ledger, JSON.stringify(state));
+      f.delivery(notify().action, 'legacy-notice', FIRST);
+      assert.equal(notify('--message-id', 'legacy-notice').pending, 0);
+      if (pr) f.deps.pullRequest = () => ({ ...pr, head: 'b'.repeat(40) });
+      const replacement = request('升级后发起的新请求');
+      for (const [i, reply] of ambiguous.entries()) {
+        const id = `legacy-reply-${i}`;
+        f.approve(ORIGIN, id, reply);
+        assert.throws(() => resolve(id), /Bot 转述保留待签状态/, reply);
+      }
+      assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
+      assert.equal(replacement.suggested_reply, replacement.reply);
+      f.approve(ORIGIN, 'new-explicit', replacement.reply);
+      assert.equal(resolve('new-explicit').status, 'active');
+    });
+  }
+});
+
 function mergeLanes(f, requests) {
   const pulls = new Map();
   f.deps.pullRequest = tree => pulls.get(tree.path);

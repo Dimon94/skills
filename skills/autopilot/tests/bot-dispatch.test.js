@@ -299,8 +299,8 @@ test('Bot Epic plans MMFs as their ordinary Coordinator and only completes after
   assert.equal(done().status, 'done');
 });
 
-function registerEpicMmf(f, { owner, executor, issue, id }) {
-  const mmf = f.run(owner, 'plan', '--stage', 'mmf', '--issue', issue, '--epic', ISSUE, '--task', 'backend', '--label', '验证门禁');
+function registerEpicMmf(f, { owner, executor, issue, id, epic = ISSUE }) {
+  const mmf = f.run(owner, 'plan', '--stage', 'mmf', '--issue', issue, '--epic', epic, '--task', 'backend', '--label', '验证门禁', '--group-label', '验证门禁');
   f.launch(executor, owner);
   const show = f.deps.showThread;
   f.deps.showThread = id => ({ ...show(id), group: mmf.group,
@@ -308,7 +308,7 @@ function registerEpicMmf(f, { owner, executor, issue, id }) {
     ...(id === executor && { firstUserText: mmf.callback_prompt }),
   });
   f.deps.ensureSentinel = () => ({ label: 'fixture-sentinel' });
-  return f.run(owner, 'register', '--stage', 'mmf', '--issue', issue, '--epic', ISSUE, '--id', id,
+  return f.run(owner, 'register', '--stage', 'mmf', '--issue', issue, '--epic', epic, '--id', id,
     '--task-id', executor, '--child', executor, '--plan-id', mmf.plan_id, '--base', 'main', '--repo', '/fixture/repo');
 }
 
@@ -340,6 +340,40 @@ test('new MMFs still require the Chairman to approve regardless of takeover orde
       assert.throws(() => f.run(AGENT, 'resolve', '--id', child.id), /请董事长/);
       f.approve(AGENT, 'new-child-approval', `批准 irreversible ${child.id}`);
       assert.equal(f.run(AGENT, 'resolve', '--id', child.id, '--approval-message', 'new-child-approval').status, 'active');
+    });
+  }
+});
+
+test('an active Bot-managed MMF keeps its approval policy after the originating Fix finishes', (t) => {
+  const f = fixture(t);
+  f.launch(FIRST, ORIGIN);
+  const fix = f.run(FIRST, 'plan', '--stage', 'fix', '--issue', 'DD-1240', '--epic', ISSUE, '--task', 'backend', '--base', 'main').lane;
+  const mmf = registerEpicMmf(f, { owner: FIRST, executor: SECOND, issue: 'DD-1235', id: 'child' });
+  assert.equal(f.run(FIRST, 'set-stage', '--id', fix.id, '--stage', 'done').status, 'done');
+  assert.equal(f.run(FIRST, 'list').lanes.find(lane => lane.id === mmf.id).status, 'active');
+
+  const stage = ['--stage', 'dev', '--issue', 'DD-1236', '--epic', ISSUE];
+  const dev = f.run(SECOND, 'plan', ...stage, '--task', 'backend', '--label', '开发切片');
+  const show = f.deps.showThread;
+  f.deps.showThread = id => ({ ...show(id), ...(id === THIRD && { title: dev.title, parentThreadId: SECOND }) });
+  const lane = f.run(SECOND, 'register', ...stage, '--id', 'dev', '--plan-id', dev.plan_id,
+    '--task-id', THIRD, '--child', THIRD, '--base', 'main', '--repo', '/fixture/repo');
+  f.run(SECOND, 'escalate', '--id', lane.id, '--kind', 'irreversible', '--reason', '确认不可逆操作');
+  assert.throws(() => f.run(SECOND, 'resolve', '--id', lane.id), /请董事长/);
+  f.approve(SECOND, 'dev-approval', `批准 irreversible ${lane.id}`);
+  assert.equal(f.run(SECOND, 'resolve', '--id', lane.id, '--approval-message', 'dev-approval').status, 'active');
+});
+
+test('ordinary groups and inactive Bot groups retain the ordinary approval workflow', async (t) => {
+  for (const [name, epic] of [['another group', 'DD-1300'], ['same group after closeout', ISSUE]]) {
+    await t.test(name, (t) => {
+      const f = fixture(t);
+      f.launch(FIRST, ORIGIN);
+      const fix = f.run(FIRST, 'plan', '--stage', 'fix', '--issue', 'DD-1240', '--epic', ISSUE, '--task', 'backend', '--base', 'main').lane;
+      if (epic === ISSUE) f.run(FIRST, 'set-stage', '--id', fix.id, '--stage', 'done');
+      const mmf = registerEpicMmf(f, { owner: AGENT, executor: SECOND, issue: 'DD-1235', id: 'ordinary', epic });
+      f.run(AGENT, 'escalate', '--id', mmf.id, '--kind', 'irreversible', '--reason', '确认不可逆操作');
+      assert.equal(f.run(AGENT, 'resolve', '--id', mmf.id).status, 'active');
     });
   }
 });

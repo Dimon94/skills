@@ -959,10 +959,10 @@ function applyStage(ledger, lane, target, decision, deps, checkpoint) {
 }
 
 function botManaged(ledger, lane) {
-  // A group can transfer on its first adopted lane. Its dispatch origin is
-  // independent of the order in which its lanes change owners.
-  return lane.bot_dispatch || lane.bot_managed || Object.values(ledger.lanes).some(root =>
-    root.bot_dispatch && root.group_key === lane.group_key && !lanes.isClosed(root));
+  // Any active member can carry the group's approval policy after adoption
+  // or after the originating Bot lane closes.
+  return lane.bot_dispatch || lane.bot_managed || Object.values(ledger.lanes).some(member =>
+    (member.bot_dispatch || member.bot_managed) && member.group_key === lane.group_key && !lanes.isClosed(member));
 }
 
 function pendingBotApproval(ledger, lane) {

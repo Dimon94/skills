@@ -12,6 +12,13 @@ Main script: `node scripts/autopilot.js <cmd>` (abbreviated `ap <cmd>`); Decisio
 
 - **MMF submission, Required Check, Interdiff Review, `merge_confirmed`, or S11 gate regressions** → [`references/submission-and-gates.md`](references/submission-and-gates.md)
 - **Failure triage (`Suspect state before code`), retention exceptions, Epic Closeout, or Coordinator `ap adopt` handoff** → [`references/closeout-and-recovery.md`](references/closeout-and-recovery.md)
+- **Refresh Bot dispatch** → [first message, delivery receipts and replacement](references/bot-dispatch.md)
+
+## Refresh Bot Dispatch
+
+1. The Bot checks its existing ticket-to-thread record, resolves the configured work profile, and calls `t3_thread_launch` in the project with `notifyOnCompletion: true`. Use the [first message template](references/bot-dispatch.md#first-message).
+2. The launched thread runs `ap plan --stage <epic|mmf|fix> --issue <ticket>`. For MMF or Fix it also passes `--task <profile> --base <branch>`. Supply `--epic <parent-or-self>` when known. A verified Bot launch returns `launch: "self"` and the registered lane. Apply the returned thread actions before dispatching children.
+3. The project thread coordinates the ticket through approval and closeout. It records handoffs in Autopilot, then runs the returned `ap bot-notify` command to send and verify the receipt. The Bot reads the responsible thread and follows up there.
 
 ## Three-Layer Gates and Delivery Topology
 
@@ -24,7 +31,7 @@ Main script: `node scripts/autopilot.js <cmd>` (abbreviated `ap <cmd>`); Decisio
 
 Select the **Execution Profile** (`work.<id>`, backed by a **Model Pool** in `groups`) before every top-level session, leaf Subagent, or cross-harness dispatch, and re-select whenever a session transitions between splitting, implementation, testing, or review. Config is read via `scripts/model-routing.js`.
 
-- **Registered lanes**: Call `ap plan`, spread `...plan.launch_args` verbatim into the launch call, and pass `plan.plan_id` to `ap register`. Resume already-registered lanes from their ledger entry.
+- **Registered lanes**: When `ap plan` returns `launch_args`, spread them verbatim into the launch call and pass `plan.plan_id` to `ap register`. When it returns `launch: "self"`, apply its `thread_actions` and continue in the registered thread. Resume already-registered lanes from their ledger entry.
 - **Ad-hoc tasks or cross-repo Coordinators**: Run `ap catalog`, then `ap model --launch <top|subagent> --task <type>` (for reviews: `--review-scope <implementation|whole-change> --axis <verifier|standards|spec>`). Spread `launch_args` verbatim and step through `fallbacks[]` in order on provider unavailability.
 - `top` launches via `t3_thread_launch` (`modelSelection`); `subagent` launches via `delegate_task` (`target`). Abort dispatch if the tool supports only inheritance; report the config entry and error if provider, model, or effort is unavailable.
 - `model_route` returns config key, harness, model, and effort; `skill_prefix` returns `<P>` (`$` for Codex, `/` for all others).
@@ -39,7 +46,7 @@ Each **Map**, **Epic**, and standalone **Fix** owns one session group bound to o
 | Map Coordinator | `map` | Top `t3_thread_launch` | `Map <Key> <short>` | `[Map] <Key> <short>` | `<P>wayfinder <map URL>` |
 | Map search/research | `search` | Leaf `delegate_task` | Same Map group | `[Search] <Key> <short>` | `<P>wayfinder <map URL> <ticket URL>` |
 | Map non-search ticket | `grill` / `proto` | Top `t3_thread_launch` | Same Map group | `[Grill\|Proto] <Key> <short>` | `<P>wayfinder <map URL> <ticket URL>` |
-| Epic Coordinator | — (no lane) | Coordinator thread itself | `Epic <Key> <short>` | `[Coord] <Key> <short>` | Run `<P>to-epic <goal & ref>` in this thread |
+| Epic Coordinator | `epic` for Bot self-registration | Coordinator thread itself | `Epic <Key> <short>` | `[Epic] <Key> <short>` or `[Coord] <Key> <short>` | Run `<P>to-epic <goal & ref>` in this thread |
 | MMF under Epic | `mmf` (`--seq N --task <profile>`) | Top `t3_thread_launch` | Same Epic group | `[M<N>] <SpecKey> <short>` | `<P>to-mmf` → `<P>to-tickets` → dispatch Waves → `<P>dimon-mode` push PR |
 | Sub-ticket in MMF | `dev` / `merge` / `test` / `review` / `repair` | Leaf `delegate_task` | Same Epic group | `[Dev\|Merge\|Test\|Review\|Repair] <Key> <short>` | Execute single responsibility per ticket contract |
 | Standalone Bugfix | `fix` (`--task`) | Top `t3_thread_launch` | `Fix <Key> <short>` | `[Fix] <Key> <short>` | `<P>dimon-mode` per `bug-fix.md` / `small-change.md` |

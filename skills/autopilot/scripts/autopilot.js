@@ -9,7 +9,7 @@
 // - T3 调度 MCP：t3_thread_launch、delegate_task、t3_thread_group、t3_thread_update、t3_thread_send、t3_thread_organize、
 //   schedule_task 由总控 agent 调用；本 CLI 给参数（plan，含调度者 owner_title 与顶层 callback_prompt）、事后核验
 //   （register 回读分组、拓扑、命名及顶层首轮交接合同，并为顶层 lane 自动拉起哨兵）。
-// - 命令：catalog | model | plan | register | handoff | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
+// - 命令：catalog | model | plan | register | handoff | bot-notify | poll | watch | sentinel | record-reply | set-stage | escalate | resolve | adopt |
 //   heartbeat | frontier | dispatch | sync-issue | list。
 // - dispatch 由 MMF 自身登记波次及核验历史交付，参数合同见本 Skill「Enqueue」。
 // - 账本：~/.config/autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
@@ -45,6 +45,7 @@ const dispatch = require('./dev-dispatch.js');
 const { resolveConfiguredRole, readConfiguredCatalog, configKey, dispatchModel } = require('./model-routing.js');
 const decisionsMod = require('./decisions.js');
 const topologyMod = require('./topology.js');
+const botDispatch = require('./bot-dispatch.js');
 
 const SESSION = 't3code';
 const NAMESPACE = 'autopilot';
@@ -75,10 +76,18 @@ function shimHome(cliPath) {
   return fs.readFileSync(cliPath, 'utf8').match(/^home='([^']*)'$/m)?.[1];
 }
 
+function t3Home(env) {
+  return env.REFRESH_HOME || env.T3CODE_HOME || shimHome(env.T3CODE_CLI_PATH) || path.join(os.homedir(), '.t3');
+}
+
 function openT3State(env) {
   const { DatabaseSync } = require('node:sqlite');
-  const home = env.REFRESH_HOME || env.T3CODE_HOME || shimHome(env.T3CODE_CLI_PATH) || path.join(os.homedir(), '.t3');
-  return new DatabaseSync(path.join(home, 'userdata', 'statev2.sqlite'), { readOnly: true });
+  return new DatabaseSync(path.join(t3Home(env), 'userdata', 'statev2.sqlite'), { readOnly: true });
+}
+
+function readBotLaunch(thread, env) {
+  const db = openT3State(env);
+  try { return botDispatch.launch(db, t3Home(env), thread); } finally { db.close(); }
 }
 
 // thread show 只返回最近消息和当前模型；延迟登记需要从首轮引用的用户消息回读启动合同。
@@ -186,13 +195,16 @@ function defaultDeps() {
     readIssue: dispatch.readIssue, parentOf: (issue, transport) => dispatch.readIssue(issue, transport).parent,
     issueState: dispatch.issueState,
     ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
-    isThreadBusy: defaultIsThreadBusy, activeChildOwners: defaultActiveChildOwners, unsettledThreads: defaultUnsettledThreads, threadCreator: defaultThreadCreator, notifyHuman,
+    isThreadBusy: defaultIsThreadBusy, activeChildOwners: defaultActiveChildOwners, unsettledThreads: defaultUnsettledThreads,
+    threadCreator: defaultThreadCreator, readBotLaunch, notifyHuman,
   };
 }
 
 function owned(ledger, flags, env) {
   const thread = herdrLedger.callerThread(flags, env);
-  return { thread, lane: flags.id ? herdrLedger.requireOwnedLane(ledger, flags.id, thread) : null };
+  const lane = flags.id ? herdrLedger.requireOwnedLane(ledger, flags.id, thread) : null;
+  if (lane?.status === 'superseded') throw new Error(`lane ${lane.id} 已由 ${lane.superseded_by} 接替；执行 ap list 查当前负责会话`);
+  return { thread, lane };
 }
 
 function startSentinel(ledgerPath, owner, env, deps) {
@@ -254,13 +266,13 @@ function executionFor(task, env, deps) {
   return entry.executor ? { mode: 'delegate', task: entry.executor } : { mode: 'direct' };
 }
 
-// DD-952/953/954/976：父总控手写派发一个未登记的顶层线程，该线程再 plan 一次就成了新总控，
-// 又起一个同票会话，一张票两套会话。被 agent 派出却不带回报合同的线程只能自己干活，不能再当总控。
-function assertNotNestedDispatch(ledger, owner, env, deps) {
-  if (Object.values(ledger.lanes).some(lane => lane.thread_id === owner)) return;
-  if (deps.threadCreator(owner, env) !== 'agent') return;
-  const snap = deps.showThread(owner, env, 1, true);
-  if (String(snap?.firstUserText || '').includes(lanes.HANDOFF_COMMAND)) return;
+// DD-952/953/954/976: a launch prompt does not grant ownership before registration.
+function botOriginForPlan(ledger, owner, env, deps, stage) {
+  if (Object.values(ledger.lanes).some(lane => lane.thread_id === owner)) return null;
+  if (deps.threadCreator(owner, env) !== 'agent') return null;
+  const bot = deps.readBotLaunch?.(owner, env);
+  if (bot && ['epic', 'mmf', 'fix'].includes(stage)) return bot;
+  if (bot) throw new Error('Bot 派工的负责会话先对自己的票运行 ap plan --stage epic|mmf|fix，再派下级');
   throw new Error('本线程由其他 agent 派出且未登记为 lane；不要再 plan 顶层会话或另起同票会话，直接在本线程完成工作并把结果交回派发方。' +
     '派发方应先 ap plan，再用 plan.callback_prompt 启动并 ap register。');
 }
@@ -275,10 +287,126 @@ function defaultThreadCreator(threadId, env) {
   }
 }
 
+function topLanesForIssue(ledger, issue) {
+  const ref = parseIssueRef(issue);
+  if (ref.tracker === 'unsupported') return [];
+  const key = dispatch.issueKey(issue);
+  return Object.values(ledger.lanes).filter(lane => lane.launch === 'top' &&
+    parseIssueRef(lane.issue).tracker !== 'unsupported' && dispatch.issueKey(lane.issue) === key);
+}
+
+function duplicateOwner(lane) {
+  throw Object.assign(new Error(`${lane.issue} 已有负责会话 ${lane.thread_id}（lane ${lane.id}，${lane.status}，总控 ${lane.owner_thread}）；由派发 Bot 读取该会话或请用户在 Refresh 交给该 Bot，沿原 lane 继续`), {
+    existing: { issue: lane.issue, lane_id: lane.id, thread_id: lane.thread_id, owner_thread: lane.owner_thread, status: lane.status },
+  });
+}
+
+function botClaimResult(lane, group, snap) {
+  const { id, name } = group;
+  const title = lane.bot_dispatch.title;
+  const groupAction = { tool: 't3_thread_group', threadId: lane.thread_id };
+  return { launch: 'self', lane, group, thread_actions: [
+    ...(snap.group && snap.group.id !== id ? [{ ...groupAction, action: 'ungroup' }] : []),
+    ...(snap.group?.id !== id ? [{ ...groupAction, action: 'group', group: { id, name } }] : []),
+    ...(snap.title !== title ? [{ tool: 't3_thread_update', threadId: lane.thread_id, action: 'rename', title }] : []),
+  ] };
+}
+
+function replaceBotLane(ledger, old, flags, owner, env, deps, id, tree) {
+  const stage = lanes.isMmf(old) ? 'mmf' : old.tag === 'Epic' ? 'epic' : old.tag === 'Fix' ? 'fix' : null;
+  if (flags.replace !== old.id || flags.stage !== stage || lanes.isClosed(old) ||
+      old.status === 'merge_confirmed' || old.merged_head || old.delivery?.approval ||
+      (tree && tree.path === old.tree?.path)) duplicateOwner(old);
+  const db = openT3State(env);
+  try {
+    const stopped = db.prepare(`
+      SELECT 1 FROM orchestration_v2_projection_threads
+      WHERE thread_id = ? AND (archived_at IS NOT NULL OR deleted_at IS NOT NULL OR json_extract(payload_json, '$.settledAt') IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs WHERE thread_id = ?
+        AND status IN ('preparing', 'queued', 'starting', 'running', 'waiting'))
+    `).get(old.thread_id, old.thread_id);
+    const open = Object.values(ledger.lanes).some(lane => lane.id !== old.id && !lanes.isClosed(lane) &&
+      (lane.owner_thread === old.thread_id || lane.group_key === old.group_key));
+    if (!stopped || open || deps.activeChildOwners([old.thread_id], env).size) {
+      throw new Error(`先由原总控核对并收口 ${old.id} 的活动下级和同组 lane，确认旧执行会话 ${old.thread_id} 已停止并 settle，再由新负责会话重试 --replace ${old.id}`);
+    }
+    const expected = `批准替换 ${old.id}`;
+    if (!botDispatch.hasHumanApproval(db, owner, flags['approval-message'], expected, old.updated_at)) {
+      throw new Error(`请董事长在新负责会话发送“${expected}”，再由新负责会话重跑 ap plan --replace ${old.id} --approval-message <messageId>（保留原 plan 参数）`);
+    }
+  } finally {
+    db.close();
+  }
+  lanes.ackHandoff(ledger, old.id);
+  Object.assign(old, { status: 'superseded', superseded_by: id, superseded_at: new Date().toISOString() });
+  const group = ledger.groups[old.group_key];
+  if (group?.owner_thread === old.owner_thread) group.owner_thread = null;
+}
+
+function claimBotLane(ledger, flags, owner, origin, env, deps, checkpoint) {
+  if (env.T3CODE_THREAD_ID !== owner) throw new Error('在 Bot 派出的负责会话内执行 ap plan（需要宿主注入 T3CODE_THREAD_ID）');
+  const issue = dispatch.issueKey(flags.issue);
+  const existing = topLanesForIssue(ledger, issue).find(lane =>
+    !lanes.isClosed(lane) || (lane.status === 'done' && lane.bot_dispatch));
+  const resuming = existing?.bot_dispatch && existing.thread_id === owner && existing.owner_thread === owner;
+  if (existing && !resuming && flags.replace !== existing.id) duplicateOwner(existing);
+  if (!existing && flags.replace !== undefined) throw new Error(`找不到 ${issue} 的待替换 lane；先执行 ap list 核对归属`);
+  const snap = deps.showThread(owner, env, 0);
+  if (!snap || snap.parentThreadId) throw new Error('读不到本顶层负责会话；由派发 Bot 用 t3_thread_launch 启动目标项目后在该会话重跑 ap plan');
+  if (resuming) {
+    if (!existing.issue_sync && existing.status === 'active') {
+      existing.issue_sync = deps.syncIssue(existing.issue, 'started');
+    }
+    return botClaimResult(existing, ledger.groups[existing.group_key], snap);
+  }
+  const { stage } = flags;
+  const needsTree = ['mmf', 'fix'].includes(stage);
+  if (needsTree && (typeof flags.base !== 'string' || flags['read-only'] || !snap.worktreePath)) {
+    throw new Error(`本负责会话用独立工作树执行 ap plan --stage ${stage} --issue ${issue} --task <profile> --base <目标分支>；若没有工作树，由本会话用 t3_worktree_handoff 进入目标项目的任务工作树后重跑`);
+  }
+  let epic = flags.epic;
+  if (stage === 'mmf' && epic === undefined) {
+    try {
+      const parent = deps.parentOf(issue, 'mcp');
+      epic = parent === null ? issue : dispatch.issueKey(parent);
+    } catch (err) {
+      throw new Error(`读不到 ${issue} 的原生父项（${err.message}）；由本负责会话核对票面后重跑 ap plan --stage mmf --issue ${issue} --epic <父 Epic 或独立 MMF 本身> --task <profile> --base <目标分支>`);
+    }
+  }
+  let tree = null;
+  if (needsTree) {
+    try {
+      tree = deps.ownedTree(flags.repo ?? snap.worktreePath, snap.worktreePath, flags.base);
+    } catch (err) {
+      throw new Error(`${err.message}；本负责会话核对 ap plan 的 --base <目标分支> 与可选 --repo <登记仓库>，如工作树不对则先执行 t3_worktree_handoff 再重跑 ap plan`);
+    }
+  }
+  const id = `bot-${stage}-${crypto.createHash('sha256').update(JSON.stringify([issue, owner])).digest('hex').slice(0, 24)}`;
+  if (existing) replaceBotLane(ledger, existing, flags, owner, env, deps, id, tree);
+  const label = flags.label ?? '任务交付';
+  const claim = { ...flags, issue, epic };
+  const plan = lanes.planLane(ledger, key => deps.resolveRole(key, env),
+    { ...claim, label, 'group-label': flags['group-label'] ?? label }, owner, task => executionFor(task, env, deps), origin);
+  const lane = lanes.registerLane(ledger, { ...claim, id, tree, 'task-id': owner, 'plan-id': plan.plan_id }, {
+    owner, childSnap: { threadId: owner, ...origin },
+    botDispatch: { bot_id: origin.bot_id, origin_thread: origin.origin_thread, title: plan.title, notices: [] },
+  });
+  // Reserve the issue before the tracker write; a failed read-back is recoverable only in this thread.
+  checkpoint();
+  lane.issue_sync = deps.syncIssue(issue, 'started');
+  return botClaimResult(lane, plan.group, snap);
+}
+
 function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
   assertNotReconciled(ledger, flags, owner);
-  if (lanes.STAGE_SPEC[flags.stage]?.launch === 'top') assertNotNestedDispatch(ledger, owner, env, deps);
+  if (lanes.STAGE_SPEC[flags.stage]?.launch === 'top' || flags.stage === 'epic') {
+    const same = topLanesForIssue(ledger, flags.issue).find(lane => lane.bot_dispatch && lane.thread_id === owner && lane.status !== 'superseded');
+    const origin = same ? same.bot_dispatch : botOriginForPlan(ledger, owner, env, deps, flags.stage);
+    if (origin) return claimBotLane(ledger, flags, owner, origin, env, deps, checkpoint);
+    const claimed = topLanesForIssue(ledger, flags.issue).find(lane => lane.bot_dispatch && lane.status !== 'superseded');
+    if (claimed) duplicateOwner(claimed);
+  }
   const mmfExec = ['dev', 'repair'].includes(flags.stage) && activeMmf(ledger, owner)?.execution;
   if (mmfExec?.mode === 'delegate' && flags.task !== mmfExec.task) {
     throw new Error(`MMF 配置了执行转发 work.${mmfExec.task}；开发与修复切片必须用 --task ${mmfExec.task}`);
@@ -286,7 +414,7 @@ function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
   const plan = lanes.planLane(ledger, key => deps.resolveRole(key, env), flags, owner, task => executionFor(task, env, deps));
   if (plan.stage !== 'review' && plan.stage !== 'repair') return plan;
   const mine = Object.values(ledger.lanes).filter(l => lanes.isMmf(l) && l.thread_id === owner);
-  const mmf = mine.find(l => l.status !== 'done') ?? mine.at(-1);
+  const mmf = mine.find(l => !lanes.isClosed(l)) ?? mine.findLast(l => l.status === 'done');
   const { reviews, invalidReviews } = mmf ? collectReviews(ledger, mmf) : { reviews: [], invalidReviews: [] };
   if (mmf) assertNotFrozen(mmf, plan.stage, reviews, deps, checkpoint);
   const specDigest = mmf ? deps.specDigest(mmf) : null;
@@ -337,6 +465,10 @@ function planLane(ledger, flags, env, deps, checkpoint, ledgerPath) {
 function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const owner = herdrLedger.callerThread(flags, env);
   assertNotReconciled(ledger, flags, owner);
+  if (lanes.STAGE_SPEC[flags.stage]?.launch === 'top') {
+    const claimed = topLanesForIssue(ledger, flags.issue).find(lane => lane.bot_dispatch && lane.status !== 'superseded');
+    if (claimed) duplicateOwner(claimed);
+  }
   const ownerSnap = deps.showThread(owner, env, 1);
   const threadId = String(flags.child || '').trim();
   const snap = threadId && deps.showThread(threadId, env, 5, true);
@@ -386,8 +518,15 @@ function handoff(ledger, flags, env) {
     }
   }
   const event = lanes.recordHandoff(ledger, id, { reason, summary, preview, mmfPlan, compare });
+  const lane = ledger.lanes[id];
+  if (lane.bot_dispatch) {
+    const { reason, seq, at, ...detail } = event;
+    if (reason === 'done') lane.bot_dispatch.done_summary = detail.summary;
+    else botDispatch.enqueue(lane, reason, detail);
+  }
   return {
     lane_id: id, event_seq: event.seq, reason: event.reason,
+    ...(lane.bot_dispatch && { bot_notify: `ap bot-notify --id ${id}` }),
     ...(event.mmf_plan ? { mmf_plan: event.mmf_plan } : {}),
     ...(event.compare ? { compare: event.compare } : {}),
   };
@@ -741,7 +880,7 @@ function reject(blocks) {
 function directMmf(ledger, issue) {
   const key = dispatch.issueKey(issue);
   return Object.values(ledger.lanes).find(lane => {
-    if (!lanes.isMmf(lane)) return false;
+    if (!lanes.isMmf(lane) || lane.status === 'superseded') return false;
     if (lane.dispatch) return lane.dispatch.spec === key;
     return ledger.groups?.[lane.group_key]?.key !== extractIssueKey(lane.issue) && dispatch.issueKey(lane.issue) === key;
   });
@@ -821,15 +960,39 @@ function mmfStage(ledger, lane, target, flags, env, deps, checkpoint) {
 }
 
 function setStage(ledger, flags, env, deps, checkpoint) {
+  const current = ledger.lanes[flags.id];
+  if (current?.bot_dispatch && current.tag === 'Epic') {
+    const { lane } = owned(ledger, flags, env);
+    if (flags.stage !== 'done') throw new Error('Bot 派出的 Epic 总控仅在所有 MMF 收口后执行 ap set-stage --stage done');
+    const open = Object.values(ledger.lanes).filter(other => other.id !== lane.id && other.group_key === lane.group_key && !lanes.isClosed(other));
+    if (open.length) throw new Error(`Epic 仍有未收口的 lane ${open.map(other => other.id).join(', ')}；由负责人逐条收口后重试`);
+    const closeout = closeHierarchy(ledger, lane, true, deps, checkpoint);
+    if (closeout.at(-1)?.closed !== true) {
+      checkpoint();
+      throw new Error(`Epic ${lane.issue} 尚未完成票树收口；核对 ap list 的 closeout 后重试`);
+    }
+    return finishBotRoot(ledger, lanes.setLaneStage(ledger, lane.id, 'done'), closeout);
+  }
   const result = changeStage(ledger, flags, env, deps, checkpoint);
   const lane = ledger.lanes[flags.id];
   if (lane.status !== 'done' || lane.launch !== 'top') return result;
-  const ownerIdle = lanes.activeOwned(ledger, lane.owner_thread).length === 0;
+  const rootOpen = Object.values(ledger.lanes).some(root => root.id !== lane.id && root.bot_dispatch &&
+    root.thread_id === lane.owner_thread && !lanes.isClosed(root));
+  const ownerIdle = !rootOpen && lanes.activeOwned(ledger, lane.owner_thread).length === 0;
   const closeout = closeHierarchy(ledger, lane, ownerIdle, deps, checkpoint);
+  if (lane.bot_dispatch) return finishBotRoot(ledger, lane, closeout);
   // DD-974/DD-976：Fix 总控只为这一张票存在；Epic 总控在整棵票树归档后完成。最后一条 lane 收口时一并 settle。
   const ownerDone = ownerIdle && (lane.group_key.startsWith('fix:') || closeout.at(-1)?.closed === true);
   const actions = [settleAction(lane), ...(ownerDone ? [settleAction({ thread_id: lane.owner_thread })] : [])];
   return { ...result, thread_actions: actions, ...(closeout.length && { closeout }) };
+}
+
+function finishBotRoot(ledger, lane, closeout) {
+  botDispatch.enqueue(lane, 'done', { summary: lane.bot_dispatch.done_summary ?? '负责会话已完成 Autopilot 收口', closeout });
+  const group = ledger.groups[lane.group_key];
+  const groupOpen = Object.values(ledger.lanes).some(other => other.group_key === lane.group_key && !lanes.isClosed(other));
+  if (group?.owner_thread === lane.owner_thread && !groupOpen) group.owner_thread = null;
+  return { ...lane, thread_actions: [settleAction(lane)], bot_notify: `ap bot-notify --id ${lane.id}` };
 }
 
 // DD-974：Epic Closeout 原是 SKILL.md 手工步骤，两次靠人提醒批量归档。lane 自己的票树先收，
@@ -924,7 +1087,8 @@ function poll(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   }));
   const result = lanes.pollLanes(ledger, owner, snapshots,
     { full: flags.full === true, stallMinutes, sentinelTick: flags['sentinel-tick'] === true });
-  const doneTop = Object.values(ledger.lanes).filter(lane => lane.owner_thread === owner && lane.status === 'done' && lane.launch === 'top');
+  const doneTop = Object.values(ledger.lanes).filter(lane => lane.owner_thread === owner && lane.status === 'done' && lane.launch === 'top' &&
+    !(lane.bot_dispatch && lane.thread_id === owner));
   const unsettled = deps.unsettledThreads(doneTop.map(lane => lane.thread_id), env);
   const unsettledDone = doneTop.filter(lane => unsettled.has(lane.thread_id))
     .map(lane => ({ lane_id: lane.id, issue: lane.issue, thread_id: lane.thread_id, action: settleAction(lane) }));
@@ -969,13 +1133,13 @@ function heartbeat(ledger, flags, env) {
 
 function frontier(ledger, flags, deps) {
   const result = deps.mapFrontier(String(flags.map || '').trim());
-  const running = new Map(Object.values(ledger.lanes).filter(l => l.status !== 'done').map(l => [parseIssueRef(l.issue).id, l.id]));
+  const running = new Map(Object.values(ledger.lanes).filter(l => !lanes.isClosed(l)).map(l => [parseIssueRef(l.issue).id, l.id]));
   const dispatched = result.frontier.filter(t => running.has(t.issue)).map(t => ({ ...t, lane_id: running.get(t.issue) }));
   return { ...result, frontier: result.frontier.filter(t => !running.has(t.issue)), dispatched };
 }
 
 function activeMmf(ledger, thread) {
-  return Object.values(ledger.lanes).find(lane => lanes.isMmf(lane) && lane.thread_id === thread && lane.status !== 'done');
+  return Object.values(ledger.lanes).find(lane => lanes.isMmf(lane) && lane.thread_id === thread && !lanes.isClosed(lane));
 }
 
 function assertNotReconciled(ledger, flags, thread) {
@@ -986,10 +1150,43 @@ function assertNotReconciled(ledger, flags, thread) {
   }
 }
 
+function notifyBot(ledger, flags, env) {
+  if (!env.T3CODE_THREAD_ID) throw new Error('在负责会话内执行 ap bot-notify --id <lane_id>（需要宿主注入 T3CODE_THREAD_ID）');
+  const { lane } = owned(ledger, flags, env);
+  if (!lane?.bot_dispatch) throw new Error('ap bot-notify --id 需要本线程负责的 Bot 派工 lane');
+  const db = openT3State(env);
+  try { return botDispatch.nextNotice(lane, t3Home(env), db, flags['message-id']); } finally { db.close(); }
+}
+
+function resolve(ledger, flags, env) {
+  const { lane } = owned(ledger, flags, env);
+  const botCoordinator = lane.bot_dispatch || Object.values(ledger.lanes).some(root => root.bot_dispatch && root.thread_id === lane.owner_thread);
+  if (botCoordinator && lane.status === 'escalated') {
+    if (env.T3CODE_THREAD_ID !== lane.owner_thread) throw new Error('由本负责会话记录董事长的批准');
+    const db = openT3State(env);
+    const expected = `批准 ${lane.escalated_kind} ${lane.id}`;
+    try {
+      if (!botDispatch.hasHumanApproval(db, lane.owner_thread, flags['approval-message'], expected, lane.updated_at)) {
+        throw new Error(`请董事长在负责会话发送“${expected}”，再由总控执行 ap resolve --id ${lane.id} --approval-message <messageId>。Bot 转述保留待签状态`);
+      }
+    } finally { db.close(); }
+  }
+  return lanes.resolveLanePolicy(ledger, lane.id);
+}
+
+function adopt(ledger, flags, env) {
+  const caller = herdrLedger.callerThread(flags, env);
+  if (botDispatch.actor(t3Home(env), caller)) throw new Error('Bot 保持派发与验收角色；请由接任的项目总控执行 ap adopt');
+  const lane = herdrLedger.requireLane(ledger, flags.id);
+  if (lane.status === 'superseded') throw new Error(`lane ${lane.id} 已由 ${lane.superseded_by} 接替`);
+  return lanes.adoptLaneWithGroup(ledger, flags.id, flags.from, caller);
+}
+
 const COMMANDS = {
   plan: planLane,
   register,
   handoff,
+  'bot-notify': notifyBot,
   dispatch: (ledger, flags, env, deps, checkpoint) => {
     const caller = herdrLedger.callerThread(flags, env);
     const mmf = activeMmf(ledger, caller);
@@ -1002,8 +1199,8 @@ const COMMANDS = {
   heartbeat,
   'record-reply': (ledger, flags, env) => lanes.recordLaneReply(ledger, owned(ledger, flags, env).lane.id, flags),
   escalate: (ledger, flags, env) => lanes.escalateLanePolicy(ledger, owned(ledger, flags, env).lane.id, flags),
-  resolve: (ledger, flags, env) => lanes.resolveLanePolicy(ledger, owned(ledger, flags, env).lane.id),
-  adopt: (ledger, flags, env) => lanes.adoptLaneWithGroup(ledger, flags.id, flags.from, herdrLedger.callerThread(flags, env)),
+  resolve,
+  adopt,
 };
 
 function runCli(argv, env = process.env, deps = defaultDeps()) {
@@ -1071,10 +1268,15 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
   const escalationLane = ['escalate', 'record-reply', 'set-stage'].includes(command) ? flags.id : null;
   let notifiedKind = lanes.escalationCard(ledger.lanes[escalationLane])?.kind;
   const checkpoint = () => {
+    const lane = ledger.lanes[escalationLane];
+    const card = lanes.escalationCard(lane);
+    const notify = escalationLane && lanes.ESCALATION_KINDS.has(card?.kind) && card.kind !== notifiedKind;
+    if (notify && lane.bot_dispatch) {
+      const { kind, ...details } = card;
+      botDispatch.enqueue(lane, kind, details);
+    }
     herdrLedger.saveLedger(ledgerPath, ledger);
-    if (!escalationLane) return;
-    const card = lanes.escalationCard(ledger.lanes[escalationLane]);
-    if (!lanes.ESCALATION_KINDS.has(card?.kind) || card.kind === notifiedKind) return;
+    if (!notify) return;
     notifiedKind = card.kind;
     deps.notifyHuman([card.lane_id, card.kind, card.reason, card.preview].filter(Boolean).join('\n'), NAMESPACE);
   };
@@ -1116,7 +1318,7 @@ async function main(argv) {
     process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
     process.exit(exitCode);
   } catch (err) {
-    process.stderr.write(`${JSON.stringify({ error: err.message, ...(err.blocks && { ...err.blocks[0], blocks: err.blocks }) })}\n`);
+    process.stderr.write(`${JSON.stringify({ error: err.message, ...(err.blocks && { ...err.blocks[0], blocks: err.blocks }), ...(err.existing && { existing: err.existing }) })}\n`);
     process.exit(1);
   }
 }

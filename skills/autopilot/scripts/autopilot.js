@@ -54,10 +54,6 @@ const WAKE_HINT = '按 autopilot 主循环第 3 步分诊处理。';
 const TAIL_CHARS = 600;
 const UNLOCKED = new Set(['--help', '-h', 'list', 'frontier', 'sentinel', 'model', 'catalog', 'decisions', 'topology']);
 const runFile = promisify(execFile);
-const APPROVAL_LABELS = {
-  mmf_signoff: '方案签核', merge_signoff: '合并', irreversible: '不可逆操作',
-  scope_drift: '范围变更', circuit_breaker: '解除熔断',
-};
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -336,7 +332,7 @@ function replaceBotLane(ledger, old, flags, owner, env, deps, id, tree) {
       throw new Error(`先由原总控核对并收口 ${old.id} 的活动下级和同组 lane，确认旧执行会话 ${old.thread_id} 已停止并 settle，再由新负责会话重试 --replace ${old.id}`);
     }
     const expected = `批准替换 ${old.id}`;
-    if (!botDispatch.hasHumanApproval(db, owner, flags['approval-message'], expected, old.updated_at)) {
+    if (botDispatch.readHumanApproval(db, owner, flags['approval-message'], old.updated_at)?.text !== expected) {
       throw new Error(`请董事长在新负责会话发送“${expected}”，再由新负责会话重跑 ap plan --replace ${old.id} --approval-message <messageId>（保留原 plan 参数）`);
     }
   } finally {
@@ -1233,6 +1229,51 @@ function changedApprovalHead(lane) {
   throw new Error(`lane ${lane.id} 的 PR 或 head 已变化。核对当前提交后重新发起 merge_signoff，请董事长批准新版本`);
 }
 
+function approvalTarget(lane, kind, request) {
+  const pr = request.pr?.url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/i);
+  return { laneId: lane.id, kind, issue: dispatch.issueKey(lane.issue), repo: pr?.[1].toLowerCase(), number: pr?.[2] };
+}
+
+function approvalScope(ledger, lane, at) {
+  const cutoff = Date.parse(at);
+  // A resolved request can still make an earlier reply ambiguous.
+  return Object.values(ledger.lanes)
+    .filter(candidate => candidate.bot_dispatch?.bot_id === lane.bot_dispatch.bot_id)
+    .flatMap(candidate => candidate.bot_dispatch.notices
+      .filter(({ detail }) => Date.parse(detail.approval_request?.requested_at) <= cutoff)
+      .map(({ reason, detail }) => approvalTarget(candidate, reason, detail.approval_request)));
+}
+
+function uniquelyNamesApproval(target, kind, current, scope) {
+  const matches = request => kind === request.kind && (target.issue
+    ? target.issue === request.issue
+    : target.number === request.number && (!target.repo || target.repo === request.repo));
+  return matches(current) && !scope.some(request => matches(request) &&
+    (request.laneId !== current.laneId || (target.number && request.repo !== current.repo)));
+}
+
+function suggestedApprovalReply(ledger, lane, now) {
+  const request = lane.approval_request;
+  const current = approvalTarget(lane, lane.escalated_kind, request);
+  const scope = approvalScope(ledger, lane, now);
+  const namesCurrent = target => uniquelyNamesApproval(target, current.kind, current, scope);
+  if (current.number && namesCurrent({ number: current.number })) return `合并 #${current.number}`;
+  if (current.number && namesCurrent({ repo: current.repo, number: current.number })) return `合并 ${current.repo}#${current.number}`;
+  if (/^[A-Z][A-Z0-9]*-\d+$/.test(current.issue) && namesCurrent({ issue: current.issue })) {
+    return `批准 ${current.issue} ${botDispatch.APPROVAL_LABELS[current.kind]}`;
+  }
+  return request.reply;
+}
+
+function approvesBotRequest(ledger, lane, { text, at }) {
+  if (text === lane.approval_request.reply) return true;
+  const parsed = botDispatch.parseApprovalReply(text);
+  if (!parsed) return false;
+  const current = approvalTarget(lane, lane.escalated_kind, lane.approval_request);
+  const scope = approvalScope(ledger, lane, at);
+  return parsed.targets.some(target => uniquelyNamesApproval(target, parsed.kind, current, scope));
+}
+
 function resolve(ledger, flags, env, deps) {
   const { lane } = owned(ledger, flags, env);
   let pr;
@@ -1241,13 +1282,16 @@ function resolve(ledger, flags, env, deps) {
     const request = lane.approval_request;
     const source = flags['approval-thread'] ?? lane.owner_thread;
     const expected = `批准 ${lane.escalated_kind} ${lane.id}`;
-    const botReply = source !== lane.owner_thread && typeof source === 'string' && request?.reply && lane.bot_dispatch &&
+    const projectChat = source === lane.owner_thread;
+    const botChat = !projectChat && typeof source === 'string' && request?.reply && lane.bot_dispatch &&
       botDispatch.isApprovalConversation(t3Home(env), lane.bot_dispatch, source);
-    const text = source === lane.owner_thread ? expected : botReply ? request.reply : null;
     const db = openT3State(env);
     try {
-      if (!text || !botDispatch.hasHumanApproval(db, source, flags['approval-message'], text, request?.requested_at ?? lane.updated_at)) {
-        const reply = request?.reply ? `请董事长在派发 Bot 会话回复“${request.reply}”，由负责会话传原始 --approval-thread <threadId> --approval-message <messageId>。也可` : '';
+      const receipt = (projectChat || botChat) && botDispatch.readHumanApproval(db, source, flags['approval-message'], request?.requested_at ?? lane.updated_at);
+      const approved = receipt && (projectChat ? receipt.text === expected : approvesBotRequest(ledger, lane, receipt));
+      if (!approved) {
+        const hint = request?.reply && suggestedApprovalReply(ledger, lane, new Date().toISOString());
+        const reply = hint ? `请董事长在派发 Bot 会话回复“${hint}”，由负责会话传原始 --approval-thread <threadId> --approval-message <messageId>。也可` : '';
         throw new Error(`${reply}请董事长在负责会话发送“${expected}”，再由总控执行 ap resolve --id ${lane.id} --approval-message <messageId>。Bot 转述保留待签状态`);
       }
     } finally { db.close(); }
@@ -1279,8 +1323,9 @@ function updateApprovalRequest(ledger, lane, card, previousCard, deps) {
   if (lane.approval_request && JSON.stringify(card) === JSON.stringify(previousCard) && samePullRequest(pr, lane.approval_request.pr)) {
     return false;
   }
-  const reply = lane.bot_dispatch && `批准 ${dispatch.issueKey(lane.issue)} ${APPROVAL_LABELS[card.kind]} ${crypto.randomBytes(5).toString('hex')}`;
+  const reply = lane.bot_dispatch && `批准 ${dispatch.issueKey(lane.issue)} ${botDispatch.APPROVAL_LABELS[card.kind]} ${crypto.randomBytes(5).toString('hex')}`;
   lane.approval_request = { requested_at: new Date().toISOString(), ...(reply && { reply }), ...(pr && { pr }) };
+  if (reply) lane.approval_request.suggested_reply = suggestedApprovalReply(ledger, lane, lane.approval_request.requested_at);
   if (pr) delete lane.merge_signoff;
   return true;
 }

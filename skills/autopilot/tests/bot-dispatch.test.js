@@ -261,10 +261,11 @@ test('the original Bot conversation can approve an escalated Fix through the CLI
   const { lane } = f.run(FIRST, ...f.args);
   const requested = f.run(FIRST, 'escalate', '--id', lane.id, '--kind', 'irreversible', '--reason', '确认操作');
   const notice = f.run(FIRST, 'bot-notify', '--id', lane.id);
-  const { reply } = JSON.parse(notice.action.message.split('\n').at(-1)).approval_request;
+  const { reply, suggested_reply } = JSON.parse(notice.action.message.split('\n').at(-1)).approval_request;
   assert.match(reply, /^批准 DD-1234 不可逆操作 [a-f0-9]{10}$/);
   assert.equal(reply, requested.approval_request.reply);
-  f.approve(ORIGIN, 'human-bot-approval', reply, 'user', 'running', { creationSource: 'mobile' });
+  assert.equal(suggested_reply, '批准 DD-1234 不可逆操作');
+  f.approve(ORIGIN, 'human-bot-approval', '批准 dd-1234 不可逆操作。', 'user', 'running', { creationSource: 'mobile' });
   const result = f.cli(FIRST, 'resolve', '--id', lane.id, '--approval-message', 'human-bot-approval', '--approval-thread', ORIGIN);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).status, 'active');
@@ -276,8 +277,8 @@ test('a rotated Bot can approve only the listed request with a fresh, direct hum
   f.launch(FIRST, ORIGIN);
   const { lane } = f.run(FIRST, ...f.args);
   const request = () => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', 'scope_drift', '--reason', '确认范围');
-  const { reply } = request().approval_request;
-  assert.equal(request().approval_request.reply, reply);
+  const { reply: fallback, suggested_reply: reply } = request().approval_request;
+  assert.equal(request().approval_request.reply, fallback);
   f.link(PREVIOUS, 'conversation', '2026-01-01T00:00:00.000Z');
   f.link(NEXT, 'conversation', '2026-01-03T00:00:00.000Z');
   f.bots.prepare('UPDATE bots SET conversation_thread_id = ? WHERE id = ?').run(NEXT, BOT);
@@ -310,33 +311,81 @@ test('a rotated Bot can approve only the listed request with a fresh, direct hum
     assert.throws(() => resolve(id, thread), new RegExp(reply), id);
   }
   assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
-  f.approve(NEXT, 'fresh', reply);
+  f.approve(NEXT, 'fresh', fallback);
   assert.throws(() => resolve('fresh', NEXT, NEXT), /不归本线程/);
   assert.equal(resolve('fresh').status, 'active');
   assert.throws(() => resolve('fresh'), /没有待处理/);
 });
 
 test('merge approval expires when the PR head moves and a reissue cannot reuse the old reply', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-30T12:00:00.000Z') });
   const f = fixture(t);
   f.launch(FIRST, ORIGIN);
   const { lane } = f.run(FIRST, ...f.args);
   const request = () => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', 'merge_signoff', '--reason', '批准合并');
-  const { reply, pr } = request().approval_request;
+  const { reply, suggested_reply, pr } = request().approval_request;
   const resolve = id => f.run(FIRST, 'resolve', '--id', lane.id, '--approval-thread', ORIGIN, '--approval-message', id);
-  f.approve(ORIGIN, 'first-head', reply);
+  t.mock.timers.tick(1000);
+  f.approve(ORIGIN, 'first-head', '合并 #1', 'user', 'completed', { createdAt: new Date().toISOString() });
   const newHead = { ...pr, head: 'b'.repeat(40) };
   f.deps.pullRequest = () => newHead;
   assert.throws(() => resolve('first-head'), /head 已变化/);
   assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
+  t.mock.timers.tick(1000);
   const renewed = request().approval_request;
   assert.notEqual(renewed.reply, reply);
+  assert.equal(renewed.suggested_reply, suggested_reply);
   const nextAction = f.run(FIRST, 'bot-notify', '--id', lane.id);
   assert.equal(nextAction.pending, 1);
   assert.match(nextAction.action.message, new RegExp(renewed.reply));
-  assert.throws(() => resolve('first-head'), new RegExp(renewed.reply));
-  f.approve(ORIGIN, 'new-head', renewed.reply);
+  assert.throws(() => resolve('first-head'), /请董事长在派发 Bot 会话回复“合并 #1”/);
+  f.approve(ORIGIN, 'new-head', '同意合并 #1！');
   assert.deepEqual(resolve('new-head').merge_signoff.pr, newHead);
   assert.deepEqual(f.run(FIRST, 'list').lanes[0].merge_signoff.pr, newHead);
+});
+
+function mergeLanes(f, requests) {
+  const pulls = new Map();
+  f.deps.pullRequest = tree => pulls.get(tree.path);
+  return requests.map(([thread, issue, repo, number]) => {
+    f.launch(thread, ORIGIN);
+    const { lane } = f.run(thread, ...f.args.map(arg => arg === ISSUE ? issue : arg));
+    pulls.set(lane.tree.path, { url: `https://github.com/${repo}/pull/${number}`, head: 'a'.repeat(40) });
+    f.run(thread, 'escalate', '--id', lane.id, '--kind', 'merge_signoff', '--reason', '批准合并');
+    return id => f.run(thread, 'resolve', '--id', lane.id, '--approval-thread', ORIGIN, '--approval-message', id);
+  });
+}
+
+test('one natural reply can approve several named PRs without approving any unlisted item', (t) => {
+  const f = fixture(t);
+  const [first, second, unlisted] = mergeLanes(f, [
+    [FIRST, ISSUE, 'owner/one', 131], [SECOND, 'DD-1235', 'owner/two', 335], [THIRD, 'DD-1236', 'owner/three', 777],
+  ]);
+  for (const [id, text] of [
+    ['bare', '同意'], ['negated', '先别合并 #131'], ['question', '合并 #131 了吗？'],
+    ['condition-before', '等测试过了再合并 #131'], ['condition-after', '合并 #131，如果测试过了'],
+    ['marked-quote', '「合并 #131」'], ['quoted-line', '> 合并 #131'], ['unknown-action', '批准 DD-1234'],
+  ]) {
+    f.approve(ORIGIN, id, text);
+    assert.throws(() => first(id), /请董事长在派发 Bot 会话回复“合并 #131”/, id);
+  }
+  f.approve(ORIGIN, 'two-merges', '同意，合并 ＃１３１ 和 #335！');
+  assert.equal(first('two-merges').status, 'active');
+  assert.equal(second('two-merges').status, 'active');
+  assert.throws(() => unlisted('two-merges'), /请董事长在派发 Bot 会话回复“合并 #777”/);
+});
+
+test('a bare PR number with two repositories remains ambiguous after one request resolves', (t) => {
+  const f = fixture(t);
+  const [first, second] = mergeLanes(f, [[FIRST, ISSUE, 'owner/one', 131], [SECOND, 'DD-1235', 'owner/two', 131]]);
+  f.approve(ORIGIN, 'ambiguous-pr', '合并 #131');
+  assert.throws(() => first('ambiguous-pr'), /合并 owner\/one#131/);
+  assert.throws(() => second('ambiguous-pr'), /合并 owner\/two#131/);
+  f.approve(ORIGIN, 'qualified-pr', '同意合并 OWNER/Two #131。');
+  assert.equal(second('qualified-pr').status, 'active');
+  assert.throws(() => first('ambiguous-pr'), /合并 owner\/one#131/);
+  f.approve(ORIGIN, 'ticket-and-action', '批准 dd-1234 合并。');
+  assert.equal(first('ticket-and-action').status, 'active');
 });
 
 test('a Bot Fix cannot change stage while awaiting human approval, but can retry its failed closeout', (t) => {

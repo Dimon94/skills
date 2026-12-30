@@ -18,7 +18,7 @@ Main script: `node scripts/autopilot.js <cmd>` (abbreviated `ap <cmd>`); Decisio
 
 1. The Bot checks its existing ticket-to-thread record, resolves the configured work profile, and calls `t3_thread_launch` in the project with `notifyOnCompletion: true`. Use the [first message template](references/bot-dispatch.md#first-message).
 2. The launched thread runs `ap plan --stage <epic|mmf|fix> --issue <ticket>`. For MMF or Fix it also passes `--task <profile> --base <branch>`. Supply `--epic <parent-or-self>` when known. A verified Bot launch returns `launch: "self"` and the registered lane. Apply the returned thread actions before dispatching children.
-3. The project thread coordinates approval and closeout. It records handoffs, then sends and verifies them through `ap bot-notify`. For a human approval request, the Bot presents the exact reply in its conversation and passes the original message and thread IDs to the project thread. The project thread verifies the approval as described in [Decisions and Delivery](references/bot-dispatch.md#decisions-and-delivery).
+3. The project thread coordinates approval and closeout. It records handoffs, then sends and verifies them through `ap bot-notify`. For a human approval request, the Bot presents the item, action and suggested reply. It passes the original message and thread IDs to each responsible project thread for [verification](references/bot-dispatch.md#decisions-and-delivery).
 
 ## Three-Layer Gates and Delivery Topology
 

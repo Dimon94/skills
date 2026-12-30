@@ -477,6 +477,7 @@ function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const tree = readOnly ? null : deps.ownedTree(flags.repo, snap.worktreePath, flags.base);
   const scope = ledger.model_plans?.[flags['plan-id']]?.review_scope;
   const lane = lanes.registerLane(ledger, { ...flags, tree }, { owner, ownerSnap, childSnap: { ...snap, threadId } });
+  if (botCoordinator(ledger, owner)) lane.bot_managed = true;
   if (lane.tag === 'Review') Object.assign(lane, { result_file: reviewResultFile(ledgerPath, lane.id), review_scope: scope ?? { mode: 'full' } });
   lane.issue_sync = deps.syncIssue(lane.issue, 'started');
   if (lane.launch === 'top' && (process.platform === 'darwin' || deps.ensureSentinel !== ensureSentinel)) {
@@ -867,6 +868,7 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
     const approvedAt = lane.merge_signoff?.status === 'approved' ? lane.merge_signoff.approved_at : null;
     const signoff = approvedAt ? { sha256: facts.compare?.sha256 ?? lane.delivery?.compare?.sha256, at: approvedAt } : null;
     const smyw = facts.compare ? readApproval(facts.compare) : null;
+    facts.smywApproval = smyw;
     facts.approval = [smyw, signoff].filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] || null;
   }
   facts.now = new Date().toISOString();
@@ -888,6 +890,8 @@ function directMmf(ledger, issue) {
 
 function syncIssueGuard(issue, target, ledger) {
   if (!['review', 'done'].includes(target)) return;
+  const awaitingApproval = topLanesForIssue(ledger, issue).find(lane => pendingBotApproval(ledger, lane));
+  if (awaitingApproval) requireBotApproval(awaitingApproval);
   const mmf = directMmf(ledger, issue);
   if (mmf) reject([{ gate: 'dispatch', missing: `${issue} 仅允许 MMF 写入`, owner: 'mmf',
     recover: `ap set-stage --id ${mmf.id} --stage ${target === 'review' ? 'awaiting_merge' : 'done'}` }]);
@@ -954,15 +958,37 @@ function applyStage(ledger, lane, target, decision, deps, checkpoint) {
   return lanes.setLaneStage(ledger, lane.id, target);
 }
 
+function botCoordinator(ledger, thread) {
+  return Object.values(ledger.lanes).some(root => (root.bot_dispatch || root.bot_managed) && root.thread_id === thread);
+}
+
+function botManaged(ledger, lane) {
+  return lane.bot_dispatch || lane.bot_managed || botCoordinator(ledger, lane.owner_thread);
+}
+
+function pendingBotApproval(ledger, lane) {
+  return lane.status === 'escalated' && botManaged(ledger, lane);
+}
+
+function requireBotApproval(lane) {
+  throw new Error(`lane ${lane.id} 等待 ${lane.escalated_kind} 人工批准。请先由负责会话执行 ap resolve --id ${lane.id} --approval-message <messageId>`);
+}
+
 function mmfStage(ledger, lane, target, flags, env, deps, checkpoint) {
+  const pending = pendingBotApproval(ledger, lane);
+  if (pending && (target !== 'merge_confirmed' || lane.escalated_kind !== 'merge_signoff')) requireBotApproval(lane);
   const facts = collectFacts(ledger, lane, target, flags, env, deps);
+  if (pending) {
+    if (!(Date.parse(facts.smywApproval?.at) > Date.parse(lane.updated_at))) requireBotApproval(lane);
+    facts.approval = facts.smywApproval;
+  }
   return applyStage(ledger, lane, target, { ...lanes.decide(lane, target, facts), facts }, deps, checkpoint);
 }
 
 function setStage(ledger, flags, env, deps, checkpoint) {
-  const current = ledger.lanes[flags.id];
-  if (current?.bot_dispatch && current.tag === 'Epic') {
-    const { lane } = owned(ledger, flags, env);
+  const { lane } = owned(ledger, flags, env);
+  if (lane.bot_dispatch && lane.tag === 'Epic') {
+    if (pendingBotApproval(ledger, lane)) requireBotApproval(lane);
     if (flags.stage !== 'done') throw new Error('Bot 派出的 Epic 总控仅在所有 MMF 收口后执行 ap set-stage --stage done');
     const open = Object.values(ledger.lanes).filter(other => other.id !== lane.id && other.group_key === lane.group_key && !lanes.isClosed(other));
     if (open.length) throw new Error(`Epic 仍有未收口的 lane ${open.map(other => other.id).join(', ')}；由负责人逐条收口后重试`);
@@ -973,8 +999,7 @@ function setStage(ledger, flags, env, deps, checkpoint) {
     }
     return finishBotRoot(ledger, lanes.setLaneStage(ledger, lane.id, 'done'), closeout);
   }
-  const result = changeStage(ledger, flags, env, deps, checkpoint);
-  const lane = ledger.lanes[flags.id];
+  const result = changeStage(ledger, lane, flags, env, deps, checkpoint);
   if (lane.status !== 'done' || lane.launch !== 'top') return result;
   const rootOpen = Object.values(ledger.lanes).some(root => root.id !== lane.id && root.bot_dispatch &&
     root.thread_id === lane.owner_thread && !lanes.isClosed(root));
@@ -1013,8 +1038,7 @@ function closeHierarchy(ledger, lane, ownerIdle, deps, checkpoint) {
   return lane.closeout;
 }
 
-function changeStage(ledger, flags, env, deps, checkpoint) {
-  const { lane } = owned(ledger, flags, env);
+function changeStage(ledger, lane, flags, env, deps, checkpoint) {
   const stage = String(flags.stage || '').trim();
   if (lanes.isMmf(lane)) {
     if (!['awaiting_merge', 'merge_confirmed', 'done'].includes(stage)) {
@@ -1022,7 +1046,11 @@ function changeStage(ledger, flags, env, deps, checkpoint) {
     }
     return mmfStage(ledger, lane, stage, flags, env, deps, checkpoint);
   }
-  if (!['awaiting_merge', 'done'].includes(stage)) return lanes.setLaneStage(ledger, lane.id, stage);
+  const pending = pendingBotApproval(ledger, lane);
+  if (!['awaiting_merge', 'done'].includes(stage)) {
+    if (pending) requireBotApproval(lane);
+    return lanes.setLaneStage(ledger, lane.id, stage);
+  }
   if (stage === 'done' && lane.launch === 'subagent' && lane.status === 'done') return { ...lane, noop: true };
   const borrowed = directMmf(ledger, lane.issue);
   const groupIssue = ledger.groups?.[lane.group_key]?.key;
@@ -1030,14 +1058,18 @@ function changeStage(ledger, flags, env, deps, checkpoint) {
   const ownIssue = !borrowed && !openSiblingDev && (lane.launch !== 'subagent' || !lane.group_key.startsWith('epic:') || extractIssueKey(lane.issue) !== groupIssue);
   const keepTree = stage === 'done' ? keepReason(flags, 'keep-tree') : null;
   const keepIssue = stage === 'done' ? keepReason(flags, 'keep-issue-open') : null;
+  const retry = lane.stage_retry;
+  if (pending && (retry?.stage !== stage || retry.keepTree !== keepTree || retry.keepIssue !== keepIssue)) requireBotApproval(lane);
   try {
     if (stage === 'done') finish(lane, { keepTree, keepIssue, ownIssue }, deps, checkpoint);
     else if (ownIssue) lane.issue_sync = deps.syncIssue(lane.issue, 'review');
   } catch (err) {
     lanes.escalateLanePolicy(ledger, lane.id, { kind: 'irreversible', reason: `set-stage ${stage} 失败：${err.message}` });
+    if (botManaged(ledger, lane)) lane.stage_retry = { stage, keepTree, keepIssue };
     checkpoint();
     throw err;
   }
+  delete lane.stage_retry;
   return lanes.setLaneStage(ledger, lane.id, stage);
 }
 
@@ -1161,8 +1193,7 @@ function notifyBot(ledger, flags, env) {
 
 function resolve(ledger, flags, env) {
   const { lane } = owned(ledger, flags, env);
-  const botCoordinator = lane.bot_dispatch || Object.values(ledger.lanes).some(root => root.bot_dispatch && root.thread_id === lane.owner_thread);
-  if (botCoordinator && lane.status === 'escalated') {
+  if (pendingBotApproval(ledger, lane)) {
     if (env.T3CODE_THREAD_ID !== lane.owner_thread) throw new Error('由本负责会话记录董事长的批准');
     const db = openT3State(env);
     const expected = `批准 ${lane.escalated_kind} ${lane.id}`;
@@ -1172,7 +1203,16 @@ function resolve(ledger, flags, env) {
       }
     } finally { db.close(); }
   }
+  delete lane.stage_retry;
   return lanes.resolveLanePolicy(ledger, lane.id);
+}
+
+function escalate(ledger, flags, env) {
+  const { lane } = owned(ledger, flags, env);
+  if (pendingBotApproval(ledger, lane) && !lane.stage_retry && flags.kind !== lane.escalated_kind) requireBotApproval(lane);
+  const result = lanes.escalateLanePolicy(ledger, lane.id, flags);
+  delete lane.stage_retry;
+  return result;
 }
 
 function adopt(ledger, flags, env) {
@@ -1180,6 +1220,7 @@ function adopt(ledger, flags, env) {
   if (botDispatch.actor(t3Home(env), caller)) throw new Error('Bot 保持派发与验收角色；请由接任的项目总控执行 ap adopt');
   const lane = herdrLedger.requireLane(ledger, flags.id);
   if (lane.status === 'superseded') throw new Error(`lane ${lane.id} 已由 ${lane.superseded_by} 接替`);
+  if (botManaged(ledger, lane) || botCoordinator(ledger, caller)) lane.bot_managed = true;
   return lanes.adoptLaneWithGroup(ledger, flags.id, flags.from, caller);
 }
 
@@ -1199,7 +1240,7 @@ const COMMANDS = {
   'set-stage': setStage,
   heartbeat,
   'record-reply': (ledger, flags, env) => lanes.recordLaneReply(ledger, owned(ledger, flags, env).lane.id, flags),
-  escalate: (ledger, flags, env) => lanes.escalateLanePolicy(ledger, owned(ledger, flags, env).lane.id, flags),
+  escalate,
   resolve,
   adopt,
 };

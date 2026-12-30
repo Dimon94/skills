@@ -48,7 +48,8 @@ function launch(db, home, thread) {
 function enqueue(lane, reason, detail) {
   const notices = lane.bot_dispatch.notices;
   const last = notices.at(-1);
-  if (last?.reason === reason && JSON.stringify(last.detail) === JSON.stringify(detail)) return last.seq;
+  if (last?.reason === reason && (reason === 'done' || !last.receipt) &&
+      JSON.stringify(last.detail) === JSON.stringify(detail)) return last.seq;
   const seq = notices.length + 1;
   notices.push({ seq, reason, detail });
   return seq;
@@ -82,28 +83,45 @@ function nextNotice(lane, home, db, messageId) {
     } };
   }
   const received = typeof messageId === 'string' && db.prepare(`
-    SELECT 1 FROM orchestration_v2_projection_messages
-    WHERE thread_id = ? AND message_id = ? AND role = 'user'
-      AND json_extract(payload_json, '$.senderThreadId') = ?
-      AND json_extract(payload_json, '$.text') = ?
+    SELECT r.status FROM orchestration_v2_projection_messages m
+    JOIN orchestration_v2_projection_runs r ON r.thread_id = m.thread_id AND r.run_id = m.run_id
+      AND json_extract(r.payload_json, '$.userMessageId') = m.message_id
+    WHERE m.thread_id = ? AND m.message_id = ? AND m.role = 'user'
+      AND json_extract(m.payload_json, '$.senderThreadId') = ?
+      AND json_extract(m.payload_json, '$.text') = ?
   `).get(destination, messageId, lane.owner_thread, message);
   if (!received) {
     throw new Error(`当前 Bot 会话 ${destination} 尚未回读到本次交接；本执行会话重跑 ap bot-notify --id ${lane.id}，按返回的 action 重试。交接仍待投递`);
+  }
+  if (received.status !== 'completed') {
+    return { lane_id: lane.id, pending: pendingCount, event_seq: pending.seq,
+      delivery: { thread_id: destination, message_id: messageId, run_status: received.status } };
   }
   pending.receipt = { thread_id: destination, message_id: messageId, at: new Date().toISOString() };
   return { lane_id: lane.id, pending: pendingCount - 1, receipt: pending.receipt, event_seq: pending.seq };
 }
 
 function hasHumanApproval(db, thread, messageId, expected, since) {
+  // A queued edit preserves the message's author attributes. Require a host
+  // dispatch event for the same text, as well as the current projection.
   const receipt = typeof messageId === 'string' && db.prepare(`
-    SELECT json_extract(payload_json, '$.createdAt') AS at
-    FROM orchestration_v2_projection_messages
-    WHERE thread_id = ? AND message_id = ? AND role = 'user'
-      AND json_extract(payload_json, '$.createdBy') = 'user'
-      AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile')
-      AND json_extract(payload_json, '$.senderThreadId') IS NULL
-      AND json_extract(payload_json, '$.text') = ?
-  `).get(thread, messageId, expected);
+    SELECT json_extract(e.payload_json, '$.createdAt') AS at
+    FROM orchestration_v2_projection_messages m
+    JOIN orchestration_events e ON e.stream_id = m.thread_id AND e.aggregate_kind = 'thread'
+      AND e.application_event_version = 2 AND e.event_type = 'message.updated'
+      AND json_extract(e.payload_json, '$.id') = m.message_id
+    JOIN orchestration_command_receipts r ON r.command_id = e.command_id AND r.aggregate_id = m.thread_id
+      AND r.aggregate_kind = 'thread' AND r.command_type = 'message.dispatch' AND r.status = 'accepted'
+    WHERE m.thread_id = ? AND m.message_id = ? AND m.role = 'user'
+      AND json_extract(m.payload_json, '$.text') = ?
+      AND json_extract(e.payload_json, '$.role') = 'user'
+      AND json_extract(e.payload_json, '$.createdBy') = 'user'
+      AND json_extract(e.payload_json, '$.creationSource') IN ('web', 'mobile')
+      AND json_extract(e.payload_json, '$.senderThreadId') IS NULL
+      AND json_extract(e.payload_json, '$.linkedSender') IS NULL
+      AND json_extract(e.payload_json, '$.text') = ?
+    ORDER BY e.sequence LIMIT 1
+  `).get(thread, messageId, expected, expected);
   return Date.parse(receipt?.at) > Date.parse(since);
 }
 

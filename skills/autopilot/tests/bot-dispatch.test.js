@@ -31,6 +31,10 @@ function fixture(t) {
     CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, payload_json TEXT, archived_at TEXT, deleted_at TEXT);
     CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, run_id TEXT, ordinal INTEGER, provider_instance_id TEXT, payload_json TEXT, status TEXT);
     CREATE TABLE orchestration_v2_projection_messages (thread_id TEXT, run_id TEXT, message_id TEXT, role TEXT, payload_json TEXT);
+    CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, stream_id TEXT, aggregate_kind TEXT, application_event_version INTEGER,
+      event_type TEXT, command_id TEXT, payload_json TEXT);
+    CREATE TABLE orchestration_command_receipts (command_id TEXT PRIMARY KEY, aggregate_id TEXT, aggregate_kind TEXT,
+      command_type TEXT, status TEXT);
   `);
   bots.exec(`
     CREATE TABLE bots (id TEXT PRIMARY KEY, status TEXT, conversation_thread_id TEXT);
@@ -76,11 +80,29 @@ function fixture(t) {
   const ledger = path.join(home, 'ledger.json');
   const run = (thread, ...args) => runCli([...args, '--ledger', ledger], { REFRESH_HOME: home, T3CODE_THREAD_ID: thread }, deps).output;
   const args = ['plan', '--stage', 'fix', '--issue', ISSUE, '--task', 'backend', '--label', '派发修复', '--group-label', '派发修复', '--base', 'main'];
-  const approve = (thread, id, text, createdBy = 'user') => addMessage(thread, 'approval', id, {
-    text, createdBy, creationSource: createdBy === 'user' ? 'web' : 'mcp',
-    createdAt: new Date(Date.now() + 1000).toISOString(), ...(createdBy === 'agent' && { senderThreadId: ORIGIN }),
-  });
-  return { launch, link, run, args, state, bots, addMessage, approve, synced, ledger, deps };
+  const approvalEvent = (thread, commandId, commandType, payload) => {
+    state.prepare("INSERT INTO orchestration_events VALUES (NULL, ?, 'thread', 2, 'message.updated', ?, ?)")
+      .run(thread, commandId, JSON.stringify(payload));
+    state.prepare("INSERT INTO orchestration_command_receipts VALUES (?, ?, 'thread', ?, 'accepted')")
+      .run(commandId, thread, commandType);
+  };
+  const approve = (thread, id, text, createdBy = 'user') => {
+    const payload = { id, role: 'user', text, createdBy, creationSource: createdBy === 'user' ? 'web' : 'mcp',
+      createdAt: new Date(Date.now() + 1000).toISOString(), ...(createdBy === 'agent' && { senderThreadId: ORIGIN }) };
+    addMessage(thread, 'approval', id, payload);
+    approvalEvent(thread, `dispatch-${id}`, 'message.dispatch', payload);
+  };
+  const edit = (thread, id, text) => {
+    const update = state.prepare("UPDATE orchestration_v2_projection_messages SET payload_json = json_set(payload_json, '$.text', ?) WHERE thread_id = ? AND message_id = ? RETURNING payload_json");
+    const payload = JSON.parse(update.get(text, thread, id).payload_json);
+    approvalEvent(thread, `edit-${id}`, 'queued-run.edit', payload);
+  };
+  const delivery = (action, id, sender, status = 'completed') => {
+    state.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, 2, ?, ?, ?)')
+      .run(action.threadId, id, 'codex', JSON.stringify({ userMessageId: id }), status);
+    addMessage(action.threadId, id, id, { text: action.message, senderThreadId: sender });
+  };
+  return { launch, link, run, args, state, bots, approve, edit, delivery, synced, ledger, deps };
 }
 
 test('Bot dispatch replay: an agent-created top-level launch without a handoff contract registers itself', (t) => {
@@ -124,7 +146,7 @@ test('an interrupted tracker read-back retries from the same lane and a duplicat
   assert.equal(f.run(FIRST, 'list').lanes.length, 1);
 });
 
-test('Bot notifications survive rotation, reject an old-generation receipt and read back both triage and completion', (t) => {
+test('Bot notices stay pending while queued and retarget on rotation before delivery', (t) => {
   const f = fixture(t);
   f.launch(FIRST, ORIGIN);
   const { lane } = f.run(FIRST, ...f.args);
@@ -135,7 +157,8 @@ test('Bot notifications survive rotation, reject an old-generation receipt and r
   const before = next().action;
   assert.equal(before.threadId, ORIGIN);
   assert.equal(before.mode, 'queue');
-  f.addMessage(ORIGIN, 'reply', 'old', { text: before.message, senderThreadId: FIRST });
+  f.delivery(before, 'old', FIRST, 'queued');
+  assert.equal(acknowledge('old').pending, 1);
   f.link(NEXT, 'conversation');
   f.bots.prepare('UPDATE bots SET conversation_thread_id = ?').run(NEXT);
   assert.throws(() => acknowledge('old'), /仍待投递/);
@@ -143,8 +166,14 @@ test('Bot notifications survive rotation, reject an old-generation receipt and r
   assert.equal(after.threadId, NEXT);
   assert.notEqual(after.clientRequestId, before.clientRequestId);
   assert.equal(next().action.clientRequestId, after.clientRequestId);
-  f.addMessage(NEXT, 'reply', 'new', { text: after.message, senderThreadId: FIRST });
+  f.delivery(after, 'new', FIRST);
   assert.equal(acknowledge('new').receipt.thread_id, NEXT);
+  f.run(FIRST, 'handoff', '--reason', 'coordinator-review', '--summary', '请裁决范围');
+  const repeated = next();
+  assert.equal(repeated.pending, 1);
+  assert.notEqual(repeated.action.clientRequestId, after.clientRequestId);
+  f.delivery(repeated.action, 'repeat', FIRST);
+  assert.equal(acknowledge('repeat').pending, 0);
   f.run(FIRST, 'handoff', '--reason', 'done', '--summary', '主线与验收已回读');
   assert.equal(next().pending, 0);
   const closed = f.run(FIRST, 'set-stage', '--id', lane.id, '--stage', 'done');
@@ -155,7 +184,7 @@ test('Bot notifications survive rotation, reject an old-generation receipt and r
   assert.match(done.message, /主线与验收已回读/);
   assert.equal(acknowledge('new').pending, 1);
   assert.equal(next().action.clientRequestId, done.clientRequestId);
-  f.addMessage(NEXT, 'reply', 'done', { text: done.message, senderThreadId: FIRST });
+  f.delivery(done, 'done', FIRST);
   assert.equal(acknowledge('done').pending, 0);
   f.launch(SECOND, NEXT);
   assert.throws(() => f.run(SECOND, ...f.args), err => err.message.includes(FIRST) && err.message.includes('done'));
@@ -175,11 +204,47 @@ test('Bot-delegated MMF keeps the human approval gates and admits ordinary child
     const text = `批准 ${kind} ${lane.id}`;
     f.approve(FIRST, `${kind}-bot`, text, 'agent');
     assert.throws(() => resolve(`${kind}-bot`), /Bot 转述保留待签状态/);
+    f.approve(FIRST, `${kind}-edited`, '审批意见待定');
+    f.edit(FIRST, `${kind}-edited`, text);
+    assert.throws(() => resolve(`${kind}-edited`), /Bot 转述保留待签状态/);
     assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
     f.approve(FIRST, `${kind}-human`, text);
     assert.equal(resolve(`${kind}-human`).status, 'active');
   }
   assert.throws(() => f.run(ORIGIN, 'adopt', '--id', lane.id, '--from', FIRST), /Bot 保持派发与验收/);
+});
+
+test('a Bot Fix cannot change stage while awaiting human approval, but can retry its failed closeout', (t) => {
+  const f = fixture(t);
+  f.launch(FIRST, ORIGIN);
+  const { lane } = f.run(FIRST, ...f.args);
+  const advance = stage => f.run(FIRST, 'set-stage', '--id', lane.id, '--stage', stage);
+  const escalate = () => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', 'irreversible', '--reason', '确认不可逆操作');
+  const notify = (...args) => f.run(FIRST, 'bot-notify', '--id', lane.id, ...args);
+  escalate();
+  const first = notify();
+  f.delivery(first.action, 'signoff-1', FIRST);
+  assert.equal(notify('--message-id', 'signoff-1').pending, 0);
+  assert.throws(() => advance('fix'), /先.*ap resolve/);
+  assert.throws(() => advance('done'), /先.*ap resolve/);
+  assert.throws(() => f.run(FIRST, 'sync-issue', '--issue', ISSUE, '--target', 'done'), /先.*ap resolve/);
+  assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
+  const approve = id => {
+    f.approve(FIRST, id, `批准 irreversible ${lane.id}`);
+    f.run(FIRST, 'resolve', '--id', lane.id, '--approval-message', id);
+  };
+  approve('approved-1');
+  escalate();
+  assert.equal(notify().pending, 1);
+  assert.notEqual(notify().action.clientRequestId, first.action.clientRequestId);
+  approve('approved-2');
+  const sync = f.deps.syncIssue;
+  f.deps.syncIssue = () => { throw new Error('fixture tracker offline'); };
+  assert.throws(() => advance('done'), /tracker offline/);
+  assert.throws(() => advance('fix'), /先.*ap resolve/);
+  assert.throws(() => f.run(FIRST, 'set-stage', '--id', lane.id, '--stage', 'done', '--keep-tree', '--reason', '改保留方式'), /先.*ap resolve/);
+  f.deps.syncIssue = sync;
+  assert.equal(advance('done').status, 'done');
 });
 
 test('Bot Epic plans MMFs as their ordinary Coordinator and only completes after issue-tree read-back', (t) => {
@@ -191,11 +256,36 @@ test('Bot Epic plans MMFs as their ordinary Coordinator and only completes after
   assert.equal(mmf.launch, 'top');
   assert.match(mmf.callback_prompt, new RegExp(FIRST));
   const done = () => f.run(FIRST, 'set-stage', '--id', lane.id, '--stage', 'done');
+  f.run(FIRST, 'escalate', '--id', lane.id, '--kind', 'irreversible', '--reason', '确认不可逆操作');
+  assert.throws(done, /先.*ap resolve/);
+  f.approve(FIRST, 'epic-approval', `批准 irreversible ${lane.id}`);
+  f.run(FIRST, 'resolve', '--id', lane.id, '--approval-message', 'epic-approval');
   f.deps.closeoutTree = () => ({ closed: false, pending: ['DD-1235'] });
   assert.throws(done, /尚未完成票树收口/);
   assert.equal(f.run(FIRST, 'list').lanes[0].status, 'active');
   f.deps.closeoutTree = () => ({ closed: true });
   assert.equal(done().status, 'done');
+});
+
+test('a registered child keeps the Bot approval requirement after Coordinator takeover', (t) => {
+  const f = fixture(t);
+  f.launch(FIRST, ORIGIN);
+  const root = f.run(FIRST, 'plan', '--stage', 'epic', '--issue', ISSUE);
+  const mmf = f.run(FIRST, 'plan', '--stage', 'mmf', '--issue', 'DD-1235', '--epic', ISSUE, '--task', 'backend', '--label', '验证门禁');
+  f.launch(SECOND, FIRST);
+  const show = f.deps.showThread;
+  f.deps.showThread = id => ({ ...show(id), group: mmf.group,
+    title: id === FIRST ? root.lane.bot_dispatch.title : mmf.title,
+    ...(id === SECOND && { firstUserText: mmf.callback_prompt }),
+  });
+  f.deps.ensureSentinel = () => ({ label: 'fixture-sentinel' });
+  const child = f.run(FIRST, 'register', '--stage', 'mmf', '--issue', 'DD-1235', '--epic', ISSUE, '--id', 'child',
+    '--task-id', SECOND, '--child', SECOND, '--plan-id', mmf.plan_id, '--base', 'main', '--repo', '/fixture/repo');
+  f.run(FIRST, 'escalate', '--id', child.id, '--kind', 'irreversible', '--reason', '确认不可逆操作');
+  f.run(AGENT, 'adopt', '--id', child.id, '--from', FIRST);
+  assert.throws(() => f.run(AGENT, 'resolve', '--id', child.id), /请董事长/);
+  f.approve(AGENT, 'takeover-approval', `批准 irreversible ${child.id}`);
+  assert.equal(f.run(AGENT, 'resolve', '--id', child.id, '--approval-message', 'takeover-approval').status, 'active');
 });
 
 test('superseding a stopped legacy lane requires human approval and preserves its tree and audit record', (t) => {

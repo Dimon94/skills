@@ -6,6 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const FAILED_DELIVERIES = new Set(['failed', 'interrupted', 'cancelled', 'rolled_back']);
+const APPROVAL_LABELS = {
+  mmf_signoff: '方案签核', merge_signoff: '合并', irreversible: '不可逆操作',
+  scope_drift: '范围变更', circuit_breaker: '解除熔断',
+};
 
 function withBotState(home, read) {
   const file = path.join(home, 'bots.sqlite');
@@ -46,6 +50,16 @@ function launch(db, home, thread) {
   return botId ? { bot_id: botId, origin_thread: row.origin, providerInstanceId: row.providerInstanceId, model: row.model } : null;
 }
 
+function isApprovalConversation(home, dispatch, thread) {
+  return !!withBotState(home, db => db.prepare(`
+    SELECT 1 FROM bot_thread_links origin
+    JOIN bot_thread_links candidate ON candidate.bot_id = origin.bot_id AND candidate.relation = 'conversation'
+    JOIN bots b ON b.id = origin.bot_id AND b.status = 'enabled'
+    WHERE origin.bot_id = ? AND origin.thread_id = ? AND origin.relation = 'conversation'
+      AND candidate.thread_id = ? AND (candidate.thread_id = origin.thread_id OR candidate.at > origin.at)
+  `).get(dispatch.bot_id, dispatch.origin_thread, thread));
+}
+
 function enqueue(lane, reason, detail) {
   const notices = lane.bot_dispatch.notices;
   const last = notices.at(-1);
@@ -58,7 +72,8 @@ function enqueue(lane, reason, detail) {
 
 function nextNotice(lane, home, db, messageId) {
   const dispatch = lane.bot_dispatch;
-  const outstanding = dispatch.notices.filter(notice => !notice.receipt);
+  const outstanding = dispatch.notices.filter(notice => !notice.receipt &&
+    (!notice.detail.approval_request || notice.detail.approval_request.reply === lane.approval_request?.reply));
   const recorded = messageId && dispatch.notices.find(notice => notice.receipt?.message_id === messageId);
   if (recorded) return { lane_id: lane.id, pending: outstanding.length, receipt: recorded.receipt, event_seq: recorded.seq };
   const [pending] = outstanding;
@@ -110,11 +125,11 @@ function nextNotice(lane, home, db, messageId) {
   return { lane_id: lane.id, pending: pendingCount - 1, receipt: pending.receipt, event_seq: pending.seq };
 }
 
-function hasHumanApproval(db, thread, messageId, expected, since) {
+function readHumanApproval(db, thread, messageId, since) {
   // A queued edit preserves the message's author attributes. Require a host
   // dispatch event for the same text, as well as the current projection.
   const receipt = typeof messageId === 'string' && db.prepare(`
-    SELECT json_extract(e.payload_json, '$.createdAt') AS at
+    SELECT json_extract(e.payload_json, '$.createdAt') AS at, json_extract(e.payload_json, '$.text') AS text
     FROM orchestration_v2_projection_messages m
     JOIN orchestration_v2_projection_runs run ON run.thread_id = m.thread_id AND run.run_id = m.run_id
       AND run.status IN ('running', 'waiting', 'completed')
@@ -124,16 +139,39 @@ function hasHumanApproval(db, thread, messageId, expected, since) {
     JOIN orchestration_command_receipts r ON r.command_id = e.command_id AND r.aggregate_id = m.thread_id
       AND r.aggregate_kind = 'thread' AND r.command_type = 'message.dispatch' AND r.status = 'accepted'
     WHERE m.thread_id = ? AND m.message_id = ? AND m.role = 'user'
-      AND json_extract(m.payload_json, '$.text') = ?
+      AND json_extract(m.payload_json, '$.text') = json_extract(e.payload_json, '$.text')
       AND json_extract(e.payload_json, '$.role') = 'user'
       AND json_extract(e.payload_json, '$.createdBy') = 'user'
       AND json_extract(e.payload_json, '$.creationSource') IN ('web', 'mobile')
       AND json_extract(e.payload_json, '$.senderThreadId') IS NULL
       AND json_extract(e.payload_json, '$.linkedSender') IS NULL
-      AND json_extract(e.payload_json, '$.text') = ?
+      AND json_extract(e.payload_json, '$.scheduledTaskId') IS NULL
+      AND json_extract(e.payload_json, '$.context.guest') IS NULL
     ORDER BY e.sequence LIMIT 1
-  `).get(thread, messageId, expected, expected);
-  return Date.parse(receipt?.at) > Date.parse(since);
+  `).get(thread, messageId);
+  return typeof receipt?.text === 'string' && Date.parse(receipt.at) > Date.parse(since) ? receipt : null;
 }
 
-module.exports = { actor, launch, enqueue, nextNotice, hasHumanApproval };
+function parseApprovalReply(text) {
+  const sentence = text.normalize('NFKC').trim().replace(/[。.!]$/u, '').trimEnd();
+  const prefix = /^(?:批准|同意)[ \t]*,?[ \t]*/u.exec(sentence);
+  const body = prefix ? sentence.slice(prefix[0].length) : sentence;
+  const issueFirst = prefix && /^([a-z][a-z0-9]*-\d+)[ \t]*/i.exec(body);
+  for (const [kind, action] of Object.entries(APPROVAL_LABELS)) {
+    if (issueFirst && body.slice(issueFirst[0].length) === action) {
+      return { kind, targets: [{ issue: issueFirst[1].toUpperCase() }] };
+    }
+    if ((!prefix && kind !== 'merge_signoff') || !body.startsWith(action)) continue;
+    const list = body.slice(action.length).replace(/^[ \t]*:?[ \t]*/u, '').split(/[ \t]*(?:和|与|及|、|,)[ \t]*/u);
+    const targets = list.map(target => {
+      if (/^[a-z][a-z0-9]*-\d+$/i.test(target)) return { issue: target.toUpperCase() };
+      if (kind !== 'merge_signoff') return null;
+      const pr = /^(?:([\w.-]+\/[\w.-]+)[ \t]*)?#[ \t]*([1-9]\d*)$/u.exec(target);
+      return pr ? { repo: pr[1]?.toLowerCase(), number: pr[2] } : null;
+    });
+    if (targets.every(Boolean)) return { kind, targets };
+  }
+  return null;
+}
+
+module.exports = { actor, launch, enqueue, nextNotice, readHumanApproval, isApprovalConversation, parseApprovalReply, APPROVAL_LABELS };

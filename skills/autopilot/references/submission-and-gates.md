@@ -26,7 +26,7 @@ The project Coordinator owns these gates on a Bot dispatch. Follow [the human ap
 
    After submission succeeds, present the visual or audit page via `ap escalate --id <lane_id> --kind merge_signoff [--preview <smyw URL>] --reason "<one-liner>"`.
 
-3. **Record `merge_confirmed`**: Once human confirmation arrives, run `ap resolve --id <lane_id>` and record merge confirmation. The command accepts either human channel, whichever is later, as long as it postdates submission: the `merge_signoff` resolution timestamp from `ap resolve` (chat confirmation) or `.live-inbox/approved-vN.md` from the comparison page (bound to the submitted `plan.json` bytes). Proceed immediately when chat confirmation is already recorded without asking the human to re-click the page:
+3. **Record `merge_confirmed`**: Once human confirmation arrives, register chat confirmation through `ap resolve --id <lane_id>` (use the [original message receipt for a Bot-managed lane](bot-dispatch.md#decisions-and-delivery)). The command accepts either human channel, whichever is later, as long as it postdates submission: the `merge_signoff` resolution timestamp from `ap resolve` or `.live-inbox/approved-vN.md` from the comparison page (bound to the submitted `plan.json` bytes). Proceed immediately when chat confirmation is already recorded without asking the human to re-click the page:
 
    ```bash
    ap set-stage --id <lane_id> --stage merge_confirmed

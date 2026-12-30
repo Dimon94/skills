@@ -1488,6 +1488,24 @@ test('UI MMF 会话内确认经 merge_signoff resolve 即可登记 merge_confirm
   assert.equal(e.confirm().stage, 'merge_confirmed');
 });
 
+test('a recorded Bot merge approval cannot confirm an MMF after its remote PR head moves', () => {
+  const h = startMmf();
+  const e = evidence(h);
+  const submitted = e.submit();
+  const pr = { url: 'https://github.com/owner/repo/pull/1', head: HEAD };
+  const ledger = read(h.ledger);
+  Object.assign(ledger.lanes.m2, {
+    bot_managed: true,
+    merge_signoff: { status: 'approved', approved_at: new Date(Date.parse(submitted.delivery.reviewedAt) + 1).toISOString(), pr },
+  });
+  write(h.ledger, ledger);
+  h.deps.pullRequest = () => pr;
+  assert.equal(e.confirm().stage, 'merge_confirmed');
+  h.deps.pullRequest = () => ({ ...pr, head: 'b'.repeat(40) });
+  blocked(e.confirm, 'merge-confirmed');
+  assert.equal(h.run('list').output.lanes.find(lane => lane.id === 'm2').stage, 'mmf');
+});
+
 test('S3 q5 逐类核对当前 head 回执和独立 Review 的免查资格', () => {
   const noRisk = 'code-review: no-risk | README.md | 仅修文字';
   const covered = 'code-review: covered(persistent-state,external-contract) | check.cjs | S1 通过';

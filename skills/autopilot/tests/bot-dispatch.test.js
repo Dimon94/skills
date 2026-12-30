@@ -5,12 +5,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { defaultDeps, runCli } = require('../scripts/autopilot.js');
 
 const BOT = 'a2100000-0000-4000-8000-000000000002';
+const PREVIOUS = `bot-conversation:${BOT}:1`;
 const ORIGIN = `bot-conversation:${BOT}:2`;
 const NEXT = `bot-conversation:${BOT}:3`;
+const OTHER = 'bot-conversation:a2100000-0000-4000-8000-000000000003:1';
 const FIRST = `mcp:launch:${'a'.repeat(64)}`;
 const SECOND = `mcp:launch:${'b'.repeat(64)}`;
 const THIRD = `mcp:launch:${'c'.repeat(64)}`;
@@ -39,16 +42,17 @@ function fixture(t) {
   `);
   bots.exec(`
     CREATE TABLE bots (id TEXT PRIMARY KEY, status TEXT, conversation_thread_id TEXT);
-    CREATE TABLE bot_thread_links (bot_id TEXT, thread_id TEXT, relation TEXT);
+  CREATE TABLE bot_thread_links (bot_id TEXT, thread_id TEXT, relation TEXT, at TEXT);
     CREATE TABLE bot_runs (bot_id TEXT, thread_id TEXT);
     CREATE TABLE bot_group_members (bot_id TEXT, thread_id TEXT);
   `);
   bots.prepare('INSERT INTO bots VALUES (?, ?, ?)').run(BOT, 'enabled', ORIGIN);
-  const link = (thread, relation) => bots.prepare('INSERT INTO bot_thread_links VALUES (?, ?, ?)').run(BOT, thread, relation);
+  const link = (thread, relation, at = '2026-01-02T00:00:00.000Z') =>
+    bots.prepare('INSERT INTO bot_thread_links VALUES (?, ?, ?, ?)').run(BOT, thread, relation, at);
   link(ORIGIN, 'conversation');
   const addThread = (thread, payload) => state.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, NULL, NULL)')
     .run(thread, JSON.stringify(payload));
-  for (const thread of [ORIGIN, NEXT, AGENT]) addThread(thread, { createdBy: 'user', creationSource: 'server' });
+  for (const thread of [PREVIOUS, ORIGIN, NEXT, OTHER, AGENT]) addThread(thread, { createdBy: 'user', creationSource: 'server' });
   const addMessage = (thread, run, id, payload) => state.prepare('INSERT INTO orchestration_v2_projection_messages VALUES (?, ?, ?, ?, ?)')
     .run(thread, run, id, 'user', JSON.stringify(payload));
   const launch = (thread, from, text = '按 bug-fix 流程处理 DD-1234，先执行 plan --stage fix 登记') => {
@@ -75,6 +79,7 @@ function fixture(t) {
     activeChildOwners: () => new Set(),
     unsettledThreads: () => new Set(),
     notifyHuman: () => {},
+    pullRequest: () => ({ url: 'https://github.com/owner/repo/pull/1', head: 'a'.repeat(40) }),
     retireTree: () => {},
     closeoutTree: issue => ({ root: issue, closed: true }),
   };
@@ -87,9 +92,9 @@ function fixture(t) {
     state.prepare("INSERT INTO orchestration_command_receipts VALUES (?, ?, 'thread', ?, 'accepted')")
       .run(commandId, thread, commandType);
   };
-  const approve = (thread, id, text, createdBy = 'user', status = 'completed') => {
+  const approve = (thread, id, text, createdBy = 'user', status = 'completed', overrides = {}) => {
     const payload = { id, role: 'user', text, createdBy, creationSource: createdBy === 'user' ? 'web' : 'mcp',
-      createdAt: new Date(Date.now() + 1000).toISOString(), ...(createdBy === 'agent' && { senderThreadId: ORIGIN }) };
+      createdAt: new Date(Date.now() + 1000).toISOString(), ...(createdBy === 'agent' && { senderThreadId: ORIGIN }), ...overrides };
     const runId = `approval-${id}`;
     state.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, 2, ?, ?, ?)')
       .run(thread, runId, 'codex', JSON.stringify({ userMessageId: id }), status);
@@ -106,7 +111,11 @@ function fixture(t) {
       .run(action.threadId, id, 'codex', JSON.stringify({ userMessageId: firstMessage }), status);
     addMessage(action.threadId, id, id, { text: action.message, senderThreadId: sender });
   };
-  return { launch, link, run, args, state, bots, approve, edit, delivery, synced, ledger, deps };
+  const cli = (thread, ...args) => spawnSync(process.execPath,
+    [path.join(__dirname, '../scripts/autopilot.js'), ...args, '--ledger', ledger], {
+      env: { ...process.env, REFRESH_HOME: home, T3CODE_THREAD_ID: thread }, encoding: 'utf8',
+    });
+  return { launch, link, run, cli, args, state, bots, approve, edit, delivery, synced, ledger, deps };
 }
 
 test('Bot dispatch replay: an agent-created top-level launch without a handoff contract registers itself', (t) => {
@@ -244,6 +253,220 @@ test('Bot-delegated MMF keeps the human approval gates and admits ordinary child
     assert.equal(resolve(`${kind}-human`).status, 'active');
   }
   assert.throws(() => f.run(ORIGIN, 'adopt', '--id', lane.id, '--from', FIRST), /Bot 保持派发与验收/);
+});
+
+test('the original Bot conversation can approve an escalated Fix through the CLI', (t) => {
+  const f = fixture(t);
+  f.launch(FIRST, ORIGIN);
+  const { lane } = f.run(FIRST, ...f.args);
+  const requested = f.run(FIRST, 'escalate', '--id', lane.id, '--kind', 'irreversible', '--reason', '确认操作');
+  const notice = f.run(FIRST, 'bot-notify', '--id', lane.id);
+  const { reply, suggested_reply } = JSON.parse(notice.action.message.split('\n').at(-1)).approval_request;
+  assert.match(reply, /^批准 DD-1234 不可逆操作 [a-f0-9]{10}$/);
+  assert.equal(reply, requested.approval_request.reply);
+  assert.equal(suggested_reply, '批准 DD-1234 不可逆操作');
+  f.approve(ORIGIN, 'human-bot-approval', '批准 dd-1234 不可逆操作。', 'user', 'running', { creationSource: 'mobile' });
+  const result = f.cli(FIRST, 'resolve', '--id', lane.id, '--approval-message', 'human-bot-approval', '--approval-thread', ORIGIN);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).status, 'active');
+  assert.equal(f.run(FIRST, 'list').lanes[0].status, 'active');
+});
+
+test('a rotated Bot can approve only the listed request with a fresh, direct human message', (t) => {
+  const f = fixture(t);
+  f.launch(FIRST, ORIGIN);
+  const { lane } = f.run(FIRST, ...f.args);
+  const request = () => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', 'scope_drift', '--reason', '确认范围');
+  const { reply: fallback, suggested_reply: reply } = request().approval_request;
+  assert.equal(request().approval_request.reply, fallback);
+  f.link(PREVIOUS, 'conversation', '2026-01-01T00:00:00.000Z');
+  f.link(NEXT, 'conversation', '2026-01-03T00:00:00.000Z');
+  f.bots.prepare('UPDATE bots SET conversation_thread_id = ? WHERE id = ?').run(NEXT, BOT);
+  const otherBotId = OTHER.split(':')[1];
+  f.bots.prepare('INSERT INTO bots VALUES (?, ?, ?)').run(otherBotId, 'enabled', OTHER);
+  f.bots.prepare('INSERT INTO bot_thread_links VALUES (?, ?, ?, ?)').run(otherBotId, OTHER, 'conversation', '2026-01-03T00:00:00.000Z');
+
+  const resolve = (id, thread = NEXT, caller = FIRST) => f.run(caller, 'resolve', '--id', lane.id,
+    '--approval-thread', thread, '--approval-message', id);
+  const cases = [
+    ['relayed', NEXT, reply, { createdBy: 'agent', creationSource: 'mcp', senderThreadId: ORIGIN }],
+    ['agent-without-sender', NEXT, reply, { createdBy: 'agent' }],
+    ['mcp', NEXT, reply, { creationSource: 'mcp' }],
+    ['forwarded', NEXT, reply, { senderThreadId: ORIGIN }],
+    ['remote-forwarded', NEXT, reply, { linkedSender: { threadId: ORIGIN } }],
+    ['guest-forwarded', NEXT, reply, { context: { version: 1, records: [], guest: { guestMessageId: 'guest-1' } } }],
+    ['scheduled', NEXT, reply, { scheduledTaskId: 'scheduled-1' }],
+    ['quoted', NEXT, `> ${reply}`],
+    ['edited', NEXT, '待定'],
+    ['expired', NEXT, reply, { createdAt: '2026-01-01T00:00:00.000Z' }],
+    ['older-generation', PREVIOUS, reply],
+    ['other-bot', OTHER, reply],
+    ['unlisted', NEXT, reply.replace(ISSUE, 'DD-9999')],
+    ['wrong-kind', NEXT, reply.replace('范围变更', '合并')],
+    ['ambiguous', NEXT, '同意'],
+  ];
+  for (const [id, thread, text, overrides] of cases) {
+    f.approve(thread, id, text, 'user', 'completed', overrides);
+    if (id === 'edited') f.edit(thread, id, reply);
+    assert.throws(() => resolve(id, thread), new RegExp(reply), id);
+  }
+  assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
+  f.approve(NEXT, 'fresh', fallback);
+  assert.throws(() => resolve('fresh', NEXT, NEXT), /不归本线程/);
+  assert.equal(resolve('fresh').status, 'active');
+  assert.throws(() => resolve('fresh'), /没有待处理/);
+});
+
+test('merge approval expires when the PR head moves and a reissue cannot reuse the old reply', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-30T12:00:00.000Z') });
+  const f = fixture(t);
+  f.launch(FIRST, ORIGIN);
+  const { lane } = f.run(FIRST, ...f.args);
+  const request = () => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', 'merge_signoff', '--reason', '批准合并');
+  const { reply, pr } = request().approval_request;
+  const notify = (...args) => f.run(FIRST, 'bot-notify', '--id', lane.id, ...args);
+  f.delivery(notify().action, 'first-notice', FIRST);
+  assert.equal(notify('--message-id', 'first-notice').pending, 0);
+  const resolve = id => f.run(FIRST, 'resolve', '--id', lane.id, '--approval-thread', ORIGIN, '--approval-message', id);
+  t.mock.timers.tick(1000);
+  f.approve(ORIGIN, 'first-head', '合并 #1', 'user', 'completed', { createdAt: new Date().toISOString() });
+  const newHead = { ...pr, head: 'b'.repeat(40) };
+  f.deps.pullRequest = () => newHead;
+  assert.throws(() => resolve('first-head'), /head 已变化/);
+  assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
+  t.mock.timers.tick(1000);
+  const renewed = request().approval_request;
+  assert.notEqual(renewed.reply, reply);
+  const nextAction = notify();
+  assert.equal(nextAction.pending, 1);
+  assert.match(nextAction.action.message, new RegExp(renewed.reply));
+  assert.throws(() => resolve('first-head'), /Bot 转述保留待签状态/);
+  f.approve(ORIGIN, 'later-old-head', '同意合并 #1！');
+  assert.throws(() => resolve('later-old-head'), /Bot 转述保留待签状态/);
+  assert.equal(renewed.suggested_reply, renewed.reply);
+  f.approve(ORIGIN, 'old-code', reply);
+  assert.throws(() => resolve('old-code'), /Bot 转述保留待签状态/);
+  f.approve(ORIGIN, 'new-head', renewed.reply);
+  assert.deepEqual(resolve('new-head').merge_signoff.pr, newHead);
+  assert.deepEqual(f.run(FIRST, 'list').lanes[0].merge_signoff.pr, newHead);
+});
+
+test('a late natural reply cannot approve a replacement PR or changed operation', async (t) => {
+  for (const [kind, originalReason, replacementReason, ambiguous] of [
+    ['merge_signoff', '合并旧 PR', '合并替代 PR', '批准 DD-1234 合并'],
+    ['irreversible', '清除测试缓存', '删除生产数据', '批准 DD-1234 不可逆操作'],
+  ]) {
+    await t.test(kind, (t) => {
+      const f = fixture(t);
+      f.launch(FIRST, ORIGIN);
+      const { lane } = f.run(FIRST, ...f.args);
+      const request = reason => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', kind, '--reason', reason).approval_request;
+      const notify = (...args) => f.run(FIRST, 'bot-notify', '--id', lane.id, ...args);
+      const resolve = id => f.run(FIRST, 'resolve', '--id', lane.id, '--approval-thread', ORIGIN, '--approval-message', id);
+      const original = request(originalReason);
+      f.delivery(notify().action, 'original-notice', FIRST);
+      assert.equal(notify('--message-id', 'original-notice').pending, 0);
+      if (original.pr) f.deps.pullRequest = () => ({ ...original.pr, url: 'https://github.com/owner/repo/pull/140' });
+      const replacement = request(replacementReason);
+      f.approve(ORIGIN, 'late', ambiguous);
+      assert.throws(() => resolve('late'), /Bot 转述保留待签状态/);
+      assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
+      const explicit = original.pr ? '合并 #140' : replacement.reply;
+      assert.equal(replacement.suggested_reply, explicit);
+      f.approve(ORIGIN, 'explicit', explicit);
+      assert.equal(resolve('explicit').status, 'active');
+    });
+  }
+});
+
+test('old-format notices prevent a late reply from approving a reissued request after upgrade', async (t) => {
+  for (const [kind, ambiguous] of [
+    ['merge_signoff', ['合并 #1', '合并 owner/repo#1', '批准 DD-1234 合并']],
+    ['irreversible', ['批准 DD-1234 不可逆操作']],
+  ]) {
+    await t.test(kind, (t) => {
+      const f = fixture(t);
+      f.launch(FIRST, ORIGIN);
+      const { lane } = f.run(FIRST, ...f.args);
+      const request = reason => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', kind, '--reason', reason).approval_request;
+      const notify = (...args) => f.run(FIRST, 'bot-notify', '--id', lane.id, ...args);
+      const resolve = id => f.run(FIRST, 'resolve', '--id', lane.id, '--approval-thread', ORIGIN, '--approval-message', id);
+      const { pr } = request('升级前已发出的请求');
+      const state = JSON.parse(fs.readFileSync(f.ledger));
+      const legacy = state.lanes[lane.id];
+      delete legacy.approval_request;
+      delete legacy.bot_dispatch.notices[0].detail.approval_request;
+      fs.writeFileSync(f.ledger, JSON.stringify(state));
+      f.delivery(notify().action, 'legacy-notice', FIRST);
+      assert.equal(notify('--message-id', 'legacy-notice').pending, 0);
+      if (pr) {
+        const [other] = mergeLanes(f, [[SECOND, 'DD-1235', 'owner/other', 1]]);
+        for (const [i, reply] of ['合并 #1', '合并 owner/other#1'].entries()) {
+          const id = `other-pr-${i}`;
+          f.approve(ORIGIN, id, reply);
+          assert.throws(() => other(id), /请董事长在派发 Bot 会话回复“批准 DD-1235 合并”/, reply);
+        }
+        f.approve(ORIGIN, 'other-issue', '批准 DD-1235 合并');
+        assert.equal(other('other-issue').status, 'active');
+        f.deps.pullRequest = () => ({ ...pr, head: 'b'.repeat(40) });
+      }
+      const replacement = request('升级后发起的新请求');
+      for (const [i, reply] of ambiguous.entries()) {
+        const id = `legacy-reply-${i}`;
+        f.approve(ORIGIN, id, reply);
+        assert.throws(() => resolve(id), /Bot 转述保留待签状态/, reply);
+      }
+      assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
+      assert.equal(replacement.suggested_reply, replacement.reply);
+      f.approve(ORIGIN, 'new-explicit', replacement.reply);
+      assert.equal(resolve('new-explicit').status, 'active');
+    });
+  }
+});
+
+function mergeLanes(f, requests) {
+  const pulls = new Map();
+  f.deps.pullRequest = tree => pulls.get(tree.path);
+  return requests.map(([thread, issue, repo, number]) => {
+    f.launch(thread, ORIGIN);
+    const { lane } = f.run(thread, ...f.args.map(arg => arg === ISSUE ? issue : arg));
+    pulls.set(lane.tree.path, { url: `https://github.com/${repo}/pull/${number}`, head: 'a'.repeat(40) });
+    f.run(thread, 'escalate', '--id', lane.id, '--kind', 'merge_signoff', '--reason', '批准合并');
+    return id => f.run(thread, 'resolve', '--id', lane.id, '--approval-thread', ORIGIN, '--approval-message', id);
+  });
+}
+
+test('one natural reply can approve several named PRs without approving any unlisted item', (t) => {
+  const f = fixture(t);
+  const [first, second, unlisted] = mergeLanes(f, [
+    [FIRST, ISSUE, 'owner/one', 131], [SECOND, 'DD-1235', 'owner/two', 335], [THIRD, 'DD-1236', 'owner/three', 777],
+  ]);
+  for (const [id, text] of [
+    ['bare', '同意'], ['negated', '先别合并 #131'], ['question', '合并 #131 了吗？'],
+    ['condition-before', '等测试过了再合并 #131'], ['condition-after', '合并 #131，如果测试过了'],
+    ['marked-quote', '「合并 #131」'], ['quoted-line', '> 合并 #131'], ['unknown-action', '批准 DD-1234'],
+    ['hesitation', '合并 #131……'],
+  ]) {
+    f.approve(ORIGIN, id, text);
+    assert.throws(() => first(id), /请董事长在派发 Bot 会话回复“合并 #131”/, id);
+  }
+  f.approve(ORIGIN, 'two-merges', '同意，合并 ＃１３１ 和 #335！');
+  assert.equal(first('two-merges').status, 'active');
+  assert.equal(second('two-merges').status, 'active');
+  assert.throws(() => unlisted('two-merges'), /请董事长在派发 Bot 会话回复“合并 #777”/);
+});
+
+test('a bare PR number with two repositories remains ambiguous after one request resolves', (t) => {
+  const f = fixture(t);
+  const [first, second] = mergeLanes(f, [[FIRST, ISSUE, 'owner/one', 131], [SECOND, 'DD-1235', 'owner/two', 131]]);
+  f.approve(ORIGIN, 'ambiguous-pr', '合并 #131');
+  assert.throws(() => first('ambiguous-pr'), /合并 owner\/one#131/);
+  assert.throws(() => second('ambiguous-pr'), /合并 owner\/two#131/);
+  f.approve(ORIGIN, 'qualified-pr', '同意合并 OWNER/Two #131。');
+  assert.equal(second('qualified-pr').status, 'active');
+  assert.throws(() => first('ambiguous-pr'), /合并 owner\/one#131/);
+  f.approve(ORIGIN, 'ticket-and-action', '批准 dd-1234 合并。');
+  assert.equal(first('ticket-and-action').status, 'active');
 });
 
 test('a Bot Fix cannot change stage while awaiting human approval, but can retry its failed closeout', (t) => {

@@ -399,7 +399,17 @@ test('old-format notices prevent a late reply from approving a reissued request 
       fs.writeFileSync(f.ledger, JSON.stringify(state));
       f.delivery(notify().action, 'legacy-notice', FIRST);
       assert.equal(notify('--message-id', 'legacy-notice').pending, 0);
-      if (pr) f.deps.pullRequest = () => ({ ...pr, head: 'b'.repeat(40) });
+      if (pr) {
+        const [other] = mergeLanes(f, [[SECOND, 'DD-1235', 'owner/other', 1]]);
+        for (const [i, reply] of ['合并 #1', '合并 owner/other#1'].entries()) {
+          const id = `other-pr-${i}`;
+          f.approve(ORIGIN, id, reply);
+          assert.throws(() => other(id), /请董事长在派发 Bot 会话回复“批准 DD-1235 合并”/, reply);
+        }
+        f.approve(ORIGIN, 'other-issue', '批准 DD-1235 合并');
+        assert.equal(other('other-issue').status, 'active');
+        f.deps.pullRequest = () => ({ ...pr, head: 'b'.repeat(40) });
+      }
       const replacement = request('升级后发起的新请求');
       for (const [i, reply] of ambiguous.entries()) {
         const id = `legacy-reply-${i}`;

@@ -1229,11 +1229,11 @@ function changedApprovalHead(lane) {
   throw new Error(`lane ${lane.id} 的 PR 或 head 已变化。核对当前提交后重新发起 merge_signoff，请董事长批准新版本`);
 }
 
-function approvalTarget(lane, kind, request = {}) {
-  const pr = request.pr?.url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/i);
+function approvalTarget(lane, kind, request) {
+  const pr = request?.pr?.url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/i);
   return {
     laneId: lane.id, kind, issue: dispatch.issueKey(lane.issue), repo: pr?.[1].toLowerCase(), number: pr?.[2],
-    requestedAt: request.requested_at, reply: request.reply,
+    requestedAt: request?.requested_at, reply: request?.reply,
   };
 }
 
@@ -1253,13 +1253,12 @@ function approvalScope(ledger, lane, at) {
 }
 
 function uniquelyNamesApproval(target, kind, current, scope) {
-  const matches = request => {
-    if (kind !== request.kind) return false;
-    if (target.issue) return target.issue === request.issue;
-    if (!request.number && !lanes.validTimestamp(request.requestedAt)) return request.issue === current.issue;
-    return target.number === request.number && (!target.repo || target.repo === request.repo);
-  };
-  return matches(current) && !scope.some(request => matches(request) &&
+  const matches = request => kind === request.kind && (target.issue
+    ? target.issue === request.issue
+    : target.number === request.number && (!target.repo || target.repo === request.repo));
+  const unknownPr = request => !target.issue && kind === request.kind &&
+    !request.number && !lanes.validTimestamp(request.requestedAt);
+  return matches(current) && !scope.some(request => (matches(request) || unknownPr(request)) &&
     (request.laneId !== current.laneId || request.requestedAt !== current.requestedAt || request.reply !== current.reply));
 }
 

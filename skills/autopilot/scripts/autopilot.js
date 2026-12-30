@@ -477,7 +477,7 @@ function register(ledger, flags, env, deps, _checkpoint, ledgerPath) {
   const tree = readOnly ? null : deps.ownedTree(flags.repo, snap.worktreePath, flags.base);
   const scope = ledger.model_plans?.[flags['plan-id']]?.review_scope;
   const lane = lanes.registerLane(ledger, { ...flags, tree }, { owner, ownerSnap, childSnap: { ...snap, threadId } });
-  if (botCoordinator(ledger, owner, lane.group_key)) lane.bot_managed = true;
+  if (botManaged(ledger, lane)) lane.bot_managed = true;
   if (lane.tag === 'Review') Object.assign(lane, { result_file: reviewResultFile(ledgerPath, lane.id), review_scope: scope ?? { mode: 'full' } });
   lane.issue_sync = deps.syncIssue(lane.issue, 'started');
   if (lane.launch === 'top' && (process.platform === 'darwin' || deps.ensureSentinel !== ensureSentinel)) {
@@ -958,14 +958,11 @@ function applyStage(ledger, lane, target, decision, deps, checkpoint) {
   return lanes.setLaneStage(ledger, lane.id, target);
 }
 
-function botCoordinator(ledger, thread, groupKey) {
-  return Object.values(ledger.lanes).some(root => root.group_key === groupKey && !lanes.isClosed(root) &&
-    ((root.bot_dispatch && root.owner_thread === thread) ||
-      ((root.bot_dispatch || root.bot_managed) && root.thread_id === thread)));
-}
-
 function botManaged(ledger, lane) {
-  return lane.bot_dispatch || lane.bot_managed || botCoordinator(ledger, lane.owner_thread, lane.group_key);
+  // A group can transfer on its first adopted lane. Its dispatch origin is
+  // independent of the order in which its lanes change owners.
+  return lane.bot_dispatch || lane.bot_managed || Object.values(ledger.lanes).some(root =>
+    root.bot_dispatch && root.group_key === lane.group_key && !lanes.isClosed(root));
 }
 
 function pendingBotApproval(ledger, lane) {
@@ -1222,7 +1219,7 @@ function adopt(ledger, flags, env) {
   if (botDispatch.actor(t3Home(env), caller)) throw new Error('Bot 保持派发与验收角色；请由接任的项目总控执行 ap adopt');
   const lane = herdrLedger.requireLane(ledger, flags.id);
   if (lane.status === 'superseded') throw new Error(`lane ${lane.id} 已由 ${lane.superseded_by} 接替`);
-  if (botManaged(ledger, lane) || botCoordinator(ledger, caller, lane.group_key)) lane.bot_managed = true;
+  if (botManaged(ledger, lane)) lane.bot_managed = true;
   return lanes.adoptLaneWithGroup(ledger, flags.id, flags.from, caller);
 }
 

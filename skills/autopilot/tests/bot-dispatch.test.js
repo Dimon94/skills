@@ -13,6 +13,7 @@ const ORIGIN = `bot-conversation:${BOT}:2`;
 const NEXT = `bot-conversation:${BOT}:3`;
 const FIRST = `mcp:launch:${'a'.repeat(64)}`;
 const SECOND = `mcp:launch:${'b'.repeat(64)}`;
+const THIRD = `mcp:launch:${'c'.repeat(64)}`;
 const AGENT = 'ordinary-agent';
 const ISSUE = 'DD-1234';
 const PROFILE = { agent: 'codex', model: 'gpt-6.3-astra', effort: 'high' };
@@ -298,20 +299,24 @@ test('Bot Epic plans MMFs as their ordinary Coordinator and only completes after
   assert.equal(done().status, 'done');
 });
 
+function registerEpicMmf(f, { owner, executor, issue, id }) {
+  const mmf = f.run(owner, 'plan', '--stage', 'mmf', '--issue', issue, '--epic', ISSUE, '--task', 'backend', '--label', '验证门禁');
+  f.launch(executor, owner);
+  const show = f.deps.showThread;
+  f.deps.showThread = id => ({ ...show(id), group: mmf.group,
+    title: id === owner ? mmf.owner_title : mmf.title,
+    ...(id === executor && { firstUserText: mmf.callback_prompt }),
+  });
+  f.deps.ensureSentinel = () => ({ label: 'fixture-sentinel' });
+  return f.run(owner, 'register', '--stage', 'mmf', '--issue', issue, '--epic', ISSUE, '--id', id,
+    '--task-id', executor, '--child', executor, '--plan-id', mmf.plan_id, '--base', 'main', '--repo', '/fixture/repo');
+}
+
 test('a registered child keeps the Bot approval requirement after Coordinator takeover', (t) => {
   const f = fixture(t);
   f.launch(FIRST, ORIGIN);
-  const root = f.run(FIRST, 'plan', '--stage', 'epic', '--issue', ISSUE);
-  const mmf = f.run(FIRST, 'plan', '--stage', 'mmf', '--issue', 'DD-1235', '--epic', ISSUE, '--task', 'backend', '--label', '验证门禁');
-  f.launch(SECOND, FIRST);
-  const show = f.deps.showThread;
-  f.deps.showThread = id => ({ ...show(id), group: mmf.group,
-    title: id === FIRST ? root.lane.bot_dispatch.title : mmf.title,
-    ...(id === SECOND && { firstUserText: mmf.callback_prompt }),
-  });
-  f.deps.ensureSentinel = () => ({ label: 'fixture-sentinel' });
-  const child = f.run(FIRST, 'register', '--stage', 'mmf', '--issue', 'DD-1235', '--epic', ISSUE, '--id', 'child',
-    '--task-id', SECOND, '--child', SECOND, '--plan-id', mmf.plan_id, '--base', 'main', '--repo', '/fixture/repo');
+  f.run(FIRST, 'plan', '--stage', 'epic', '--issue', ISSUE);
+  const child = registerEpicMmf(f, { owner: FIRST, executor: SECOND, issue: 'DD-1235', id: 'child' });
   f.run(FIRST, 'escalate', '--id', child.id, '--kind', 'irreversible', '--reason', '确认不可逆操作');
   f.run(AGENT, 'adopt', '--id', child.id, '--from', FIRST);
   assert.throws(() => f.run(AGENT, 'resolve', '--id', child.id), /请董事长/);
@@ -319,25 +324,24 @@ test('a registered child keeps the Bot approval requirement after Coordinator ta
   assert.equal(f.run(AGENT, 'resolve', '--id', child.id, '--approval-message', 'takeover-approval').status, 'active');
 });
 
-test('a child first registered by the new Coordinator still requires the Chairman to approve', (t) => {
-  const f = fixture(t);
-  f.launch(FIRST, ORIGIN);
-  const root = f.run(FIRST, 'plan', '--stage', 'epic', '--issue', ISSUE);
-  f.run(AGENT, 'adopt', '--id', root.lane.id, '--from', FIRST);
-  const mmf = f.run(AGENT, 'plan', '--stage', 'mmf', '--issue', 'DD-1235', '--epic', ISSUE, '--task', 'backend', '--label', '接任开发');
-  f.launch(SECOND, AGENT);
-  const show = f.deps.showThread;
-  f.deps.showThread = id => ({ ...show(id), group: mmf.group,
-    title: id === AGENT ? mmf.owner_title : mmf.title,
-    ...(id === SECOND && { firstUserText: mmf.callback_prompt }),
-  });
-  f.deps.ensureSentinel = () => ({ label: 'fixture-sentinel' });
-  const child = f.run(AGENT, 'register', '--stage', 'mmf', '--issue', 'DD-1235', '--epic', ISSUE, '--id', 'new-child',
-    '--task-id', SECOND, '--child', SECOND, '--plan-id', mmf.plan_id, '--base', 'main', '--repo', '/fixture/repo');
-  f.run(AGENT, 'escalate', '--id', child.id, '--kind', 'irreversible', '--reason', '确认不可逆操作');
-  assert.throws(() => f.run(AGENT, 'resolve', '--id', child.id), /请董事长/);
-  f.approve(AGENT, 'new-child-approval', `批准 irreversible ${child.id}`);
-  assert.equal(f.run(AGENT, 'resolve', '--id', child.id, '--approval-message', 'new-child-approval').status, 'active');
+test('new MMFs still require the Chairman to approve regardless of takeover order', async (t) => {
+  for (const first of ['Epic root', 'existing MMF']) {
+    await t.test(first, (t) => {
+      const f = fixture(t);
+      f.launch(FIRST, ORIGIN);
+      const root = f.run(FIRST, 'plan', '--stage', 'epic', '--issue', ISSUE).lane;
+      const existing = registerEpicMmf(f, { owner: FIRST, executor: SECOND, issue: 'DD-1235', id: 'child' });
+      const transferred = first === 'Epic root' ? root : existing;
+      f.run(AGENT, 'adopt', '--id', transferred.id, '--from', FIRST);
+      const { lanes } = f.run(AGENT, 'list');
+      assert.equal(lanes.find(lane => lane.id === root.id).owner_thread, first === 'Epic root' ? AGENT : FIRST);
+      const child = registerEpicMmf(f, { owner: AGENT, executor: THIRD, issue: 'DD-1236', id: 'new-child' });
+      f.run(AGENT, 'escalate', '--id', child.id, '--kind', 'irreversible', '--reason', '确认不可逆操作');
+      assert.throws(() => f.run(AGENT, 'resolve', '--id', child.id), /请董事长/);
+      f.approve(AGENT, 'new-child-approval', `批准 irreversible ${child.id}`);
+      assert.equal(f.run(AGENT, 'resolve', '--id', child.id, '--approval-message', 'new-child-approval').status, 'active');
+    });
+  }
 });
 
 test('superseding a stopped legacy lane requires human approval and preserves its tree and audit record', (t) => {

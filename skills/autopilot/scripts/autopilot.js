@@ -14,6 +14,7 @@
 // - dispatch 由 MMF 自身登记波次及核验历史交付，参数合同见本 Skill「Enqueue」。
 // - 账本：~/.config/autopilot/ledger.json（--ledger 覆盖），lockf/flock 串行。
 // - handoff 用 T3CODE_THREAD_ID 验证调用线程，分诊和生命周期变更提交水位，升级先落盘再通知。
+// - Bot 签核验证宿主的原始消息。merge_signoff 绑定登记 GitHub PR 的身份与 head，resolve 重读同一 PR。
 // - Review register 返回 result_file，完成后从该文件读本 lane 的 ReviewRecord。
 // - MMF set-stage awaiting_merge --mmf-plan <implement 输入> --compare <compare/plan.json> 绑定送审。
 //   merge_confirmed 重算证据并读 smyw 确认。done 只读落地。外写前记 pending，回读后才提交阶段。
@@ -53,6 +54,10 @@ const WAKE_HINT = '按 autopilot 主循环第 3 步分诊处理。';
 const TAIL_CHARS = 600;
 const UNLOCKED = new Set(['--help', '-h', 'list', 'frontier', 'sentinel', 'model', 'catalog', 'decisions', 'topology']);
 const runFile = promisify(execFile);
+const APPROVAL_LABELS = {
+  mmf_signoff: '方案签核', merge_signoff: '合并', irreversible: '不可逆操作',
+  scope_drift: '范围变更', circuit_breaker: '解除熔断',
+};
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -191,7 +196,7 @@ function defaultDeps() {
   return {
     showThread: defaultShowThread, syncIssue: syncIssueState, mapFrontier: readMapFrontier, childIssues: readChildIssues, closeoutTree,
     resolveRole: resolveConfiguredRole, readCatalog: readConfiguredCatalog, ownedTree, retireTree,
-    verdict: collectVerdict, specChain: dispatch.collectSpecChain, aelCloseout: collectAelCloseout, gitHead, landed, merged, specDigest, requiredChecks: collectRequiredChecks,
+    verdict: collectVerdict, specChain: dispatch.collectSpecChain, aelCloseout: collectAelCloseout, gitHead, pullRequest, landed, merged, specDigest, requiredChecks: collectRequiredChecks,
     readIssue: dispatch.readIssue, parentOf: (issue, transport) => dispatch.readIssue(issue, transport).parent,
     issueState: dispatch.issueState,
     ensureSentinel, sentinelRegistered, retireSentinel, runSentinel,
@@ -539,6 +544,34 @@ function gitHead(tree) {
   return { head: git('rev-parse', '--verify', 'HEAD'), branch: git('symbolic-ref', '--short', 'HEAD') };
 }
 
+function pullRequest(tree) {
+  const { head, branch } = gitHead(tree);
+  const origin = execFileSync('git', ['-C', tree.repo, 'remote', 'get-url', 'origin'], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+  const repo = origin.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1];
+  if (!repo || tree.ref !== `refs/heads/${branch}`) throw new Error('合并签核需要登记的 GitHub PR 工作树');
+  const { url, headRefOid, headRefName, baseRefName, isCrossRepository, state } = JSON.parse(execFileSync('gh', [
+    'pr', 'view', '--repo', repo, '--json', 'url,headRefOid,headRefName,baseRefName,isCrossRepository,state', '--', branch,
+  ], { cwd: tree.path, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000 }));
+  if (state !== 'OPEN' || isCrossRepository !== false || headRefName !== branch || tree.target !== `refs/heads/${baseRefName}`) {
+    throw new Error('合并签核需要登记分支到目标分支的 open PR');
+  }
+  if (headRefOid !== head) throw new Error(`PR head ${headRefOid} 与工作树 HEAD ${head} 不一致`);
+  return { url, head };
+}
+
+function mergeRequest(lane, deps) {
+  if (!lane.tree) throw new Error(`lane ${lane.id} 缺少合并签核的登记工作树`);
+  try { return deps.pullRequest(lane.tree); }
+  catch (error) {
+    const detail = error.stderr === undefined ? ` ${error.message}` : '';
+    throw new Error(`lane ${lane.id} 无法核验当前 PR head。核对 PR 和工作树后重新发起 merge_signoff。${detail}`, { cause: error });
+  }
+}
+
+const samePullRequest = (a, b) => a?.url === b?.url && a?.head === b?.head;
+
 function landed(tree, head) {
   return /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(head) && tree.target.startsWith('refs/heads/') &&
     inTarget(tree.repo, head, tree.target);
@@ -864,8 +897,11 @@ function collectFacts(ledger, lane, target, flags, env, deps) {
   const bind = target === 'awaiting_merge' && !lane.delivery?.reviewedAt;
   facts.compare = readComparison(compareFile, bind ? lanes.evidenceKey(facts) : null);
   if (target === 'merge_confirmed') {
-    // 人工确认两条通道等价：smyw 确认文件，或会话确认后 Coordinator 执行的 ap resolve（merge_signoff）。取较晚者交给 decide 比对送审时间。
-    const approvedAt = lane.merge_signoff?.status === 'approved' ? lane.merge_signoff.approved_at : null;
+    const approval = lane.merge_signoff;
+    const current = approval?.status === 'approved' && (approval.pr
+      ? approval.pr.head === facts.treeHead && samePullRequest(approval.pr, mergeRequest(lane, deps))
+      : !botManaged(ledger, lane));
+    const approvedAt = current ? approval.approved_at : null;
     const signoff = approvedAt ? { sha256: facts.compare?.sha256 ?? lane.delivery?.compare?.sha256, at: approvedAt } : null;
     const smyw = facts.compare ? readApproval(facts.compare) : null;
     facts.smywApproval = smyw;
@@ -978,8 +1014,10 @@ function mmfStage(ledger, lane, target, flags, env, deps, checkpoint) {
   if (pending && (target !== 'merge_confirmed' || lane.escalated_kind !== 'merge_signoff')) requireBotApproval(lane);
   const facts = collectFacts(ledger, lane, target, flags, env, deps);
   if (pending) {
-    if (!(Date.parse(facts.smywApproval?.at) > Date.parse(lane.updated_at))) requireBotApproval(lane);
+    if (!(Date.parse(facts.smywApproval?.at) > Date.parse(lane.approval_request?.requested_at ?? lane.updated_at))) requireBotApproval(lane);
+    if (lane.approval_request?.pr && !samePullRequest(lane.approval_request.pr, mergeRequest(lane, deps))) changedApprovalHead(lane);
     facts.approval = facts.smywApproval;
+    delete lane.approval_request;
   }
   return applyStage(ledger, lane, target, { ...lanes.decide(lane, target, facts), facts }, deps, checkpoint);
 }
@@ -1069,6 +1107,7 @@ function changeStage(ledger, lane, flags, env, deps, checkpoint) {
     throw err;
   }
   delete lane.stage_retry;
+  if (pending) delete lane.approval_request;
   return lanes.setLaneStage(ledger, lane.id, stage);
 }
 
@@ -1190,20 +1229,40 @@ function notifyBot(ledger, flags, env) {
   try { return botDispatch.nextNotice(lane, t3Home(env), db, flags['message-id']); } finally { db.close(); }
 }
 
-function resolve(ledger, flags, env) {
+function changedApprovalHead(lane) {
+  throw new Error(`lane ${lane.id} 的 PR 或 head 已变化。核对当前提交后重新发起 merge_signoff，请董事长批准新版本`);
+}
+
+function resolve(ledger, flags, env, deps) {
   const { lane } = owned(ledger, flags, env);
+  let pr;
   if (pendingBotApproval(ledger, lane)) {
     if (env.T3CODE_THREAD_ID !== lane.owner_thread) throw new Error('由本负责会话记录董事长的批准');
-    const db = openT3State(env);
+    const request = lane.approval_request;
+    const source = flags['approval-thread'] ?? lane.owner_thread;
     const expected = `批准 ${lane.escalated_kind} ${lane.id}`;
+    const botReply = source !== lane.owner_thread && typeof source === 'string' && request?.reply && lane.bot_dispatch &&
+      botDispatch.isApprovalConversation(t3Home(env), lane.bot_dispatch, source);
+    const text = source === lane.owner_thread ? expected : botReply ? request.reply : null;
+    const db = openT3State(env);
     try {
-      if (!botDispatch.hasHumanApproval(db, lane.owner_thread, flags['approval-message'], expected, lane.updated_at)) {
-        throw new Error(`请董事长在负责会话发送“${expected}”，再由总控执行 ap resolve --id ${lane.id} --approval-message <messageId>。Bot 转述保留待签状态`);
+      if (!text || !botDispatch.hasHumanApproval(db, source, flags['approval-message'], text, request?.requested_at ?? lane.updated_at)) {
+        const reply = request?.reply ? `请董事长在派发 Bot 会话回复“${request.reply}”，由负责会话传原始 --approval-thread <threadId> --approval-message <messageId>。也可` : '';
+        throw new Error(`${reply}请董事长在负责会话发送“${expected}”，再由总控执行 ap resolve --id ${lane.id} --approval-message <messageId>。Bot 转述保留待签状态`);
       }
     } finally { db.close(); }
+    if (lane.escalated_kind === 'merge_signoff') {
+      pr = request?.pr;
+      if (!pr || !samePullRequest(pr, mergeRequest(lane, deps))) changedApprovalHead(lane);
+    }
+  } else if (flags['approval-message'] !== undefined || flags['approval-thread'] !== undefined) {
+    throw new Error(`lane ${lane.id} 没有待处理的 Bot 人工签核。用 ap list 核对状态`);
   }
   delete lane.stage_retry;
-  return lanes.resolveLanePolicy(ledger, lane.id);
+  delete lane.approval_request;
+  const result = lanes.resolveLanePolicy(ledger, lane.id);
+  if (pr) result.merge_signoff.pr = pr;
+  return result;
 }
 
 function escalate(ledger, flags, env) {
@@ -1212,6 +1271,18 @@ function escalate(ledger, flags, env) {
   const result = lanes.escalateLanePolicy(ledger, lane.id, flags);
   delete lane.stage_retry;
   return result;
+}
+
+function updateApprovalRequest(ledger, lane, card, previousCard, deps) {
+  if (!pendingBotApproval(ledger, lane)) return false;
+  const pr = card.kind === 'merge_signoff' ? mergeRequest(lane, deps) : undefined;
+  if (lane.approval_request && JSON.stringify(card) === JSON.stringify(previousCard) && samePullRequest(pr, lane.approval_request.pr)) {
+    return false;
+  }
+  const reply = lane.bot_dispatch && `批准 ${dispatch.issueKey(lane.issue)} ${APPROVAL_LABELS[card.kind]} ${crypto.randomBytes(5).toString('hex')}`;
+  lane.approval_request = { requested_at: new Date().toISOString(), ...(reply && { reply }), ...(pr && { pr }) };
+  if (pr) delete lane.merge_signoff;
+  return true;
 }
 
 function adopt(ledger, flags, env) {
@@ -1268,6 +1339,7 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
   if (!command || command === '--help' || command === '-h') return { exitCode: 0, output: {
     commands: [...Object.keys(COMMANDS), 'model', 'catalog', 'sentinel', 'frontier', 'sync-issue', 'list', 'decisions', 'topology'],
     dispatch: '--spec <MMF> --waves <JSON waves> [--linear-transport mcp|graphql] [--completed <JSON issue-to-commit map>]',
+    resolve: '--id <lane_id> [--approval-message <messageId> [--approval-thread <origin Bot conversation>]]',
   } };
   if (command === 'catalog') {
     return { exitCode: 0, output: { catalog: deps.readCatalog(env) } };
@@ -1307,18 +1379,21 @@ function runCli(argv, env = process.env, deps = defaultDeps()) {
   const handler = command === 'ack-stalled' ? recordStalledDelivery : COMMANDS[command];
   if (!handler) throw new Error(`unknown command "${command}"`);
   const escalationLane = ['escalate', 'record-reply', 'set-stage'].includes(command) ? flags.id : null;
-  let notifiedKind = lanes.escalationCard(ledger.lanes[escalationLane])?.kind;
+  let previousCard = lanes.escalationCard(ledger.lanes[escalationLane]);
   const checkpoint = () => {
     const lane = ledger.lanes[escalationLane];
     const card = lanes.escalationCard(lane);
-    const notify = escalationLane && lanes.ESCALATION_KINDS.has(card?.kind) && card.kind !== notifiedKind;
+    const escalated = escalationLane && lanes.ESCALATION_KINDS.has(card?.kind);
+    const newKind = escalated && card.kind !== previousCard?.kind;
+    const requested = escalated && (newKind || command === 'escalate') && updateApprovalRequest(ledger, lane, card, previousCard, deps);
+    const notify = newKind || requested;
     if (notify && lane.bot_dispatch) {
       const { kind, ...details } = card;
-      botDispatch.enqueue(lane, kind, details);
+      botDispatch.enqueue(lane, kind, { ...details, approval_request: lane.approval_request });
     }
     herdrLedger.saveLedger(ledgerPath, ledger);
     if (!notify) return;
-    notifiedKind = card.kind;
+    previousCard = card;
     deps.notifyHuman([card.lane_id, card.kind, card.reason, card.preview].filter(Boolean).join('\n'), NAMESPACE);
   };
   const output = handler(ledger, flags, env, deps, checkpoint, ledgerPath);

@@ -46,6 +46,16 @@ function launch(db, home, thread) {
   return botId ? { bot_id: botId, origin_thread: row.origin, providerInstanceId: row.providerInstanceId, model: row.model } : null;
 }
 
+function isApprovalConversation(home, dispatch, thread) {
+  return !!withBotState(home, db => db.prepare(`
+    SELECT 1 FROM bot_thread_links origin
+    JOIN bot_thread_links candidate ON candidate.bot_id = origin.bot_id AND candidate.relation = 'conversation'
+    JOIN bots b ON b.id = origin.bot_id AND b.status = 'enabled'
+    WHERE origin.bot_id = ? AND origin.thread_id = ? AND origin.relation = 'conversation'
+      AND candidate.thread_id = ? AND (candidate.thread_id = origin.thread_id OR candidate.at > origin.at)
+  `).get(dispatch.bot_id, dispatch.origin_thread, thread));
+}
+
 function enqueue(lane, reason, detail) {
   const notices = lane.bot_dispatch.notices;
   const last = notices.at(-1);
@@ -58,7 +68,8 @@ function enqueue(lane, reason, detail) {
 
 function nextNotice(lane, home, db, messageId) {
   const dispatch = lane.bot_dispatch;
-  const outstanding = dispatch.notices.filter(notice => !notice.receipt);
+  const outstanding = dispatch.notices.filter(notice => !notice.receipt &&
+    (!notice.detail.approval_request || notice.detail.approval_request.reply === lane.approval_request?.reply));
   const recorded = messageId && dispatch.notices.find(notice => notice.receipt?.message_id === messageId);
   if (recorded) return { lane_id: lane.id, pending: outstanding.length, receipt: recorded.receipt, event_seq: recorded.seq };
   const [pending] = outstanding;
@@ -130,10 +141,11 @@ function hasHumanApproval(db, thread, messageId, expected, since) {
       AND json_extract(e.payload_json, '$.creationSource') IN ('web', 'mobile')
       AND json_extract(e.payload_json, '$.senderThreadId') IS NULL
       AND json_extract(e.payload_json, '$.linkedSender') IS NULL
+      AND json_extract(e.payload_json, '$.scheduledTaskId') IS NULL
       AND json_extract(e.payload_json, '$.text') = ?
     ORDER BY e.sequence LIMIT 1
   `).get(thread, messageId, expected, expected);
   return Date.parse(receipt?.at) > Date.parse(since);
 }
 
-module.exports = { actor, launch, enqueue, nextNotice, hasHumanApproval };
+module.exports = { actor, launch, enqueue, nextNotice, hasHumanApproval, isApprovalConversation };

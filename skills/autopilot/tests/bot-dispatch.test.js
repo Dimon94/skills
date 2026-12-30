@@ -293,6 +293,7 @@ test('a rotated Bot can approve only the listed request with a fresh, direct hum
     ['mcp', NEXT, reply, { creationSource: 'mcp' }],
     ['forwarded', NEXT, reply, { senderThreadId: ORIGIN }],
     ['remote-forwarded', NEXT, reply, { linkedSender: { threadId: ORIGIN } }],
+    ['guest-forwarded', NEXT, reply, { context: { version: 1, records: [], guest: { guestMessageId: 'guest-1' } } }],
     ['scheduled', NEXT, reply, { scheduledTaskId: 'scheduled-1' }],
     ['quoted', NEXT, `> ${reply}`],
     ['edited', NEXT, '待定'],

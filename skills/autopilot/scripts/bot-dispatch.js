@@ -142,6 +142,7 @@ function hasHumanApproval(db, thread, messageId, expected, since) {
       AND json_extract(e.payload_json, '$.senderThreadId') IS NULL
       AND json_extract(e.payload_json, '$.linkedSender') IS NULL
       AND json_extract(e.payload_json, '$.scheduledTaskId') IS NULL
+      AND json_extract(e.payload_json, '$.context.guest') IS NULL
       AND json_extract(e.payload_json, '$.text') = ?
     ORDER BY e.sequence LIMIT 1
   `).get(thread, messageId, expected, expected);

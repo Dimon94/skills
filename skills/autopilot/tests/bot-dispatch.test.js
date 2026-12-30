@@ -323,7 +323,10 @@ test('merge approval expires when the PR head moves and a reissue cannot reuse t
   f.launch(FIRST, ORIGIN);
   const { lane } = f.run(FIRST, ...f.args);
   const request = () => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', 'merge_signoff', '--reason', '批准合并');
-  const { reply, suggested_reply, pr } = request().approval_request;
+  const { reply, pr } = request().approval_request;
+  const notify = (...args) => f.run(FIRST, 'bot-notify', '--id', lane.id, ...args);
+  f.delivery(notify().action, 'first-notice', FIRST);
+  assert.equal(notify('--message-id', 'first-notice').pending, 0);
   const resolve = id => f.run(FIRST, 'resolve', '--id', lane.id, '--approval-thread', ORIGIN, '--approval-message', id);
   t.mock.timers.tick(1000);
   f.approve(ORIGIN, 'first-head', '合并 #1', 'user', 'completed', { createdAt: new Date().toISOString() });
@@ -334,14 +337,46 @@ test('merge approval expires when the PR head moves and a reissue cannot reuse t
   t.mock.timers.tick(1000);
   const renewed = request().approval_request;
   assert.notEqual(renewed.reply, reply);
-  assert.equal(renewed.suggested_reply, suggested_reply);
-  const nextAction = f.run(FIRST, 'bot-notify', '--id', lane.id);
+  const nextAction = notify();
   assert.equal(nextAction.pending, 1);
   assert.match(nextAction.action.message, new RegExp(renewed.reply));
-  assert.throws(() => resolve('first-head'), /请董事长在派发 Bot 会话回复“合并 #1”/);
-  f.approve(ORIGIN, 'new-head', '同意合并 #1！');
+  assert.throws(() => resolve('first-head'), /Bot 转述保留待签状态/);
+  f.approve(ORIGIN, 'later-old-head', '同意合并 #1！');
+  assert.throws(() => resolve('later-old-head'), /Bot 转述保留待签状态/);
+  assert.equal(renewed.suggested_reply, renewed.reply);
+  f.approve(ORIGIN, 'old-code', reply);
+  assert.throws(() => resolve('old-code'), /Bot 转述保留待签状态/);
+  f.approve(ORIGIN, 'new-head', renewed.reply);
   assert.deepEqual(resolve('new-head').merge_signoff.pr, newHead);
   assert.deepEqual(f.run(FIRST, 'list').lanes[0].merge_signoff.pr, newHead);
+});
+
+test('a late natural reply cannot approve a replacement PR or changed operation', async (t) => {
+  for (const [kind, originalReason, replacementReason, ambiguous] of [
+    ['merge_signoff', '合并旧 PR', '合并替代 PR', '批准 DD-1234 合并'],
+    ['irreversible', '清除测试缓存', '删除生产数据', '批准 DD-1234 不可逆操作'],
+  ]) {
+    await t.test(kind, (t) => {
+      const f = fixture(t);
+      f.launch(FIRST, ORIGIN);
+      const { lane } = f.run(FIRST, ...f.args);
+      const request = reason => f.run(FIRST, 'escalate', '--id', lane.id, '--kind', kind, '--reason', reason).approval_request;
+      const notify = (...args) => f.run(FIRST, 'bot-notify', '--id', lane.id, ...args);
+      const resolve = id => f.run(FIRST, 'resolve', '--id', lane.id, '--approval-thread', ORIGIN, '--approval-message', id);
+      const original = request(originalReason);
+      f.delivery(notify().action, 'original-notice', FIRST);
+      assert.equal(notify('--message-id', 'original-notice').pending, 0);
+      if (original.pr) f.deps.pullRequest = () => ({ ...original.pr, url: 'https://github.com/owner/repo/pull/140' });
+      const replacement = request(replacementReason);
+      f.approve(ORIGIN, 'late', ambiguous);
+      assert.throws(() => resolve('late'), /Bot 转述保留待签状态/);
+      assert.equal(f.run(FIRST, 'list').lanes[0].status, 'escalated');
+      const explicit = original.pr ? '合并 #140' : replacement.reply;
+      assert.equal(replacement.suggested_reply, explicit);
+      f.approve(ORIGIN, 'explicit', explicit);
+      assert.equal(resolve('explicit').status, 'active');
+    });
+  }
 });
 
 function mergeLanes(f, requests) {
@@ -365,6 +400,7 @@ test('one natural reply can approve several named PRs without approving any unli
     ['bare', '同意'], ['negated', '先别合并 #131'], ['question', '合并 #131 了吗？'],
     ['condition-before', '等测试过了再合并 #131'], ['condition-after', '合并 #131，如果测试过了'],
     ['marked-quote', '「合并 #131」'], ['quoted-line', '> 合并 #131'], ['unknown-action', '批准 DD-1234'],
+    ['hesitation', '合并 #131……'],
   ]) {
     f.approve(ORIGIN, id, text);
     assert.throws(() => first(id), /请董事长在派发 Bot 会话回复“合并 #131”/, id);

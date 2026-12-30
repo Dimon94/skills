@@ -1231,12 +1231,15 @@ function changedApprovalHead(lane) {
 
 function approvalTarget(lane, kind, request) {
   const pr = request.pr?.url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/i);
-  return { laneId: lane.id, kind, issue: dispatch.issueKey(lane.issue), repo: pr?.[1].toLowerCase(), number: pr?.[2] };
+  return {
+    laneId: lane.id, kind, issue: dispatch.issueKey(lane.issue), repo: pr?.[1].toLowerCase(), number: pr?.[2],
+    requestedAt: request.requested_at, reply: request.reply,
+  };
 }
 
 function approvalScope(ledger, lane, at) {
   const cutoff = Date.parse(at);
-  // A resolved request can still make an earlier reply ambiguous.
+  // Keep resolved and superseded requests because the Chairman can reply to an older notice.
   return Object.values(ledger.lanes)
     .filter(candidate => candidate.bot_dispatch?.bot_id === lane.bot_dispatch.bot_id)
     .flatMap(candidate => candidate.bot_dispatch.notices
@@ -1249,7 +1252,7 @@ function uniquelyNamesApproval(target, kind, current, scope) {
     ? target.issue === request.issue
     : target.number === request.number && (!target.repo || target.repo === request.repo));
   return matches(current) && !scope.some(request => matches(request) &&
-    (request.laneId !== current.laneId || (target.number && request.repo !== current.repo)));
+    (request.laneId !== current.laneId || request.requestedAt !== current.requestedAt || request.reply !== current.reply));
 }
 
 function suggestedApprovalReply(ledger, lane, now) {

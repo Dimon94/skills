@@ -153,7 +153,7 @@ function readHumanApproval(db, thread, messageId, since) {
 }
 
 function parseApprovalReply(text) {
-  const sentence = text.normalize('NFKC').trim().replace(/[。.!]+$/u, '').trimEnd();
+  const sentence = text.normalize('NFKC').trim().replace(/[。.!]$/u, '').trimEnd();
   const prefix = /^(?:批准|同意)[ \t]*,?[ \t]*/u.exec(sentence);
   const body = prefix ? sentence.slice(prefix[0].length) : sentence;
   const issueFirst = prefix && /^([a-z][a-z0-9]*-\d+)[ \t]*/i.exec(body);

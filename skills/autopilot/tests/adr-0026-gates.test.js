@@ -35,6 +35,21 @@ test('decisions.tsv 追加写入不覆写历史行，attention 确定性提炼�
     assert.match(fs.readFileSync(out, 'utf8'), /row-2.*\[block\].*slice-2/);
 
     assert.throws(() => appendDecision(tsv, { slice: 's', decision: 'd', status: 'bogus' }), /非法 status/);
+
+    const owned = appendDecision(tsv, {
+      slice: 'slice-4',
+      decision: '环境恢复',
+      status: 'fail',
+      failureOwner: 'env',
+      reason: 'worktree lock stale',
+      evidence: 'logs/s4.txt',
+    });
+    assert.equal(owned.failureOwner, 'env');
+    assert.equal(owned.reason, 'owner=env: worktree lock stale');
+    assert.throws(() => appendDecision(tsv, { slice: 's', decision: 'd', status: 'fail', failureOwner: 'ghost' }), /非法 failureOwner/);
+
+    const att2 = extractAttention(tsv, { outPath: out });
+    assert.match(att2.markdown, /owner=env: worktree lock stale/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

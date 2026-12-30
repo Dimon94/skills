@@ -36,7 +36,8 @@ Store a single `plan.json` in a scratch directory outside the target repository.
           ],
           "check": ["node", "--test", "tests/validators/user.test.js"],
           "expected": "All 4 cases pass with exit code 0.",
-          "estimated_lines": 120
+          "estimated_lines": 120,
+          "retry_hint": "Optional (<=1000 chars, fail-close): concise prior-failure cause and concrete constraint for retries."
         }
       ]
     }
@@ -53,10 +54,11 @@ Store a single `plan.json` in a scratch directory outside the target repository.
 - Specify exact repo-relative file paths in `writable` (no `*` globs, no trailing `/`, no `..`).
 - Name concrete existing precedents in `read_first` (with symbol names or line ranges in `steps`) so the worker copies repo conventions instead of inventing new patterns. Wave 2+ `read_first` entries may reference files created in earlier waves' `writable` lists.
 - **Local Action Check vs. Integration Gate**: keep `check` fast, hermetic, and slice-scoped; never invoke repository-wide branch-name or governance hooks (e.g., `check-git.sh`, `check-governance.py`) in `brief.check`—those run centrally in the Architect's **Integration Gate** after `gate merge-wave`.
+- **Bounded `retry_hint` (≤1000 chars, fail-close)**: pass prior-attempt failure causes and concrete corrective constraints via `brief.retry_hint` or `gate render-prompt --slice <id> --retry-hint "<text>"` instead of pasting raw logs into `steps`.
 
 ## Worker Prompt Template (`gate.js render-prompt`)
 
-Generate prompts mechanically with `gate render-prompt --plan /path/to/plan.json --wave <n>` instead of hand-copying briefs into `delegate_task`. Every rendered prompt follows this exact template and enforces the **Mandatory Handback Contract** (workers must reply with structured JSON even when blocked or failed):
+Generate prompts mechanically with `gate render-prompt --plan /path/to/plan.json --wave <n>` (or `--slice <id> --retry-hint "<text>"` on retries) instead of hand-copying briefs into `delegate_task`. Every rendered prompt follows this exact template and enforces the **Mandatory Handback Contract** (workers must reply with structured JSON even when blocked or failed):
 
 ```markdown
 You are a leaf executor in an Architect / Editor Split workflow. Follow the Low-Freedom Brief below literally with zero improvisation.
@@ -70,6 +72,9 @@ You are a leaf executor in an Architect / Editor Split workflow. Follow the Low-
 ## Slice: `<slice_id>`
 - Base commit: `<base>`
 - Goal: `<goal>`
+
+## Retry Context (Prior Failure)   <!-- rendered only when retry_hint / --retry-hint is set -->
+`<retry_hint>`
 
 ## Read First (Precedents)
 - `<read_first items>`

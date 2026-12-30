@@ -10,20 +10,20 @@
 //   TEST: node --test skills/worker-dispatch/tests/gate.test.js
 // L4
 //   IN: validate-plan (--plan <path|-> [--repo <dir>] [--start-base <sha>] [--max-direct-files <n>] [--max-direct-lines <n>] [--max-slice-files <n>] [--max-slice-lines <n>] [--strict-balance]),
-//       render-prompt (--plan <path|-> (--slice <id> [--title <title>] | --wave <n>)),
+//       render-prompt (--plan <path|-> (--slice <id> [--title <title>] [--retry-hint <text>] | --wave <n>)),
 //       verify-slice (--repo <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>) [--timeout-ms <ms>]),
 //       merge-slice (--target <dir> --source <dir> --base <sha> (--brief <path|-> | --plan <path|-> --slice <id>) [--timeout-ms <ms>]),
 //       merge-wave (--target <dir> --plan <path|-> --wave <n> --results <path|-> [--base <sha>] [--decisions <tsv>] [--timeout-ms <ms>])
-//   OUT: { ok, ... } JSON; validate-plan includes warnings[] for straggler_risk; merge-wave includes makespan_ms, median_duration_ms, straggler_ratio, stragglers; merge-slice/merge-wave leave target untouched on verify failure or conflict
-//   INVARIANT: Same-wave writable sets are disjoint; Architect direct edits stay within budget; leaf brief.check never runs repo-wide branch/governance hooks; any file outside writable fails close
-//   FAIL: invalid_brief, non_hermetic_check, straggler_risk (with --strict-balance), architect_over_scaffolding, dirty_worktree, base_mismatch, no_commit, empty_diff, scope_drift,
+//   OUT: { ok, ... } JSON; validate-plan includes warnings[] for straggler_risk; merge-wave includes makespan_ms, median_duration_ms, straggler_ratio, stragglers, and failure_owner (env|coordinator|worker) per failed slice; merge-slice/merge-wave leave target untouched on verify failure or conflict
+//   INVARIANT: Same-wave writable sets are disjoint; Architect direct edits stay within budget; leaf brief.check never runs repo-wide branch/governance hooks; retry_hint <= 1000 chars (fail-close); any file outside writable fails close
+//   FAIL: invalid_brief, retry_hint_too_long, non_hermetic_check, straggler_risk (with --strict-balance), architect_over_scaffolding, dirty_worktree, base_mismatch, no_commit, empty_diff, scope_drift,
 //         check_failed, dirty_target, target_base_mismatch, fetch_failed, merge_conflict, missing_result,
 //         worker_blocked, worker_failed, invalid_repo -> exit 1
 //   TEST: node --test skills/worker-dispatch/tests/gate.test.js
 // L5
 //   PARAM: --timeout-ms positive integer ms (default 120000); --max-direct-files non-negative int (default 3);
 //          --max-direct-lines non-negative int (default 250); --max-slice-files positive int (default 4);
-//          --max-slice-lines positive int (default 500); git/check buffers capped at 1 MiB; tails capped at 1200 chars
+//          --max-slice-lines positive int (default 500); retry_hint max 1000 chars; git/check buffers capped at 1 MiB; tails capped at 1200 chars
 // ==========================================================================
 
 const fs = require('node:fs');
@@ -39,8 +39,31 @@ const DEFAULT_MAX_DIRECT_FILES = 3;
 const DEFAULT_MAX_DIRECT_LINES = 250;
 const DEFAULT_MAX_SLICE_FILES = 4;
 const DEFAULT_MAX_SLICE_LINES = 500;
+const MAX_RETRY_HINT_CHARS = 1000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const TAIL_CHARS = 1200;
+const VALID_FAILURE_OWNERS = new Set(['env', 'coordinator', 'worker']);
+const ENV_VIOLATIONS = new Set(['dirty_target', 'target_base_mismatch', 'fetch_failed', 'invalid_repo', 'missing_result']);
+const COORDINATOR_VIOLATIONS = new Set(['invalid_brief', 'non_hermetic_check', 'base_mismatch', 'merge_conflict']);
+
+function classifyFailureOwner(violations) {
+  const kinds = (Array.isArray(violations) ? violations : []).map((v) => v?.kind).filter(Boolean);
+  if (kinds.some((k) => ENV_VIOLATIONS.has(k))) return 'env';
+  if (kinds.some((k) => COORDINATOR_VIOLATIONS.has(k))) return 'coordinator';
+  return 'worker';
+}
+
+function validateRetryHint(raw, field = 'retry_hint') {
+  if (raw === undefined || raw === null) return { ok: true, value: null };
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { ok: false, error: `${field}: must be a non-empty string when provided` };
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length > MAX_RETRY_HINT_CHARS) {
+    return { ok: false, error: `${field}: retry_hint_too_long (${trimmed.length} chars > ${MAX_RETRY_HINT_CHARS} max); condense to failure cause and concrete corrective constraint` };
+  }
+  return { ok: true, value: trimmed };
+}
 
 function normalizeRepoPath(raw, field) {
   if (typeof raw !== 'string' || !raw.trim() || raw !== raw.trim()) {
@@ -152,6 +175,9 @@ function validateBrief(brief) {
     }
   }
 
+  const retryHintRes = validateRetryHint(brief.retry_hint, 'retry_hint');
+  if (!retryHintRes.ok) errors.push(retryHintRes.error);
+
   errors.push(...writable.errors, ...readFirst.errors, ...steps.errors, ...forbidden.errors, ...check.errors);
   return {
     ok: errors.length === 0,
@@ -169,6 +195,7 @@ function validateBrief(brief) {
         expected: brief.expected.trim(),
         ...(estimatedLines !== null ? { estimated_lines: estimatedLines } : {}),
         ...(sliceTitle !== null ? { title: sliceTitle } : {}),
+        ...(retryHintRes.value !== null ? { retry_hint: retryHintRes.value } : {}),
       }
       : null,
   };
@@ -669,12 +696,18 @@ function findSliceInPlan(plan, sliceId) {
   throw new Error(`slice "${sliceId}" not found in plan`);
 }
 
-function renderWorkerPrompt(brief, base) {
+function renderWorkerPrompt(brief, base, { retryHint } = {}) {
   const checked = validateBrief(brief);
   if (!checked.ok) {
     throw new Error(`invalid brief "${brief?.slice_id || 'unknown'}": ${checked.errors.join('; ')}`);
   }
   const s = checked.normalized;
+  let effectiveRetryHint = s.retry_hint || null;
+  if (retryHint !== undefined && retryHint !== null) {
+    const hintCheck = validateRetryHint(retryHint, '--retry-hint');
+    if (!hintCheck.ok) throw new Error(hintCheck.error);
+    effectiveRetryHint = hintCheck.value;
+  }
   const readFirstBlock = s.read_first.length > 0
     ? s.read_first.map((f) => `- \`${f}\``).join('\n')
     : '- (none)';
@@ -682,6 +715,9 @@ function renderWorkerPrompt(brief, base) {
   const stepsBlock = s.steps.map((step, i) => `${i + 1}. ${step}`).join('\n');
   const forbiddenBlock = s.forbidden.map((item) => `- ${item}`).join('\n');
   const checkCmd = s.check.join(' ');
+  const retrySection = effectiveRetryHint
+    ? ['', '## Retry Context (Prior Failure)', effectiveRetryHint]
+    : [];
   return [
     'You are a leaf executor in an Architect / Editor Split workflow. Follow the Low-Freedom Brief below literally with zero improvisation.',
     '',
@@ -694,6 +730,7 @@ function renderWorkerPrompt(brief, base) {
     `## Slice: \`${s.slice_id}\``,
     `- Base commit: \`${base}\``,
     `- Goal: ${s.goal}`,
+    ...retrySection,
     '',
     '## Read First (Precedents)',
     readFirstBlock,
@@ -790,15 +827,23 @@ function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_
       timingEntries.push({ slice_id: slice.slice_id, duration_ms: validDurationMs });
     }
 
+    const resolveOwner = (violations) => (
+      typeof res?.failure_owner === 'string' && VALID_FAILURE_OWNERS.has(res.failure_owner)
+        ? res.failure_owner
+        : classifyFailureOwner(violations)
+    );
+
     if (!res) {
-      const failItem = { slice_id: slice.slice_id, attempt, violations: [{ kind: 'missing_result', detail: 'no worker result provided for slice' }] };
+      const violations = [{ kind: 'missing_result', detail: 'no worker result provided for slice' }];
+      const failureOwner = classifyFailureOwner(violations);
+      const failItem = { slice_id: slice.slice_id, attempt, failure_owner: failureOwner, violations };
       failed.push(failItem);
       if (decisionsPath) {
         appendDecisionRow(decisionsPath, {
           slice: slice.slice_id,
           decision: `work.${taskTag} ${modelTag} attempt=${attempt} missing`,
           status: 'fail',
-          reason: `missing_result duration=${durTag} tokens=${tokTag}`,
+          reason: `owner=${failureOwner}: missing_result duration=${durTag} tokens=${tokTag}`,
           evidence: 'none',
         });
       }
@@ -807,14 +852,16 @@ function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_
 
     if (res.status === 'blocked' || res.status === 'failed') {
       const kind = res.status === 'blocked' ? 'worker_blocked' : 'worker_failed';
-      const failItem = { slice_id: slice.slice_id, attempt, violations: [{ kind, detail: res.blocker || `worker reported ${res.status}` }] };
+      const violations = [{ kind, detail: res.blocker || `worker reported ${res.status}` }];
+      const failureOwner = resolveOwner(violations);
+      const failItem = { slice_id: slice.slice_id, attempt, failure_owner: failureOwner, violations };
       failed.push(failItem);
       if (decisionsPath) {
         appendDecisionRow(decisionsPath, {
           slice: slice.slice_id,
           decision: `work.${taskTag} ${modelTag} attempt=${attempt} ${res.status}`,
           status: 'fail',
-          reason: `${kind}: ${res.blocker || res.status} duration=${durTag} tokens=${tokTag}`,
+          reason: `owner=${failureOwner}: ${kind}: ${res.blocker || res.status} duration=${durTag} tokens=${tokTag}`,
           evidence: res.repo || 'none',
         });
       }
@@ -822,14 +869,16 @@ function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_
     }
 
     if (typeof res.repo !== 'string' || !res.repo.trim()) {
-      const failItem = { slice_id: slice.slice_id, attempt, violations: [{ kind: 'invalid_repo', detail: 'worker result missing repo worktree path' }] };
+      const violations = [{ kind: 'invalid_repo', detail: 'worker result missing repo worktree path' }];
+      const failureOwner = resolveOwner(violations);
+      const failItem = { slice_id: slice.slice_id, attempt, failure_owner: failureOwner, violations };
       failed.push(failItem);
       if (decisionsPath) {
         appendDecisionRow(decisionsPath, {
           slice: slice.slice_id,
           decision: `work.${taskTag} ${modelTag} attempt=${attempt} invalid_repo`,
           status: 'fail',
-          reason: `missing repo path duration=${durTag} tokens=${tokTag}`,
+          reason: `owner=${failureOwner}: missing repo path duration=${durTag} tokens=${tokTag}`,
           evidence: 'none',
         });
       }
@@ -850,14 +899,15 @@ function mergeWave({ targetRepo, plan, wave, results, base, timeoutMs = DEFAULT_
         });
       }
     } else {
-      failed.push({ ...outcome, attempt });
+      const failureOwner = resolveOwner(outcome.violations);
+      failed.push({ ...outcome, attempt, failure_owner: failureOwner });
       const kinds = (outcome.violations || []).map((v) => v.kind).join(',');
       if (decisionsPath) {
         appendDecisionRow(decisionsPath, {
           slice: slice.slice_id,
           decision: `work.${taskTag} ${modelTag} attempt=${attempt} rejected`,
           status: 'fail',
-          reason: `${kinds || outcome.stage} duration=${durTag} tokens=${tokTag}`,
+          reason: `owner=${failureOwner}: ${kinds || outcome.stage} duration=${durTag} tokens=${tokTag}`,
           evidence: res.repo,
         });
       }
@@ -924,9 +974,10 @@ function runCli(argv) {
       const title = typeof flags.title === 'string' && flags.title.trim()
         ? flags.title.trim()
         : (slice.title || `[Worker] ${slice.slice_id}`);
+      const retryHint = typeof flags['retry-hint'] === 'string' ? flags['retry-hint'] : undefined;
       return {
         exitCode: 0,
-        output: { ok: true, wave, slice_id: slice.slice_id, task_type: slice.task_type, title, base: plan.base, prompt: renderWorkerPrompt(slice, plan.base) },
+        output: { ok: true, wave, slice_id: slice.slice_id, task_type: slice.task_type, title, base: plan.base, prompt: renderWorkerPrompt(slice, plan.base, { retryHint }) },
       };
     }
     if (flags.wave !== undefined) {
@@ -1005,6 +1056,7 @@ if (require.main === module) {
 
 module.exports = {
   normalizeRepoPath,
+  classifyFailureOwner,
   validateBrief,
   validatePlan,
   findSliceInPlan,

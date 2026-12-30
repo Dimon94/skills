@@ -559,3 +559,62 @@ test('validatePlan honors config-forced execution instead of breakeven and pins 
   assert.match(validatePlan(plan({ source: 'config', task: 'implement' }, 'text'), { repo: dir }).errors.join('\n'), /executor_mismatch.*"implement"/);
   assert.match(validatePlan(plan({ source: 'guess', task: 'implement' }), { repo: dir }).errors.join('\n'), /execution: requires/);
 });
+
+test('classifyFailureOwner, retry_hint bounds, and mergeWave owner attribution fail-close properly', (t) => {
+  const { classifyFailureOwner } = require('../scripts/gate.js');
+  const { dir, base } = initRepo(t);
+
+  assert.equal(classifyFailureOwner([{ kind: 'dirty_target' }, { kind: 'check_failed' }]), 'env');
+  assert.equal(classifyFailureOwner([{ kind: 'merge_conflict' }, { kind: 'scope_drift' }]), 'coordinator');
+  assert.equal(classifyFailureOwner([{ kind: 'scope_drift' }]), 'worker');
+
+  const okHint = validatePlan({
+    base,
+    breakeven: ECONOMIC,
+    waves: [{ wave: 1, slices: [makeBrief({ retry_hint: 'Prior attempt failed check: export validateUserEmail.' })] }],
+  }, { repo: dir });
+  assert.equal(okHint.ok, true);
+
+  const tooLong = validatePlan({
+    base,
+    breakeven: ECONOMIC,
+    waves: [{ wave: 1, slices: [makeBrief({ retry_hint: 'x'.repeat(1001) })] }],
+  }, { repo: dir });
+  assert.equal(tooLong.ok, false);
+  assert.match(tooLong.errors.join('\n'), /retry_hint_too_long/);
+
+  const rendered = renderWorkerPrompt(makeBrief({ retry_hint: 'From brief' }), base);
+  assert.match(rendered, /## Retry Context \(Prior Failure\)\nFrom brief/);
+
+  const overridden = renderWorkerPrompt(makeBrief({ retry_hint: 'From brief' }), base, { retryHint: 'From CLI' });
+  assert.match(overridden, /## Retry Context \(Prior Failure\)\nFrom CLI/);
+  assert.throws(() => renderWorkerPrompt(makeBrief(), base, { retryHint: 'y'.repeat(1001) }), /retry_hint_too_long/);
+
+  const decisionsFile = path.join(os.tmpdir(), `wd-owner-${Date.now()}-${Math.random().toString(16).slice(2)}.tsv`);
+  t.after(() => fs.rmSync(decisionsFile, { force: true }));
+  const waveRes = mergeWave({
+    targetRepo: dir,
+    plan: {
+      base,
+      breakeven: ECONOMIC,
+      waves: [{
+        wave: 1,
+        slices: [
+          makeBrief({ slice_id: 'missing-slice', writable: ['src/m.js'] }),
+          makeBrief({ slice_id: 'blocked-slice', writable: ['src/b.js'] }),
+        ],
+      }],
+    },
+    wave: 1,
+    results: [
+      { slice_id: 'blocked-slice', repo: null, model: 'test/m', attempt: 1, status: 'blocked', blocker: 'brief ambiguous', failure_owner: 'coordinator' },
+    ],
+    decisionsPath: decisionsFile,
+  });
+  assert.equal(waveRes.ok, false);
+  assert.equal(waveRes.failed.find((f) => f.slice_id === 'missing-slice').failure_owner, 'env');
+  assert.equal(waveRes.failed.find((f) => f.slice_id === 'blocked-slice').failure_owner, 'coordinator');
+  const tsv = fs.readFileSync(decisionsFile, 'utf8');
+  assert.match(tsv, /missing-slice.*owner=env: missing_result/);
+  assert.match(tsv, /blocked-slice.*owner=coordinator: worker_blocked/);
+});

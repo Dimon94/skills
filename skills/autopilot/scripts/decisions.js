@@ -7,9 +7,9 @@
 //   POS: ADR 0026 切片内确定性留痕与晨间审计提炼入口；产出的 decisions.tsv + Attention.md 与 smyw audit 适配器同形
 //   TEST: node --test skills/autopilot/tests/adr-0026-gates.test.js
 // L4
-//   IN: status ∈ {pass, warn, block, escalate, fail, unknown, info}；slice 与 decision 必填非空
-//   OUT: append 仅追加不覆写历史行；attention 确定性筛出非 pass/info 异常行
-//   FAIL: 缺必填参数、非法 status 或空文件时 fail-close 退出 1
+//   IN: status ∈ {pass, warn, block, escalate, fail, unknown, info}；可选 failureOwner ∈ {env, coordinator, worker}；slice 与 decision 必填非空
+//   OUT: append 仅追加不覆写历史行（带 failureOwner 时以 owner=<owner> 规范写入 reason）；attention 确定性筛出非 pass/info 异常行
+//   FAIL: 缺必填参数、非法 status/failureOwner 或空文件时 fail-close 退出 1
 // ==========================================================================
 'use strict';
 
@@ -18,6 +18,7 @@ const path = require('node:path');
 
 const HEADER = ['timestamp', 'slice', 'decision', 'status', 'reason', 'evidence'];
 const VALID_STATUS = new Set(['pass', 'warn', 'block', 'escalate', 'fail', 'unknown', 'info']);
+const VALID_FAILURE_OWNERS = new Set(['env', 'coordinator', 'worker']);
 const ATTENTION_STATUS = new Set(['warn', 'block', 'escalate', 'fail', 'unknown']);
 
 function sanitizeCell(value) {
@@ -28,7 +29,9 @@ function appendDecision(filePath, entry) {
   const slice = sanitizeCell(entry?.slice);
   const decision = sanitizeCell(entry?.decision);
   const status = sanitizeCell(entry?.status).toLowerCase();
-  const reason = sanitizeCell(entry?.reason);
+  const rawOwner = entry?.failureOwner ?? entry?.['failure-owner'] ?? '';
+  const failureOwner = sanitizeCell(rawOwner).toLowerCase();
+  let reason = sanitizeCell(entry?.reason);
   const evidence = sanitizeCell(entry?.evidence);
   const timestamp = sanitizeCell(entry?.timestamp) || new Date().toISOString();
 
@@ -37,13 +40,28 @@ function appendDecision(filePath, entry) {
   if (!VALID_STATUS.has(status)) {
     throw new Error(`非法 status「${status}」；仅支持 ${[...VALID_STATUS].join(', ')}`);
   }
+  if (failureOwner && !VALID_FAILURE_OWNERS.has(failureOwner)) {
+    throw new Error(`非法 failureOwner「${failureOwner}」；仅支持 ${[...VALID_FAILURE_OWNERS].join(', ')}`);
+  }
+  if (failureOwner && !/^owner=(?:env|coordinator|worker)\b/.test(reason)) {
+    reason = reason ? `owner=${failureOwner}: ${reason}` : `owner=${failureOwner}`;
+  }
 
   fs.mkdirSync(path.dirname(path.resolve(filePath)), { recursive: true });
   const exists = fs.existsSync(filePath) && fs.statSync(filePath).size > 0;
   const row = [timestamp, slice, decision, status, reason, evidence].join('\t') + '\n';
   const payload = exists ? row : HEADER.join('\t') + '\n' + row;
   fs.appendFileSync(filePath, payload, 'utf8');
-  return { filePath: path.resolve(filePath), timestamp, slice, decision, status, reason, evidence };
+  return {
+    filePath: path.resolve(filePath),
+    timestamp,
+    slice,
+    decision,
+    status,
+    ...(failureOwner ? { failureOwner } : {}),
+    reason,
+    evidence,
+  };
 }
 
 function readDecisions(filePath) {
@@ -129,7 +147,7 @@ if (require.main === module) {
   try {
     const { cmd, flags } = parseArgs(process.argv.slice(2));
     if (cmd === 'append') {
-      if (!flags.file) throw new Error('用法: decisions.js append --file <decisions.tsv> --slice <id> --decision "<摘要>" --status <status> [--reason "<理由>"] [--evidence "<路径>"]');
+      if (!flags.file) throw new Error('用法: decisions.js append --file <decisions.tsv> --slice <id> --decision "<摘要>" --status <status> [--failure-owner <env|coordinator|worker>] [--reason "<理由>"] [--evidence "<路径>"]');
       const res = appendDecision(flags.file, flags);
       console.log(JSON.stringify(res, null, 2));
     } else if (cmd === 'start') {
@@ -149,4 +167,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { HEADER, VALID_STATUS, appendDecision, startRun, readDecisions, extractAttention };
+module.exports = { HEADER, VALID_STATUS, VALID_FAILURE_OWNERS, appendDecision, startRun, readDecisions, extractAttention };
